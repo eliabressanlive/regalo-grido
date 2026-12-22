@@ -1,0 +1,18 @@
+[
+  {
+    "id": "fusibile", "nome": "Fusibile",
+    "danno": 30, "testa": 3, "pallettoni": 1,
+    "dispersione": 0.022, "dispersioneMira": 0.004, "apertura": 0.6,
+    "cadenza": 0.15, "caricatore": 10, "riserva": 90, "ricarica": 1.3,
+    "automatica": 0, "gittata": 60, "spinta": 0.6,
+    "costo": 0, "costoMunizioni": 150, "rinculo": 0.022
+  },
+  {
+    "id": "schiaccianoci", "nome": "Schiaccianoci",
+    "danno": 24, "testa": 1.5, "pallettoni": 9,
+    "dispersione": 0.085, "dispersioneMira": 0.06, "apertura": 0.3,
+    "cadenza": 0.32, "caricatore": 2, "riserva": 40, "ricarica": 1.9,
+    "automatica": 0, "gittata": 22, "spinta": 5.5,
+    "costo": 500, "costoMunizioni": 250, "rinculo": 0.075
+  }
+]

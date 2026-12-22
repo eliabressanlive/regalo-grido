@@ -5,6 +5,50 @@
     "durataScatto": 4.0,
     "recuperoScatto": 6.0,
     "accelerazione": 14.0,
-    "raggio": 0.35
+    "raggio": 0.35,
+    "tempoMira": 0.2,
+    "velocitaInMira": 0.6,
+    "daScattoASparo": 0.2,
+    "vita": 100,
+    "attesaCura": 5.0,
+    "curaAlSecondo": 40,
+    "dannoTorcia": 60,
+    "tempoTorcia": 0.7,
+    "portataTorcia": 1.7
+  },
+  "ondate": {
+    "base": 6,
+    "perOndata": 2.2,
+    "perGiocatore": 0.55,
+    "vitaIniziale": 90,
+    "vitaPerOndata": 30,
+    "ondateLineari": 10,
+    "crescitaVita": 1.08,
+    "pausa": 12,
+    "primaPausa": 6,
+    "intervallo": 2.0,
+    "caloIntervallo": 0.92,
+    "intervalloMinimo": 0.3,
+    "attesaUltimo": 60
+  },
+  "nemici": {
+    "lento": 1.3,
+    "passo": 3.0,
+    "corsa": 5.6,
+    "danno": 40,
+    "anticipo": 0.4,
+    "recupero": 0.7,
+    "portata": 1.5,
+    "tempoPannello": 2.4,
+    "tempoScavalco": 1.0
+  },
+  "economia": {
+    "iniziale": 400,
+    "colpo": 8,
+    "uccisione": 50,
+    "precisione": 90,
+    "pannello": 8,
+    "pannelloMassimo": 80,
+    "tempoPannello": 0.7
   }
 }

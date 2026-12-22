@@ -4,10 +4,11 @@ import { readFileSync } from 'node:fs';
 import { join as path } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
-import { MAX_PLAYERS, Sim, TICK_HZ } from '../sim/sim.ts';
-import { MSG, SNAP_HEAD, SNAP_PLAYER, type ClientJson, type ServerJson } from '../proto/proto.ts';
+import { M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, Sim, STATS, TICK_HZ } from '../sim/sim.ts';
+import { Bot } from '../sim/bot.ts';
+import { CMD_BYTES, INPUT_HEAD, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type RosterEntry, type ServerJson } from '../proto/proto.ts';
+import { loadConfig, ROOT } from './config.ts';
 
-const ROOT = path(import.meta.dirname, '..', '..');
 const STEP_MS = 1000 / TICK_HZ;
 const SNAP_EVERY = 2;
 const QUEUE = 32;
@@ -23,35 +24,46 @@ interface Client {
   pc: PeerConnection | null;
   dc: DataChannel | null;
   seqs: Uint32Array;
-  buttons: Uint8Array;
+  buttons: Uint16Array;
   yaws: Uint16Array;
+  pitches: Int16Array;
+  views: Uint32Array;
   head: number;
   len: number;
   lastQueued: number;
   ack: number;
   budget: number;
   msgs: number;
+  out: Uint8Array;
+  outView: DataView;
 }
 
-export interface ServerOptions { port: number; udpPort: number }
+/** `bot` e `prova` servono solo alle misure: giocatori automatici e ondata fissa, senza danni. */
+export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number } }
 
-export async function startServer({ port, udpPort }: ServerOptions) {
-  const gioco = JSON.parse(readFileSync(path(ROOT, 'config', 'gioco.json'), 'utf8'));
-  const squadra = JSON.parse(readFileSync(path(ROOT, 'config', 'squadra.json'), 'utf8')) as { id: string }[];
+export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptions) {
+  const cfg = loadConfig();
+  const { squadra } = cfg;
   const ruoli = new Set(squadra.map((r) => r.id));
   const wasm = readFileSync(path(ROOT, 'dist', 'sim.wasm'));
-  const sim = await Sim.load(wasm, gioco.giocatore);
+  const sim = await Sim.load(wasm, cfg);
+  sim.match[M.authority] = 1;
+  sim.match[M.god] = prova ? 1 : 0;
 
   const files = new Map<string, [string, Buffer]>([
     ['/', ['text/html; charset=utf-8', readFileSync(path(ROOT, 'dist', 'index.html'))]],
     ['/client.js', ['text/javascript; charset=utf-8', readFileSync(path(ROOT, 'dist', 'client.js'))]],
     ['/sim.wasm', ['application/wasm', wasm]],
-    ['/config.json', ['application/json', Buffer.from(JSON.stringify({ giocatore: gioco.giocatore, squadra }))]],
+    ['/config.json', ['application/json', Buffer.from(JSON.stringify(cfg))]],
   ]);
 
   const clients: (Client | null)[] = Array(MAX_PLAYERS).fill(null);
-  const tickMs = new Float32Array(1200);
+  const bots: (Bot | null)[] = Array(MAX_PLAYERS).fill(null);
+  const present = (i: number) => clients[i] !== null || bots[i] !== null;
+  // Simulazione e invio misurati a parte: servono a capire da dove viene un tick lento.
+  const simMs = new Float32Array(1200), netMs = new Float32Array(1200), tickMs = new Float32Array(1200);
   let tick = 0;
+  let announced = false;
 
   const http = createServer((req, res) => {
     const url = (req.url ?? '/').split('?')[0]!;
@@ -81,12 +93,17 @@ export async function startServer({ port, udpPort }: ServerOptions) {
 
   const sendJson = (ws: WebSocket, m: ServerJson) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
   const roster = () => {
-    const giocatori = clients.filter((c) => c !== null).map(({ id, nome, ruolo }) => ({ id, nome, ruolo }));
+    const giocatori: RosterEntry[] = [];
+    for (let id = 0; id < MAX_PLAYERS; id++) {
+      const c = clients[id];
+      if (c) giocatori.push({ id, nome: c.nome, ruolo: c.ruolo });
+      else if (bots[id]) giocatori.push({ id, nome: `Bot ${id}`, ruolo: squadra[id % squadra.length]!.id });
+    }
     for (const c of clients) if (c) sendJson(c.ws, { t: 'squadra', giocatori });
   };
 
   function onBinary(c: Client, b: Buffer): void {
-    if (++c.msgs > MAX_MSG_PER_S || b.length < 6) return;
+    if (++c.msgs > MAX_MSG_PER_S || b.length < INPUT_HEAD) return;
     const type = b[0];
     if (type === MSG.PING && b.length === 9) {
       const pong = Buffer.from(b);
@@ -95,28 +112,30 @@ export async function startServer({ port, udpPort }: ServerOptions) {
     } else if (type === MSG.INPUT) {
       const last = b.readUInt32LE(1);
       const n = b[5]!;
-      if (n === 0 || n > 8 || b.length !== 6 + n * 3 || last < n) return;
+      if (n === 0 || n > 8 || b.length !== INPUT_HEAD + n * CMD_BYTES || last < n) return;
       for (let k = 0; k < n; k++) {
         const seq = last - n + 1 + k;
         if (seq <= c.lastQueued) continue;
         c.lastQueued = seq;
         if (c.len === QUEUE) { c.head = (c.head + 1) % QUEUE; c.len--; }
-        const at = (c.head + c.len++) % QUEUE;
+        const at = (c.head + c.len++) % QUEUE, o = INPUT_HEAD + k * CMD_BYTES;
         c.seqs[at] = seq;
-        c.buttons[at] = b[6 + k * 3]! & 31;
-        c.yaws[at] = b.readUInt16LE(7 + k * 3);
+        c.buttons[at] = b.readUInt16LE(o) & 0x7ff;
+        c.yaws[at] = b.readUInt16LE(o + 2);
+        c.pitches[at] = b.readInt16LE(o + 4);
+        c.views[at] = b.readUInt32LE(o + 6);
       }
     }
   }
 
-  function sendFast(c: Client, b: Buffer): void {
+  function sendFast(c: Client, b: Uint8Array): void {
     try {
       if (c.dc?.isOpen()) {
-        if (c.dc.bufferedAmount() < 32_768) c.dc.sendMessageBinary(b);
+        if (c.dc.bufferedAmount() < 32_768) c.dc.sendMessageBinary(b); // copiato subito
         return;
       }
     } catch { c.dc = null; }
-    if (c.ws.readyState === c.ws.OPEN && c.ws.bufferedAmount < 65_536) c.ws.send(b);
+    if (c.ws.readyState === c.ws.OPEN && c.ws.bufferedAmount < 65_536) c.ws.send(Buffer.from(b));
   }
 
   function openRtc(c: Client): void {
@@ -154,17 +173,18 @@ export async function startServer({ port, udpPort }: ServerOptions) {
       if (m === null || typeof m !== 'object') return;
 
       if (m.t === 'ciao' && !me) {
-        const id = clients.indexOf(null);
+        const id = clients.findIndex((_, i) => !present(i));
         if (id < 0) { sendJson(ws, { t: 'pieno' }); ws.close(); return; }
         const nome = String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16) || `Collega ${id + 1}`;
         const ruolo = ruoli.has(m.ruolo) ? m.ruolo : squadra[id % squadra.length]!.id;
+        const out = new Uint8Array(SNAP_MAX);
         me = clients[id] = {
           id, nome, ruolo, ws, pc: null, dc: null,
-          seqs: new Uint32Array(QUEUE), buttons: new Uint8Array(QUEUE), yaws: new Uint16Array(QUEUE),
-          head: 0, len: 0, lastQueued: 0, ack: 0, budget: BURST, msgs: 0,
+          seqs: new Uint32Array(QUEUE), buttons: new Uint16Array(QUEUE), yaws: new Uint16Array(QUEUE), pitches: new Int16Array(QUEUE), views: new Uint32Array(QUEUE),
+          head: 0, len: 0, lastQueued: 0, ack: 0, budget: BURST, msgs: 0, out, outView: new DataView(out.buffer),
         };
-        sim.join(id);
         sendJson(ws, { t: 'benvenuto', id });
+        enter(id);
         roster();
         if (m.rtc === true) {
           try { openRtc(me); } catch (e) { console.error('WebRTC non disponibile:', (e as Error).message); closeRtc(me); }
@@ -173,6 +193,8 @@ export async function startServer({ port, udpPort }: ServerOptions) {
         try { me.pc.setRemoteDescription(m.sdp, 'answer'); } catch { closeRtc(me); }
       } else if (me?.pc && m.t === 'ice' && typeof m.c === 'string' && typeof m.mid === 'string') {
         try { me.pc.addRemoteCandidate(m.c, m.mid); } catch { /* candidato inutilizzabile: ne arrivano altri */ }
+      } else if (me && m.t === 'rigioca' && sim.match[M.phase] === PHASE.OVER) {
+        begin();
       } else if (me && m.t === 'senza-rtc') {
         closeRtc(me);
       }
@@ -182,38 +204,37 @@ export async function startServer({ port, udpPort }: ServerOptions) {
       if (!me) return;
       closeRtc(me);
       clients[me.id] = null;
-      sim.leave(me.id);
+      sim.x.leave(me.id);
+      if (clients.every((c) => c === null)) for (let i = 0; i < MAX_PLAYERS; i++) if (bots[i]) { bots[i] = null; sim.x.leave(i); }
       roster();
     });
   });
 
-  function snapshot(): void {
-    let n = 0;
-    for (const c of clients) if (c) n++;
-    if (n === 0) return;
-    const body = Buffer.allocUnsafe(SNAP_HEAD + n * SNAP_PLAYER);
-    body[0] = MSG.SNAP;
-    body.writeUInt32LE(tick, 1);
-    body[9] = n;
-    let o = SNAP_HEAD;
-    for (const c of clients) {
-      if (!c) continue;
-      const i = c.id;
-      body[o] = i;
-      body.writeFloatLE(sim.px[i]!, o + 1);
-      body.writeFloatLE(sim.pz[i]!, o + 5);
-      body.writeFloatLE(sim.vx[i]!, o + 9);
-      body.writeFloatLE(sim.vz[i]!, o + 13);
-      body.writeFloatLE(sim.stamina[i]!, o + 17);
-      body.writeUInt16LE(sim.yaw[i]! & 0xffff, o + 21);
-      o += SNAP_PLAYER;
-    }
-    for (const c of clients) {
-      if (!c) continue;
-      const b = Buffer.from(body); // una copia a testa: cambia l'ultimo comando elaborato
-      b.writeUInt32LE(c.ack, 5);
-      sendFast(c, b);
-    }
+  function begin(): void {
+    announced = false;
+    sim.x.start_match((Math.random() * 0xffffffff) >>> 0);
+    if (prova) sim.x.jump_to_wave(prova.ondata);
+    for (const c of clients) if (c) sendJson(c.ws, { t: 'via' });
+  }
+
+  /** Il primo che entra fa partire la partita; gli altri si aggiungono. */
+  function enter(id: number): void {
+    sim.x.join(id);
+    if (sim.match[M.phase] !== PHASE.IDLE) return;
+    for (let i = 0, n = bot; i < MAX_PLAYERS && n > 0; i++) if (!present(i)) { bots[i] = new Bot(sim, i); sim.x.join(i); n--; }
+    begin();
+  }
+
+  function finish(): void {
+    announced = true;
+    const righe = clients.filter((c) => c !== null).map(({ id, nome }) => {
+      const s = (k: (typeof STATS)[number]) => sim.stats[id * STATS.length + STATS.indexOf(k)]!;
+      return {
+        id, nome, uccisioni: s('uccisioni'), teste: s('teste'), colpi: s('colpi'), centri: s('centri'), pannelli: s('pannelli'),
+        kwh: s('kColpi') + s('kUccisioni') + s('kTeste') + s('kPannelli'),
+      };
+    });
+    for (const c of clients) if (c) sendJson(c.ws, { t: 'fine', ondata: sim.match[M.wave]!, righe });
   }
 
   function step(): void {
@@ -223,19 +244,32 @@ export async function startServer({ port, udpPort }: ServerOptions) {
       c.budget = Math.min(c.budget + 1, BURST);
       let todo = c.len > 3 ? 2 : 1; // recupera piano se la coda si allunga
       while (todo-- > 0 && c.len > 0 && c.budget >= 1) {
-        sim.buttons[c.id] = c.buttons[c.head]!;
-        sim.yaw[c.id] = c.yaws[c.head]!;
+        sim.command(c.id, c.buttons[c.head]!, c.yaws[c.head]!, c.pitches[c.head]!, c.views[c.head]!);
         c.ack = c.seqs[c.head]!;
         c.head = (c.head + 1) % QUEUE;
         c.len--;
         c.budget--;
-        sim.step(c.id);
+        sim.x.step_player(c.id);
       }
       if (tick % TICK_HZ === 0) c.msgs = 0;
     }
+    for (let i = 0; i < MAX_PLAYERS; i++) if (bots[i]) { bots[i]!.think(); bots[i]!.finish(); sim.x.step_player(i); }
+    sim.x.tick();
+    if (prova && sim.match[M.phase] === PHASE.PAUSE) sim.x.jump_to_wave(prova.ondata);
     tick++;
-    if (tick % SNAP_EVERY === 0) snapshot();
-    tickMs[tick % tickMs.length] = performance.now() - t0;
+    const t1 = performance.now();
+
+    if (!announced && sim.match[M.phase] === PHASE.OVER) finish();
+    const events = writeEvents(sim);
+    sim.eventN[0] = 0;
+    if (events) for (const c of clients) if (c && c.ws.readyState === c.ws.OPEN) c.ws.send(events);
+    if (sim.match[M.tick]! % SNAP_EVERY === 0) {
+      for (const c of clients) if (c) sendFast(c, c.out.subarray(0, writeSnap(c.outView, c.out, sim, c.id, c.ack, present)));
+    }
+    const t2 = performance.now(), at = tick % tickMs.length;
+    simMs[at] = t1 - t0;
+    netMs[at] = t2 - t1;
+    tickMs[at] = t2 - t0;
   }
 
   let next = performance.now();
@@ -247,14 +281,18 @@ export async function startServer({ port, udpPort }: ServerOptions) {
   };
 
   function stats() {
-    const s = tickMs.slice(0, Math.min(tick, tickMs.length)).sort();
-    const q = (p: number) => Number((s[Math.floor((s.length - 1) * p)] ?? 0).toFixed(3));
+    const spread = (v: Float32Array) => {
+      const s = v.slice(0, Math.min(tick, v.length)).sort();
+      const q = (p: number) => Number((s[Math.floor((s.length - 1) * p)] ?? 0).toFixed(3));
+      return { p50: q(0.5), p99: q(0.99), max: q(1) };
+    };
     return {
       tick,
-      tickMs: { p50: q(0.5), p99: q(0.99), max: q(1) },
+      tickMs: spread(tickMs), simMs: spread(simMs), invioMs: spread(netMs),
+      ondata: sim.match[M.wave]!, vivi: sim.match[M.alive]!,
       giocatori: clients.filter((c) => c !== null).map((c) => ({
         id: c.id, trasporto: c.dc ? 'WebRTC' : 'WebSocket', ack: c.ack, coda: c.len,
-        x: sim.px[c.id], z: sim.pz[c.id],
+        x: sim.players[c.id * PLAYER_WORDS + P.x]!, z: sim.players[c.id * PLAYER_WORDS + P.z]!,
       })),
     };
   }

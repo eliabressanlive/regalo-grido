@@ -22,16 +22,16 @@ for (const [name, exe] of [['Chrome', 'C:/Program Files/Google/Chrome/Applicatio
         ws = new WebSocket(t.webSocketDebuggerUrl);
         await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; setTimeout(ko, 1000); });
         ws.onmessage = (e) => { const m = JSON.parse(e.data); wait.get(m.id)?.(m.result ?? m.error); };
-        if (await js('typeof m0') === 'object') break;
+        if (await js('typeof prova') === 'object') break;
       } catch (e) { if (i > 12) throw new Error('collegamento fallito: ' + (e?.message ?? e?.type ?? e)); }
     }
-    await js('document.querySelector("#ingresso button").click()');
+    await js('document.querySelector("#entra").click()');
     await sleep(1500);
     await cmd('Page.bringToFront');
     await sleep(500);
-    for (const type of ['mousePressed', 'mouseReleased']) await cmd('Input.dispatchMouseEvent', { type, x: 600, y: 300, button: 'left', clickCount: 1 });
+    for (const type of ['mousePressed', 'mouseReleased']) await cmd('Input.dispatchMouseEvent', { type, ...(await js('(() => { const r = document.querySelector("#riprendi").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()')), button: 'left', clickCount: 1 });
     await sleep(700);
-    const esito = await js('({ bloccato: document.pointerLockElement?.id ?? null, come: m0.stato().puntatore, focus: document.hasFocus(), visibile: document.visibilityState, trasporto: m0.stato().trasporto })');
+    const esito = await js('({ bloccato: document.pointerLockElement?.id ?? null, come: prova.stato().puntatore, focus: document.hasFocus(), visibile: document.visibilityState, trasporto: prova.stato().trasporto })');
     ok &&= esito.bloccato === 'vista';
     console.log(name, esito);
     await js('document.exitPointerLock()');

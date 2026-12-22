@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
-import { BTN, Sim, TICK_HZ } from '../packages/sim/sim.ts';
-import { INPUT_REPEAT, MSG, SNAP_HEAD, SNAP_PLAYER, type ServerJson } from '../packages/proto/proto.ts';
+import { BTN, P, Sim, TICK_HZ } from '../packages/sim/sim.ts';
+import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MSG, PLAYER_BYTES, SnapRing, type ServerJson } from '../packages/proto/proto.ts';
+import { loadConfig } from '../packages/server/config.ts';
 import { startServer } from '../packages/server/server.ts';
 
 const PORT = 18_080;
 const UDP = 18_081;
 const SECONDS = 10;
-const cfg = JSON.parse(readFileSync('config/gioco.json', 'utf8')).giocatore;
+const cfg = loadConfig();
 const wasm = readFileSync('dist/sim.wasm');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -22,7 +23,10 @@ class Bot {
   dc: DataChannel | null = null;
   seq = 0;
   hist: [number, number][] = [[0, 0]];
-  states: [number, number][] = [[0, 0]];
+  states: Uint8Array[] = [new Uint8Array(PLAYER_BYTES)];
+  ring = new SnapRing();
+  own = new Uint8Array(PLAYER_BYTES);
+  biggest = 0;
   snaps = 0;
   viaRtc = 0;
   checked = 0;
@@ -41,7 +45,7 @@ class Bot {
       this.ws.on('message', (d, bin) => {
         if (bin) { this.snap(d as Buffer, false); return; }
         const m = JSON.parse(String(d)) as ServerJson;
-        if (m.t === 'benvenuto') { this.id = m.id; this.sim.join(m.id); ok(); }
+        if (m.t === 'benvenuto') { this.id = m.id; this.sim.x.join(m.id); ok(); }
         if (m.t === 'sdp') {
           this.pc = new ndc.PeerConnection('bot', { iceServers: [] });
           this.pc.onLocalDescription((sdp, tipo) => this.ws.send(JSON.stringify({ t: 'sdp', sdp, tipo })));
@@ -62,19 +66,18 @@ class Bot {
   command(buttons: number, yaw: number): void {
     this.seq++;
     this.hist.push([buttons, yaw]);
-    this.sim.buttons[this.id] = buttons;
-    this.sim.yaw[this.id] = yaw;
-    this.sim.step(this.id);
-    this.states.push([this.sim.px[this.id]!, this.sim.pz[this.id]!]);
+    this.sim.command(this.id, buttons, yaw, 0, 0);
+    this.sim.x.step_player(this.id);
+    this.states.push(this.sim.playerBytes[this.id]!.slice());
     const n = Math.min(INPUT_REPEAT, this.seq);
-    const b = Buffer.alloc(6 + n * 3);
+    const b = Buffer.alloc(INPUT_HEAD + n * CMD_BYTES);
     b[0] = MSG.INPUT;
     b.writeUInt32LE(this.seq, 1);
     b[5] = n;
     for (let k = 0; k < n; k++) {
-      const [bt, y] = this.hist[this.seq - n + 1 + k]!;
-      b[6 + k * 3] = bt;
-      b.writeUInt16LE(y, 7 + k * 3);
+      const [bt, y] = this.hist[this.seq - n + 1 + k]!, o = INPUT_HEAD + k * CMD_BYTES;
+      b.writeUInt16LE(bt, o);
+      b.writeUInt16LE(y, o + 2);
     }
     if (this.dc?.isOpen()) this.dc.sendMessageBinary(b); else this.ws.send(b);
   }
@@ -83,18 +86,15 @@ class Bot {
     if (b[0] !== MSG.SNAP) return;
     this.snaps++;
     if (rtc) this.viaRtc++;
-    const ack = b.readUInt32LE(5);
-    for (let k = 0, o = SNAP_HEAD; k < b[9]!; k++, o += SNAP_PLAYER) {
-      const x = b.readFloatLE(o + 1), z = b.readFloatLE(o + 5);
-      this.seen.add(b[o]!);
-      if (b[o] !== this.id) continue;
-      this.last = { x, z };
-      if (ack === 0) continue;
-      // Lo stato del server dopo il comando `ack` deve essere identico a quello previsto qui.
-      this.checked++;
-      const [px, pz] = this.states[ack]!;
-      if (px !== x || pz !== z) this.mismatches++;
-    }
+    this.biggest = Math.max(this.biggest, b.length);
+    this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, this.sim.panels);
+    this.ring.mates.hp.forEach((hp, i) => { if (hp) this.seen.add(i); });
+    const f = new Float32Array(this.own.buffer);
+    this.last = { x: f[P.x]!, z: f[P.z]! };
+    if (this.ring.ack === 0) return;
+    // Tutto lo stato del giocatore sul server dopo il comando `ack` deve essere identico a quello previsto qui.
+    this.checked++;
+    if (Buffer.compare(this.own, this.states[this.ring.ack]!) !== 0) this.mismatches++;
   }
 
   close(): void { this.pc?.close(); this.ws.close(); }
@@ -137,7 +137,8 @@ try {
     'snapshot arrivati via WebRTC': `${a.viaRtc} su ${a.snaps}`,
     'stati confrontati / diversi': `${a.checked + b.checked} / ${a.mismatches + b.mismatches}`,
     'chi bara: m/s ottenuti (camminata 4.2)': +(cheatPath / SECONDS).toFixed(2),
-    'tick del server, ms': st.tickMs,
+    'snapshot più grande, byte': Math.max(a.biggest, b.biggest),
+    'tick, simulazione, invio (ms)': [st.tickMs, st.simMs, st.invioMs],
     trasporti: st.giocatori.map((g) => g.trasporto),
   };
   console.log(report);

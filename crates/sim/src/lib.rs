@@ -1,177 +1,380 @@
-//! Core di simulazione. Lo stesso WASM gira sul server (autorità) e sul client (predizione).
+//! Core di simulazione. Lo stesso WASM gira sul server (autorità) e sul client (predizione e pose).
 //!
-//! Tutto lo stato sta in `World`, fatto solo di parole da 32 bit: JavaScript lo legge e lo
-//! scrive con viste tipizzate. Se cambi l'ordine dei campi, aggiorna `packages/sim/sim.ts`.
+//! Tutto lo stato sta in `World`, a dimensione fissa: nessuna allocazione dopo l'avvio.
+//! JavaScript legge e scrive i campi con viste tipizzate; gli scostamenti li chiede a `offset`,
+//! con lo stesso ordine di `FIELDS` in packages/sim/sim.ts.
+
+mod anim;
+mod enemy;
+mod nav;
+mod player;
+mod ray;
 
 use std::cell::UnsafeCell;
+use std::mem::offset_of;
 
 pub const MAX_PLAYERS: usize = 4;
+pub const MAX_ENEMIES: usize = 32;
+pub const MAX_BOXES: usize = 512;
+pub const MAX_OPENINGS: usize = 32;
+pub const MAX_RACKS: usize = 8;
+pub const MAX_WEAPONS: usize = 9;
+pub const MAX_EVENTS: usize = 256;
+pub const MAX_SHOTS: usize = 16;
+pub const HISTORY: usize = 32;
+pub const PANELS: u32 = 5;
 pub const DT: f32 = 1.0 / 60.0;
+pub const EYE: f32 = 1.65;
 
-pub const FWD: u32 = 1;
-pub const BACK: u32 = 2;
-pub const LEFT: u32 = 4;
-pub const RIGHT: u32 = 8;
-pub const SPRINT: u32 = 16;
+pub mod btn {
+    pub const FWD: u32 = 1;
+    pub const BACK: u32 = 2;
+    pub const LEFT: u32 = 4;
+    pub const RIGHT: u32 = 8;
+    pub const SPRINT: u32 = 16;
+    pub const FIRE: u32 = 32;
+    pub const AIM: u32 = 64;
+    pub const RELOAD: u32 = 128;
+    pub const USE: u32 = 256;
+    pub const MELEE: u32 = 512;
+    pub const SWAP: u32 = 1024;
+}
+
+pub mod phase {
+    pub const IDLE: u32 = 0;
+    pub const PAUSE: u32 = 1;
+    pub const WAVE: u32 = 2;
+    pub const OVER: u32 = 3;
+}
+
+/// Stati di un nemico.
+pub mod st {
+    pub const FREE: u32 = 0;
+    pub const OUTSIDE: u32 = 1;
+    pub const TEAR: u32 = 2;
+    pub const CLIMB: u32 = 3;
+    pub const CHASE: u32 = 4;
+    pub const WINDUP: u32 = 5;
+    pub const RECOVER: u32 = 6;
+}
+
+/// Eventi per suoni, effetti e conferme. `a` e `b` dipendono dal tipo.
+pub mod ev {
+    pub const SHOT: u32 = 1; // a giocatore, b arma
+    pub const HIT: u32 = 2; // a giocatore, b: bit 0 testa, bit 1 uccisione
+    pub const HURT: u32 = 3; // a giocatore, b vita rimasta
+    pub const TORN: u32 = 4; // a ingresso, b pannelli rimasti
+    pub const FIXED: u32 = 5; // a ingresso, b giocatore
+    pub const WAVE: u32 = 6; // a ondata
+    pub const CLEAR: u32 = 7; // a ondata finita
+    pub const DEAD: u32 = 8; // a giocatore
+    pub const OVER: u32 = 9; // a ondata
+    pub const WINDUP: u32 = 10; // a nemico
+    pub const BUY: u32 = 11; // a giocatore, b arma
+    pub const MELEE: u32 = 12; // a giocatore, b colpito
+    pub const DENY: u32 = 13; // a giocatore: mancano kWh
+}
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct Config {
+#[derive(Clone, Copy)]
+pub struct Cfg {
+    // giocatore
     pub walk: f32,
     pub sprint: f32,
     pub sprint_secs: f32,
-    pub regen_secs: f32,
+    pub rest_secs: f32,
     pub accel: f32,
     pub radius: f32,
+    pub aim_secs: f32,
+    pub aim_speed: f32,
+    pub run_out: f32,
+    pub hp: f32,
+    pub heal_wait: f32,
+    pub heal_rate: f32,
+    pub melee_dmg: f32,
+    pub melee_secs: f32,
+    pub melee_range: f32,
+    // ondate
+    pub base: f32,
+    pub per_wave: f32,
+    pub per_player: f32,
+    pub hp0: f32,
+    pub hp_step: f32,
+    pub hp_linear: f32,
+    pub hp_growth: f32,
+    pub pause: f32,
+    pub first_pause: f32,
+    pub gap: f32,
+    pub gap_decay: f32,
+    pub gap_min: f32,
+    pub last_wait: f32,
+    // nemici
+    pub slow: f32,
+    pub jog: f32,
+    pub run: f32,
+    pub hit: f32,
+    pub windup: f32,
+    pub recover: f32,
+    pub reach: f32,
+    pub tear_secs: f32,
+    pub climb_secs: f32,
+    // economia
+    pub start_kwh: f32,
+    pub k_hit: f32,
+    pub k_kill: f32,
+    pub k_head: f32,
+    pub k_panel: f32,
+    pub k_panel_max: f32,
+    pub fix_secs: f32,
 }
 
 #[repr(C)]
-#[derive(Clone, Debug)]
-pub struct World {
-    pub buttons: [u32; MAX_PLAYERS],
-    /// Angolo di vista in 65536-esimi di giro: identico su client e server.
-    pub yaw: [u32; MAX_PLAYERS],
-    pub active: [u32; MAX_PLAYERS],
-    pub px: [f32; MAX_PLAYERS],
-    pub pz: [f32; MAX_PLAYERS],
-    pub vx: [f32; MAX_PLAYERS],
-    pub vz: [f32; MAX_PLAYERS],
-    /// 1 = riposato, 0 = senza fiato.
-    pub stamina: [f32; MAX_PLAYERS],
-    pub cfg: Config,
+#[derive(Clone, Copy)]
+pub struct Weapon {
+    pub damage: f32,
+    pub head: f32,
+    pub pellets: f32,
+    pub spread: f32,
+    pub spread_aim: f32,
+    pub bloom: f32,
+    pub gap: f32,
+    pub mag: f32,
+    pub reserve: f32,
+    pub reload: f32,
+    pub auto: f32,
+    pub range: f32,
+    pub knock: f32,
+    pub cost: f32,
+    pub ammo_cost: f32,
+    pub kick: f32,
 }
 
-/// Stanza di prova: x1, z1, x2, z2, altezza. Il client disegna questi stessi volumi.
-pub static BOXES: [[f32; 5]; 8] = [
-    [-8.5, -10.5, 8.5, -10.0, 4.0],
-    [-8.5, 10.0, 8.5, 10.5, 4.0],
-    [-8.5, -10.0, -8.0, 10.0, 4.0],
-    [8.0, -10.0, 8.5, 10.0, 4.0],
-    [-4.5, -4.5, -3.5, -3.5, 4.0],
-    [3.5, -4.5, 4.5, -3.5, 4.0],
-    [-3.0, 3.0, 0.0, 4.4, 0.8],
-    [3.0, 4.0, 4.4, 7.0, 0.8],
-];
+pub const MOVE: u32 = 1;
+pub const BULLET: u32 = 2;
+pub const PLAYER_ONLY: u32 = 4;
 
-const SPAWN: [[f32; 2]; MAX_PLAYERS] = [[-1.5, 0.0], [1.5, 0.0], [-1.5, 1.5], [1.5, 1.5]];
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MBox {
+    pub x1: f32,
+    pub z1: f32,
+    pub x2: f32,
+    pub z2: f32,
+    pub y1: f32,
+    pub y2: f32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Opening {
+    pub x: f32,
+    pub z: f32,
+    /// Verso l'interno.
+    pub nx: f32,
+    pub nz: f32,
+    pub half: f32,
+    pub active: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Rack {
+    pub x: f32,
+    pub z: f32,
+    pub weapon: u32,
+}
+
+#[repr(C)]
+pub struct Map {
+    pub n_boxes: u32,
+    /// I primi `n_move` volumi fermano chi cammina.
+    pub n_move: u32,
+    pub n_open: u32,
+    pub n_racks: u32,
+    pub boxes: [MBox; MAX_BOXES],
+    pub open: [Opening; MAX_OPENINGS],
+    pub racks: [Rack; MAX_RACKS],
+    pub spawn: [[f32; 2]; MAX_PLAYERS],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Cmd {
+    pub buttons: u32,
+    /// 65536-esimi di giro.
+    pub yaw: u32,
+    /// Da -16384 (giù) a 16384 (su).
+    pub pitch: i32,
+    /// Istante mostrato a chi comanda, in sedicesimi di tick: serve a colpire ciò che si vede.
+    pub view: u32,
+}
+
+/// Stato completo di un giocatore: viaggia così com'è nello snapshot di chi lo controlla.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Player {
+    pub x: f32,
+    pub z: f32,
+    pub vx: f32,
+    pub vz: f32,
+    pub stamina: f32,
+    pub aim: f32,
+    pub hp: f32,
+    pub heal: f32,
+    pub cooldown: f32,
+    pub reload: f32,
+    pub swap: f32,
+    pub melee: f32,
+    pub bloom: f32,
+    pub fix: f32,
+    pub run_out: f32,
+    pub queued: f32,
+    pub alive: u32,
+    pub running: u32,
+    pub slot: u32,
+    pub weapon: [u32; 2],
+    pub mag: [u32; 2],
+    pub reserve: [u32; 2],
+    pub kwh: u32,
+    pub prev: u32,
+    pub shots: u32,
+    pub fixed: u32,
+    pub yaw: u32,
+    pub pitch: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Stats {
+    pub kills: u32,
+    pub heads: u32,
+    pub shots: u32,
+    pub hits: u32,
+    pub panels: u32,
+    pub k_hits: u32,
+    pub k_kills: u32,
+    pub k_heads: u32,
+    pub k_panels: u32,
+    pub hurts: u32,
+}
+
+#[repr(C)]
+pub struct Enemies {
+    pub x: [f32; MAX_ENEMIES],
+    pub z: [f32; MAX_ENEMIES],
+    pub yaw: [f32; MAX_ENEMIES],
+    pub hp: [f32; MAX_ENEMIES],
+    pub max: [f32; MAX_ENEMIES],
+    pub state: [u32; MAX_ENEMIES],
+    /// Cambia a ogni riuso del posto: distingue due nemici diversi con lo stesso indice.
+    pub generation: [u32; MAX_ENEMIES],
+    pub vx: [f32; MAX_ENEMIES],
+    pub vz: [f32; MAX_ENEMIES],
+    pub speed: [f32; MAX_ENEMIES],
+    pub timer: [f32; MAX_ENEMIES],
+    pub stagger: [f32; MAX_ENEMIES],
+    pub open: [u32; MAX_ENEMIES],
+    pub target: [u32; MAX_ENEMIES],
+    pub direct: [u32; MAX_ENEMIES],
+    pub back: [u32; MAX_ENEMIES],
+    pub check_x: [f32; MAX_ENEMIES],
+    pub check_z: [f32; MAX_ENEMIES],
+    pub check_t: [f32; MAX_ENEMIES],
+}
+
+/// Nemici come li vede chi agisce: riavvolti sul server, interpolati sul client.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct View {
+    pub x: [f32; MAX_ENEMIES],
+    pub z: [f32; MAX_ENEMIES],
+    pub yaw: [f32; MAX_ENEMIES],
+    pub hp: [f32; MAX_ENEMIES],
+    pub state: [u32; MAX_ENEMIES],
+    pub generation: [u32; MAX_ENEMIES],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Shot {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// 0 nulla, 1 muro, 2 corpo, 3 testa.
+    pub kind: u32,
+    pub enemy: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Event {
+    pub kind: u32,
+    pub a: u32,
+    pub b: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Match {
+    pub tick: u32,
+    pub phase: u32,
+    pub wave: u32,
+    pub timer: f32,
+    pub to_spawn: u32,
+    pub alive: u32,
+    pub spawn_t: f32,
+    pub last_t: f32,
+    pub rng: u32,
+    pub field_next: u32,
+    /// 1 sul server: solo lì si fanno danni e si assegnano kWh.
+    pub authority: u32,
+    /// Per le prove: i giocatori non subiscono danni.
+    pub god: u32,
+    pub rescued: u32,
+}
+
+#[repr(C)]
+pub struct World {
+    pub cfg: Cfg,
+    pub weapons: [Weapon; MAX_WEAPONS],
+    pub map: Map,
+    pub cmd: [Cmd; MAX_PLAYERS],
+    pub players: [Player; MAX_PLAYERS],
+    pub joined: [u32; MAX_PLAYERS],
+    pub stats: [Stats; MAX_PLAYERS],
+    pub en: Enemies,
+    pub view: View,
+    pub hist: [View; HISTORY],
+    pub panels: [u32; MAX_OPENINGS],
+    pub m: Match,
+    pub shots: [Shot; MAX_SHOTS],
+    pub shot_n: u32,
+    pub events: [Event; MAX_EVENTS],
+    pub event_n: u32,
+    pub anim: anim::Anim,
+    pub nav: nav::Nav,
+}
 
 impl World {
-    pub const fn new() -> Self {
-        World {
-            buttons: [0; MAX_PLAYERS],
-            yaw: [0; MAX_PLAYERS],
-            active: [0; MAX_PLAYERS],
-            px: [0.0; MAX_PLAYERS],
-            pz: [0.0; MAX_PLAYERS],
-            vx: [0.0; MAX_PLAYERS],
-            vz: [0.0; MAX_PLAYERS],
-            stamina: [0.0; MAX_PLAYERS],
-            cfg: Config { walk: 0.0, sprint: 0.0, sprint_secs: 1.0, regen_secs: 1.0, accel: 0.0, radius: 0.0 },
+    pub fn event(&mut self, kind: u32, a: u32, b: u32, x: f32, y: f32, z: f32) {
+        let n = self.event_n as usize;
+        if self.m.authority != 0 && n < MAX_EVENTS {
+            self.events[n] = Event { kind, a, b, x, y, z };
+            self.event_n += 1;
         }
     }
 
-    pub fn join(&mut self, i: usize) {
-        self.buttons[i] = 0;
-        self.yaw[i] = 0;
-        self.active[i] = 1;
-        [self.px[i], self.pz[i]] = SPAWN[i];
-        self.vx[i] = 0.0;
-        self.vz[i] = 0.0;
-        self.stamina[i] = 1.0;
-    }
-
-    pub fn leave(&mut self, i: usize) {
-        self.active[i] = 0;
-    }
-
-    /// Avanza un giocatore di un comando. Un comando vale sempre un passo da 1/60 s:
-    /// è ciò che permette al client di ripetere i passi e ottenere lo stesso risultato.
-    pub fn step_player(&mut self, i: usize) {
-        if self.active[i] == 0 {
-            return;
-        }
-        let c = self.cfg;
-        let b = self.buttons[i];
-        let axis = |pos: u32, neg: u32| ((b & pos != 0) as i32 - (b & neg != 0) as i32) as f32;
-        let (mut f, mut r) = (axis(FWD, BACK), axis(RIGHT, LEFT));
-        if f != 0.0 && r != 0.0 {
-            f *= std::f32::consts::FRAC_1_SQRT_2;
-            r *= std::f32::consts::FRAC_1_SQRT_2;
-        }
-
-        let sprinting = b & SPRINT != 0 && f > 0.0 && self.stamina[i] > 0.0;
-        let delta = if sprinting { -DT / c.sprint_secs } else { DT / c.regen_secs };
-        self.stamina[i] = (self.stamina[i] + delta).clamp(0.0, 1.0);
-
-        let speed = if sprinting { c.sprint } else { c.walk };
-        let a = (self.yaw[i] & 0xffff) as f32 * (std::f32::consts::TAU / 65536.0);
-        let (s, k) = a.sin_cos();
-        // Angolo 0 guarda verso -Z, come la camera di Three.js.
-        let tx = (-s * f + k * r) * speed;
-        let tz = (-k * f - s * r) * speed;
-        let blend = (c.accel * DT).min(1.0);
-        self.vx[i] += (tx - self.vx[i]) * blend;
-        self.vz[i] += (tz - self.vz[i]) * blend;
-
-        let mut x = self.px[i] + self.vx[i] * DT;
-        let mut z = self.pz[i] + self.vz[i] * DT;
-        // Due passate: la seconda sistema gli angoli tra due volumi.
-        for _ in 0..2 {
-            for b in &BOXES {
-                push_out(&mut x, &mut z, c.radius, b);
-            }
-        }
-        // La velocità segue lo spostamento reale, così si scivola lungo i muri.
-        self.vx[i] = (x - self.px[i]) / DT;
-        self.vz[i] = (z - self.pz[i]) / DT;
-        self.px[i] = x;
-        self.pz[i] = z;
-    }
-
-    /// Impronta dello stato, per confrontare Node e browser bit per bit.
-    pub fn hash(&self) -> u32 {
-        let mut h = 0x811c_9dc5u32;
-        for field in [&self.px, &self.pz, &self.vx, &self.vz, &self.stamina] {
-            for v in field {
-                h = (h ^ v.to_bits()).wrapping_mul(0x0100_0193);
-            }
-        }
-        h
-    }
-}
-
-impl Default for World {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Spinge un cerchio fuori da un rettangolo, lungo la via più corta.
-fn push_out(x: &mut f32, z: &mut f32, r: f32, b: &[f32; 5]) {
-    let nx = x.clamp(b[0], b[2]);
-    let nz = z.clamp(b[1], b[3]);
-    let (dx, dz) = (*x - nx, *z - nz);
-    let d2 = dx * dx + dz * dz;
-    if d2 >= r * r {
-        return;
-    }
-    if d2 > 1e-10 {
-        let d = d2.sqrt();
-        *x = nx + dx / d * r;
-        *z = nz + dz / d * r;
-        return;
-    }
-    // Centro dentro il volume: esce dal lato più vicino.
-    let sides = [*x - b[0], b[2] - *x, *z - b[1], b[3] - *z];
-    let min = sides.iter().copied().fold(f32::MAX, f32::min);
-    if min == sides[0] {
-        *x = b[0] - r;
-    } else if min == sides[1] {
-        *x = b[2] + r;
-    } else if min == sides[2] {
-        *z = b[1] - r;
-    } else {
-        *z = b[3] + r;
+    /// Numero pseudo-casuale tra 0 e 1. Solo per il server: il client non lo usa mai.
+    pub fn rand(&mut self) -> f32 {
+        let r = &mut self.m.rng;
+        *r ^= *r << 13;
+        *r ^= *r >> 17;
+        *r ^= *r << 5;
+        (*r >> 8) as f32 / 16_777_216.0
     }
 }
 
@@ -180,7 +383,8 @@ fn push_out(x: &mut f32, z: &mut f32, r: f32, b: &[f32; 5]) {
 struct Shared(UnsafeCell<World>);
 // SAFETY: il modulo WASM è a thread singolo e ogni funzione esportata termina prima della successiva.
 unsafe impl Sync for Shared {}
-static WORLD: Shared = Shared(UnsafeCell::new(World::new()));
+// SAFETY: `World` contiene solo interi e numeri in virgola mobile, per cui tutti zeri è un valore valido.
+static WORLD: Shared = Shared(UnsafeCell::new(unsafe { std::mem::zeroed() }));
 
 fn world() -> &'static mut World {
     // SAFETY: vedi sopra; nessuna funzione esportata ne chiama un'altra.
@@ -191,106 +395,215 @@ fn world() -> &'static mut World {
 pub extern "C" fn world_ptr() -> *mut World {
     WORLD.0.get()
 }
+
+/// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
-pub extern "C" fn world_words() -> usize {
-    size_of::<World>() / 4
+pub extern "C" fn offset(field: u32) -> usize {
+    const O: [usize; 47] = [
+        offset_of!(World, cfg),
+        offset_of!(World, weapons),
+        offset_of!(World, map.n_boxes),
+        offset_of!(World, map.boxes),
+        offset_of!(World, map.open),
+        offset_of!(World, map.racks),
+        offset_of!(World, map.spawn),
+        offset_of!(World, cmd),
+        offset_of!(World, players),
+        offset_of!(World, joined),
+        offset_of!(World, stats),
+        offset_of!(World, en.x),
+        offset_of!(World, en.z),
+        offset_of!(World, en.yaw),
+        offset_of!(World, en.hp),
+        offset_of!(World, en.max),
+        offset_of!(World, en.state),
+        offset_of!(World, en.generation),
+        offset_of!(World, view.x),
+        offset_of!(World, view.z),
+        offset_of!(World, view.yaw),
+        offset_of!(World, view.hp),
+        offset_of!(World, view.state),
+        offset_of!(World, view.generation),
+        offset_of!(World, panels),
+        offset_of!(World, m),
+        offset_of!(World, shots),
+        offset_of!(World, shot_n),
+        offset_of!(World, events),
+        offset_of!(World, event_n),
+        offset_of!(World, anim.mats),
+        offset_of!(World, anim.colors),
+        offset_of!(World, anim.parts),
+        offset_of!(World, anim.light_mats),
+        offset_of!(World, anim.light_colors),
+        offset_of!(World, anim.lights),
+        offset_of!(World, anim.sil),
+        offset_of!(World, anim.sil_n),
+        offset_of!(World, anim.px),
+        offset_of!(World, anim.pz),
+        offset_of!(World, anim.pyaw),
+        offset_of!(World, anim.ppitch),
+        offset_of!(World, anim.pshow),
+        offset_of!(World, anim.pcolor),
+        offset_of!(World, nav.blocked),
+        offset_of!(World, nav.field),
+        size_of::<World>(),
+    ];
+    O.get(field as usize).copied().unwrap_or(usize::MAX)
 }
+
+/// Da chiamare una volta, dopo aver scritto configurazione e mappa.
 #[unsafe(no_mangle)]
-pub extern "C" fn boxes_ptr() -> *const [f32; 5] {
-    BOXES.as_ptr()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn boxes_len() -> usize {
-    BOXES.len()
+pub extern "C" fn map_ready() {
+    let w = world();
+    w.nav.build(&w.map);
+    w.panels = [PANELS; MAX_OPENINGS];
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn join(i: usize) {
     if i < MAX_PLAYERS {
-        world().join(i);
+        enemy::join(world(), i);
     }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn leave(i: usize) {
     if i < MAX_PLAYERS {
-        world().leave(i);
+        enemy::leave(world(), i);
     }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn start_match(seed: u32) {
+    enemy::start_match(world(), seed);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn step_player(i: usize) {
     if i < MAX_PLAYERS {
-        world().step_player(i);
+        player::step(world(), i);
     }
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn tick() {
+    enemy::tick(world());
+}
+/// Solo per le prove: salta a un'ondata.
+#[unsafe(no_mangle)]
+pub extern "C" fn jump_to_wave(n: u32) {
+    enemy::begin_wave(world(), n.max(1));
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn animate(dt: f32, cam_x: f32, cam_z: f32) {
+    anim::animate(world(), dt, cam_x, cam_z);
+}
+/// Il punto è raggiungibile a piedi dalla partenza?
+#[unsafe(no_mangle)]
+pub extern "C" fn walkable(x: f32, z: f32) -> u32 {
+    let w = world();
+    let s = w.map.spawn[0];
+    w.nav.reachable(s, [x, z]) as u32
+}
+/// Dagli occhi in A si vede il busto in B? Serve ai giocatori automatici delle prove.
+#[unsafe(no_mangle)]
+pub extern "C" fn sight(ax: f32, az: f32, bx: f32, bz: f32) -> u32 {
+    let (dx, dy, dz) = (bx - ax, 1.2 - EYE, bz - az);
+    let l = (dx * dx + dy * dy + dz * dz).sqrt().max(0.01);
+    (ray::map(&world().map, [ax, EYE, az], [dx / l, dy / l, dz / l], l) >= l) as u32
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn state_hash() -> u32 {
-    world().hash()
+    let mut h = 0x811c_9dc5u32;
+    let mut mix = |v: u32| h = (h ^ v).wrapping_mul(0x0100_0193);
+    let w = world();
+    for p in &w.players {
+        [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0]].iter().for_each(|v| mix(*v));
+    }
+    for e in 0..MAX_ENEMIES {
+        mix(w.en.x[e].to_bits());
+        mix(w.en.z[e].to_bits());
+        mix(w.en.hp[e].to_bits());
+        mix(w.en.state[e]);
+    }
+    mix(w.m.wave);
+    h
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn world_with_player() -> World {
-        let mut w = World::new();
-        w.cfg = Config { walk: 4.2, sprint: 6.4, sprint_secs: 4.0, regen_secs: 6.0, accel: 14.0, radius: 0.35 };
-        w.join(0);
+    /// Stanza 10x10 con una finestra a nord e una scrivania.
+    pub fn test_world() -> Box<World> {
+        // SAFETY: tutti zeri è un valore valido per `World`.
+        let mut w: Box<World> = unsafe { Box::<World>::new_zeroed().assume_init() };
+        w.cfg = Cfg {
+            walk: 4.2, sprint: 6.4, sprint_secs: 4.0, rest_secs: 6.0, accel: 14.0, radius: 0.35, aim_secs: 0.2, aim_speed: 0.6,
+            run_out: 0.2, hp: 100.0, heal_wait: 5.0, heal_rate: 40.0, melee_dmg: 60.0, melee_secs: 0.7, melee_range: 1.7,
+            base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
+            first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
+            slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
+            start_kwh: 400.0, k_hit: 8.0, k_kill: 50.0, k_head: 90.0, k_panel: 8.0, k_panel_max: 80.0, fix_secs: 0.7,
+        };
+        w.weapons[1] = Weapon {
+            damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
+            reload: 1.3, auto: 0.0, range: 60.0, knock: 0.0, cost: 0.0, ammo_cost: 150.0, kick: 0.0,
+        };
+        w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, ..w.weapons[1] };
+        let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET };
+        let boxes = [
+            solid(9.9, 9.9, 13.9, 10.1, 4.0),
+            solid(16.1, 9.9, 20.1, 10.1, 4.0),
+            solid(13.9, 9.9, 16.1, 10.1, 0.95),
+            solid(9.9, 19.9, 20.1, 20.1, 4.0),
+            solid(9.9, 10.0, 10.1, 20.0, 4.0),
+            solid(19.9, 10.0, 20.1, 20.0, 4.0),
+            solid(12.0, 14.0, 13.5, 15.5, 0.76),
+            MBox { x1: 13.9, z1: 9.9, x2: 16.1, z2: 10.1, y1: 0.95, y2: 2.35, flags: MOVE | PLAYER_ONLY },
+        ];
+        w.map.boxes[..boxes.len()].copy_from_slice(&boxes);
+        w.map.n_boxes = boxes.len() as u32;
+        w.map.n_move = boxes.len() as u32;
+        w.map.open[0] = Opening { x: 15.0, z: 10.0, nx: 0.0, nz: 1.0, half: 1.1, active: 1 };
+        w.map.n_open = 1;
+        w.map.racks[0] = Rack { x: 10.2, z: 18.0, weapon: 2 };
+        w.map.n_racks = 1;
+        w.map.spawn = [[15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0]];
+        w.nav.build(&w.map);
+        w.m.authority = 1;
         w
     }
 
     #[test]
-    fn walks_forward_at_walking_speed() {
-        let mut w = world_with_player();
-        w.buttons[0] = FWD;
-        for _ in 0..60 {
-            w.step_player(0);
-        }
-        assert!((w.vz[0] + 4.2).abs() < 0.05, "vz = {}", w.vz[0]);
-        assert!(w.vx[0].abs() < 1e-3);
-    }
-
-    #[test]
-    fn diagonal_is_not_faster() {
-        let mut w = world_with_player();
-        w.buttons[0] = FWD | RIGHT;
-        for _ in 0..45 {
-            w.step_player(0);
-        }
-        assert!(w.vx[0].hypot(w.vz[0]) <= 4.21);
-    }
-
-    #[test]
-    fn sprint_runs_out() {
-        let mut w = world_with_player();
-        w.buttons[0] = FWD | SPRINT;
-        for _ in 0..239 {
-            w.step_player(0);
-        }
-        assert!(w.stamina[0] > 0.0);
-        for _ in 0..3 {
-            w.step_player(0);
-        }
-        assert!(w.stamina[0] < 0.01);
-    }
-
-    #[test]
-    fn nobody_leaves_the_room() {
-        let mut w = world_with_player();
-        let mut rng = 0x1234_5678u32;
-        for t in 0..1_000_000u32 {
-            if t % 20 == 0 {
-                rng ^= rng << 13;
-                rng ^= rng >> 17;
-                rng ^= rng << 5;
-                w.buttons[0] = rng & 31;
-                w.yaw[0] = rng >> 16;
+    fn a_match_plays_itself_until_defeat() {
+        let mut w = test_world();
+        enemy::join(&mut w, 0);
+        enemy::start_match(&mut w, 7);
+        let (mut torn, mut hurt, mut over) = (0, 0, false);
+        for _ in 0..60 * 180 {
+            w.cmd[0].view = w.m.tick * 16;
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+            for e in &w.events[..w.event_n as usize] {
+                match e.kind {
+                    ev::TORN => torn += 1,
+                    ev::HURT => hurt += 1,
+                    ev::OVER => over = true,
+                    _ => {}
+                }
             }
-            w.step_player(0);
-            let (x, z) = (w.px[0], w.pz[0]);
-            assert!(x.abs() <= 7.651 && z.abs() <= 9.651, "fuori a t={t}: {x}, {z}");
-            for b in &BOXES {
-                let (dx, dz) = (x - x.clamp(b[0], b[2]), z - z.clamp(b[1], b[3]));
-                assert!(dx.hypot(dz) > 0.34, "dentro un volume a t={t}: {x}, {z}");
-            }
+            w.event_n = 0;
         }
+        assert_eq!(torn, 5, "i pannelli si strappano uno a uno");
+        assert_eq!(hurt, 3, "due colpi non uccidono, il terzo sì");
+        assert!(over && w.m.phase == phase::OVER);
+    }
+
+    #[test]
+    fn wave_size_and_health_follow_the_design() {
+        let c = test_world().cfg;
+        let n: Vec<u32> = [1, 2, 5, 10].iter().map(|w| enemy::wave_count(&c, *w, 1)).collect();
+        assert_eq!(n, [8, 10, 17, 28]);
+        assert_eq!(enemy::wave_count(&c, 1, 4), 22);
+        assert_eq!(enemy::wave_hp(&c, 1), 90.0);
+        assert_eq!(enemy::wave_hp(&c, 10), 360.0);
+        assert!((enemy::wave_hp(&c, 12) - 360.0 * 1.08 * 1.08).abs() < 0.1);
     }
 }

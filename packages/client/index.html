@@ -6,39 +6,110 @@
 <title>BUIO NATALE</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: dark; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; color: #e8eef4; background: #0b1622; }
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; color: #e8eef4; background: #050b12;
+    --notte: #0c1824; --bordo: #2d4459; --ambra: #ffb454; --brina: #a9bccd; }
   * { box-sizing: border-box; }
-  body { margin: 0; overflow: hidden; }
+  body { margin: 0; overflow: hidden; user-select: none; }
   [hidden] { display: none !important; }
   #vista { display: block; width: 100vw; height: 100vh; }
-  #ingresso { position: fixed; inset: 0; margin: auto; width: min(22rem, calc(100vw - 2rem)); height: fit-content;
-    display: grid; gap: .9rem; padding: 1.75rem; background: #101f2ef2; border: 1px solid #2d4459; border-radius: 6px; }
-  h1 { margin: 0; font-size: 2rem; line-height: 1.1; letter-spacing: .02em; }
-  #ingresso p { margin: 0; color: #a9bccd; }
+  .scheda { position: fixed; inset: 0; margin: auto; width: min(24rem, calc(100vw - 2rem)); height: fit-content; max-height: calc(100vh - 2rem); overflow: auto;
+    display: grid; gap: .9rem; padding: 1.75rem; background: #0c1824f2; border: 1px solid var(--bordo); border-radius: 6px; }
+  h1, h2 { margin: 0; line-height: 1.15; }
+  h1 { font-size: 2rem; letter-spacing: .02em; }
+  h2 { font-size: 1.35rem; }
+  .scheda p { margin: 0; color: var(--brina); }
   label { display: grid; gap: .3rem; font-size: .9rem; color: #c6d4e0; }
-  input, select, button { font: inherit; padding: .6rem .7rem; border-radius: 4px; border: 1px solid #3b556d; background: #0b1622; color: inherit; }
-  button { background: #ffb454; border-color: #ffb454; color: #22160a; font-weight: 600; cursor: pointer; }
+  label.riga { grid-template-columns: 8.5rem 1fr 3rem; align-items: center; }
+  label output { text-align: right; font-variant-numeric: tabular-nums; }
+  input, select, button { font: inherit; padding: .6rem .7rem; border-radius: 4px; border: 1px solid #3b556d; background: #08121b; color: inherit; }
+  input[type=range] { padding: 0; accent-color: var(--ambra); }
+  button { background: var(--ambra); border-color: var(--ambra); color: #22160a; font-weight: 600; cursor: pointer; }
+  a { color: #ffd79a; }
   :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
   #messaggio:empty { display: none; }
-  #invito { position: fixed; inset: auto 0 18%; margin: auto; width: fit-content; padding: .5rem 1rem; background: #101f2ed9; border-radius: 4px; pointer-events: none; }
-  #squadra { position: fixed; top: 1rem; right: 1rem; margin: 0; padding: 0; list-style: none; text-align: right; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; margin: 0; font-size: .92rem; }
+  dt { font-weight: 600; } dd { margin: 0; color: var(--brina); }
+  #fine { width: min(40rem, calc(100vw - 2rem)); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: .35rem .5rem; text-align: right; border-bottom: 1px solid #22364a; } th:first-child, td:first-child { text-align: left; }
+  th { font-size: .8rem; font-weight: 500; color: var(--brina); } .io td { color: #ffd79a; }
+
+  #gioco { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000c; }
+  #gelo { position: absolute; inset: 0; opacity: var(--gelo, 0); background: radial-gradient(ellipse at center, transparent 42%, #bfe4ff59 78%, #e6f5ffcc 100%); }
+  /* L'ondata è una casella del calendario dell'avvento. */
+  #ondata { position: absolute; left: 1.5rem; bottom: 1.5rem; min-width: 4.2rem; padding: .35rem .7rem .45rem; text-align: center; font-size: 2.4rem; font-weight: 700; line-height: 1.1;
+    color: #ffe3b8; background: #7a231cd9; border: 2px dashed #ffe3b88c; border-radius: 3px; }
+  #ondata small { display: block; font-size: .72rem; font-weight: 500; }
+  #stanza { position: absolute; left: 1.5rem; bottom: 7.6rem; color: #cfdeea; }
+  #arma { position: absolute; right: 1.5rem; bottom: 1.4rem; text-align: right; font-variant-numeric: tabular-nums; }
+  #colpi { font-size: 2.6rem; font-weight: 700; line-height: 1; } #riserva { color: var(--brina); font-size: 1.2rem; margin-left: .3rem; }
+  #kwh { font-size: 1.35rem; font-weight: 600; color: #ffd79a; }
+  #guadagni { position: absolute; right: 9rem; bottom: 6.4rem; margin: 0; padding: 0; list-style: none; text-align: right; color: #ffd79a; font-weight: 600; }
+  #guadagni li { animation: sale .8s ease-out forwards; } @keyframes sale { to { transform: translateY(-1.6rem); opacity: 0; } }
+  #fiato { position: absolute; right: 1.5rem; bottom: 1rem; width: 8rem; height: 3px; background: #ffffff26; } #fiato i { display: block; height: 100%; width: 100%; background: #cfe6f7; transform-origin: right; transform: scaleX(var(--fiato, 1)); }
+  #centro { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: var(--mirino, 1); }
+  #centro b { position: absolute; width: 8px; height: 2px; margin: -1px -4px; background: #f3f8fc; box-shadow: 0 0 2px #000; }
+  #centro b:nth-child(1) { transform: translateX(var(--apri, 12px)); } #centro b:nth-child(2) { transform: translateX(calc(-1 * var(--apri, 12px))); }
+  #centro b:nth-child(3) { transform: translateY(var(--apri, 12px)) rotate(90deg); } #centro b:nth-child(4) { transform: translateY(calc(-1 * var(--apri, 12px))) rotate(90deg); }
+  #segno { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; stroke: #fff; stroke-width: 2.5; fill: none; opacity: 0; }
+  #centro[data-colpo] + #segno { opacity: 1; } #centro[data-colpo=testa] + #segno { stroke: #ffd35c; stroke-width: 4; }
+  #centro[data-colpo=uccisione] + #segno { stroke: #ff6a55; stroke-width: 4; transform: scale(1.45); }
+  #direzione { position: absolute; left: 50%; top: 50%; width: 0; height: 0; } #direzione::before { content: ""; position: absolute; left: -46px; top: -150px; width: 92px; height: 16px; border-top: 7px solid #ff6a55d9; border-radius: 50%; }
+  #azione { position: absolute; inset: auto 0 27%; margin: auto; width: fit-content; padding: .35rem .8rem; background: #0c1824cc; border-radius: 4px; }
+  #azione i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--ambra); transform-origin: left; transform: scaleX(var(--fatto, 0)); }
+  #annuncio { position: absolute; inset: 17% 0 auto; text-align: center; font-size: 1.7rem; font-weight: 600; color: #ffe3b8; }
+  #squadra { position: absolute; top: 1rem; right: 1rem; margin: 0; padding: 0; list-style: none; text-align: right; }
   #squadra li::after { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-left: .5rem; background: var(--colore); }
-  #misure { position: fixed; top: 1rem; left: 1rem; margin: 0; padding: .6rem .8rem; background: #000a; font: 12px/1.5 ui-monospace, Consolas, monospace; pointer-events: none; }
+  #misure { position: absolute; top: 1rem; left: 1rem; margin: 0; padding: .6rem .8rem; background: #000a; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  @media (prefers-reduced-motion: reduce) { #guadagni li { animation-timing-function: steps(1, end); } }
 </style>
 </head>
 <body>
 <canvas id="vista"></canvas>
-<form id="ingresso">
+<div id="gioco" hidden>
+  <div id="gelo"></div>
+  <div id="ondata"><small>ondata</small><span id="numero">–</span></div>
+  <div id="stanza"></div>
+  <div id="arma"><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span></div>
+  <ul id="guadagni"></ul>
+  <div id="fiato"><i></i></div>
+  <div id="centro"><b></b><b></b><b></b><b></b></div>
+  <svg id="segno" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 2l6 6M24 2l-6 6M2 24l6-6M24 24l-6-6"/></svg>
+  <div id="direzione" hidden></div>
+  <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
+  <div id="annuncio" role="status" hidden></div>
+  <ul id="squadra"></ul>
+  <pre id="misure" hidden></pre>
+</div>
+<form id="ingresso" class="scheda">
   <h1>BUIO NATALE</h1>
-  <p>Prova tecnica: una stanza, quattro cubi.</p>
-  <label>Il tuo nome <input id="nome" maxlength="16" autocomplete="off" autofocus></label>
-  <label>Reparto <select id="ruolo"></select></label>
-  <button>Entra</button>
+  <p id="intro">È la vigilia e la corrente c'è solo qui dentro. Difendete la sede dai Brinati, più a lungo che potete.</p>
+  <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off" autofocus></label>
+  <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
+  <button id="entra">Entra</button>
   <p id="messaggio" role="status"></p>
+  <p id="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
 </form>
-<div id="invito" hidden>Clicca per guardarti intorno. WASD per muoverti, Maiusc per scattare, F3 per le misure.</div>
-<ul id="squadra"></ul>
-<pre id="misure" hidden></pre>
+<div id="pausa" class="scheda" hidden>
+  <h2 id="pausa-titolo">Clicca per giocare</h2>
+  <button id="riprendi" type="button">Gioca</button>
+  <dl>
+    <dt>WASD, Maiusc</dt><dd>muoviti, scatta</dd>
+    <dt>Mouse</dt><dd>sinistro spara, destro mira</dd>
+    <dt>F</dt><dd>ripara tenendo premuto, compra</dd>
+    <dt>R, V, Q</dt><dd>ricarica, colpo di torcia, cambia arma</dd>
+    <dt>Esc, F3</dt><dd>pausa, misure</dd>
+  </dl>
+  <label class="riga">Sensibilità <input id="sens" type="range" min="0.2" max="3" step="0.05"><output></output></label>
+  <label class="riga">Campo visivo <input id="fov" type="range" min="70" max="110" step="1"><output></output></label>
+  <label class="riga">Volume <input id="volume" type="range" min="0" max="1" step="0.05"><output></output></label>
+  <p>La partita non si ferma mentre sei in pausa.</p>
+</div>
+<div id="fine" class="scheda" hidden>
+  <h2 id="fine-titolo"></h2>
+  <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>kWh</th></tr></thead><tbody id="fine-righe"></tbody></table>
+  <button id="rigioca" type="button">Un'altra partita</button>
+</div>
 <script type="module" src="/client.js"></script>
 </body>
 </html>

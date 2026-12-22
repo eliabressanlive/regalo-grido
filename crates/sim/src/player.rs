@@ -1,0 +1,499 @@
+//! Un giocatore, un comando alla volta. Gira identico su server e client: è la predizione.
+
+use crate::*;
+use std::f32::consts::{FRAC_1_SQRT_2, TAU};
+
+const SWAP_SECS: f32 = 0.45;
+/// Un clic arrivato poco prima che l'arma sia pronta vale lo stesso.
+const CLICK_MEMORY: f32 = 0.12;
+/// Riavvolgimento massimo: 200 ms.
+const MAX_REWIND: u32 = 12;
+pub const USE_RANGE: f32 = 1.7;
+
+pub fn step(w: &mut World, i: usize) {
+    w.shot_n = 0;
+    let cmd = w.cmd[i];
+    let mut p = w.players[i];
+    p.yaw = cmd.yaw & 0xffff;
+    p.pitch = cmd.pitch.clamp(-16384, 16384);
+    if p.alive == 0 {
+        p.prev = cmd.buttons;
+        w.players[i] = p;
+        return;
+    }
+    if w.m.authority != 0 {
+        rewind(w, cmd.view);
+    }
+    let b = cmd.buttons;
+    let pressed = b & !p.prev;
+    p.prev = b;
+
+    walk(w, &mut p, b);
+    act(w, i, &mut p, b, pressed);
+    w.players[i] = p;
+}
+
+fn walk(w: &World, p: &mut Player, b: u32) {
+    let c = &w.cfg;
+    let axis = |pos: u32, neg: u32| ((b & pos != 0) as i32 - (b & neg != 0) as i32) as f32;
+    let (mut f, mut r) = (axis(btn::FWD, btn::BACK), axis(btn::RIGHT, btn::LEFT));
+    if f != 0.0 && r != 0.0 {
+        f *= FRAC_1_SQRT_2;
+        r *= FRAC_1_SQRT_2;
+    }
+    // Senza fiato si riparte solo dopo averne recuperato un po': niente scatti a singhiozzo.
+    let wants = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM) == 0 && p.melee <= 0.0;
+    p.running = (wants && p.stamina > if p.running != 0 { 0.0 } else { 0.15 }) as u32;
+    let running = p.running != 0;
+    p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
+    p.run_out = if running { c.run_out } else { (p.run_out - DT).max(0.0) };
+
+    let speed = if running { c.sprint } else { c.walk * (1.0 - (1.0 - c.aim_speed) * p.aim) };
+    let (s, k) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
+    // Angolo 0 guarda verso -Z, come la camera di Three.js.
+    let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
+    let blend = (c.accel * DT).min(1.0);
+    p.vx += (tx - p.vx) * blend;
+    p.vz += (tz - p.vz) * blend;
+
+    let (mut x, mut z) = (p.x + p.vx * DT, p.z + p.vz * DT);
+    // I Brinati fanno massa: ci si passa a fatica, non attraverso.
+    for e in 0..MAX_ENEMIES {
+        if w.view.state[e] < st::CHASE {
+            continue;
+        }
+        let (dx, dz) = (x - w.view.x[e], z - w.view.z[e]);
+        let d2 = dx * dx + dz * dz;
+        const GAP: f32 = 0.6;
+        if d2 < GAP * GAP && d2 > 1e-6 {
+            let d = d2.sqrt();
+            let push = (GAP - d) * 0.5 / d;
+            x += dx * push;
+            z += dz * push;
+        }
+    }
+    collide(&w.map, &mut x, &mut z, c.radius, true);
+    // La velocità segue lo spostamento reale, così si scivola lungo i muri.
+    p.vx = (x - p.x) / DT;
+    p.vz = (z - p.z) / DT;
+    p.x = x;
+    p.z = z;
+}
+
+fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
+    for t in [&mut p.cooldown, &mut p.swap, &mut p.melee, &mut p.queued] {
+        *t = (*t - DT).max(0.0);
+    }
+    p.bloom *= 1.0 - 8.0 * DT;
+
+    let s = p.slot as usize;
+    let wc = w.weapons[p.weapon[s] as usize];
+    if p.reload > 0.0 {
+        p.reload -= DT;
+        if p.reload <= 0.0 {
+            p.reload = 0.0;
+            let take = (wc.mag as u32 - p.mag[s]).min(p.reserve[s]);
+            p.mag[s] += take;
+            p.reserve[s] -= take;
+        }
+    }
+    if pressed & btn::SWAP != 0 && p.weapon[1 - s] != 0 && p.swap <= 0.0 {
+        p.slot = 1 - p.slot;
+        p.swap = SWAP_SECS;
+        p.reload = 0.0;
+        p.queued = 0.0;
+        return;
+    }
+
+    let wants_aim = b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0;
+    p.aim = (p.aim + if wants_aim { DT } else { -DT } / w.cfg.aim_secs).clamp(0.0, 1.0);
+
+    if pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 {
+        p.melee = w.cfg.melee_secs;
+        p.reload = 0.0;
+        melee(w, i, p);
+    }
+    if pressed & btn::FIRE != 0 {
+        p.queued = CLICK_MEMORY;
+    }
+    let busy = p.reload > 0.0 || p.swap > 0.0 || p.run_out > 0.0 || p.melee > w.cfg.melee_secs * 0.35 || p.cooldown > 0.0;
+    let trigger = if wc.auto != 0.0 { b & btn::FIRE != 0 } else { p.queued > 0.0 };
+    if trigger && !busy && p.mag[s] > 0 {
+        p.queued = 0.0;
+        fire(w, i, p, &wc);
+    }
+    let empty = p.mag[s] == 0 && p.cooldown == 0.0;
+    if (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
+        p.reload = wc.reload;
+    }
+
+    if pressed & btn::USE != 0 {
+        buy(w, i, p);
+    }
+    fix(w, i, p, b & btn::USE != 0);
+}
+
+fn facing(p: &Player) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let (sy, cy) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
+    let (sp, cp) = (p.pitch as f32 * (TAU / 65536.0)).sin_cos();
+    ([-sy * cp, sp, -cy * cp], [cy, 0.0, -sy], [sy * sp, cp, cy * sp])
+}
+
+/// Numero tra 0 e 1 che dipende solo dal colpo: client e server vedono la stessa rosata.
+fn scatter(player: usize, shot: u32, k: u32) -> f32 {
+    let mut h = shot.wrapping_mul(0x9E37_79B1) ^ (player as u32).wrapping_mul(0x85EB_CA77) ^ k.wrapping_mul(0xC2B2_AE3D);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    ((h ^ (h >> 15)) >> 8) as f32 / 16_777_216.0
+}
+
+fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
+    p.mag[p.slot as usize] -= 1;
+    p.cooldown = wc.gap;
+    p.shots += 1;
+    let (f, r, u) = facing(p);
+    let o = [p.x, EYE, p.z];
+    let moving = (p.vx.hypot(p.vz) / w.cfg.walk).min(1.0);
+    let base = wc.spread + (wc.spread_aim - wc.spread) * p.aim;
+    let spread = base * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim));
+    p.bloom += wc.bloom;
+
+    let mut damage = [0.0f32; MAX_ENEMIES];
+    let mut heads = 0u32;
+    for k in 0..(wc.pellets as u32).min(MAX_SHOTS as u32) {
+        let radius = spread * scatter(i, p.shots, k * 2).sqrt();
+        let (sa, ca) = (scatter(i, p.shots, k * 2 + 1) * TAU).sin_cos();
+        let mut d = [0.0f32; 3];
+        for a in 0..3 {
+            d[a] = f[a] + r[a] * ca * radius + u[a] * sa * radius;
+        }
+        let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        d = d.map(|v| v / l);
+
+        let wall = ray::map(&w.map, o, d, wc.range);
+        let (mut t, mut kind, mut who) = (wall, (wall < wc.range) as u32, 0);
+        for e in 0..MAX_ENEMIES {
+            if let Some((te, head)) = ray::enemy(&w.view, e, o, d)
+                && te < t
+            {
+                (t, kind, who) = (te, 2 + head as u32, e);
+            }
+        }
+        if kind >= 2 {
+            damage[who] += wc.damage * if kind == 3 { wc.head } else { 1.0 };
+            heads |= ((kind == 3) as u32) << who;
+        }
+        w.shots[k as usize] = Shot { x: o[0] + d[0] * t, y: o[1] + d[1] * t, z: o[2] + d[2] * t, kind, enemy: who as u32 };
+        w.shot_n = k + 1;
+    }
+    if w.m.authority == 0 {
+        return;
+    }
+    w.stats[i].shots += 1;
+    w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, EYE, p.z);
+    let mut any = false;
+    for (e, dmg) in damage.into_iter().enumerate() {
+        if dmg > 0.0 {
+            any |= hurt_enemy(w, i, p, e, dmg, heads >> e & 1 != 0, wc.knock);
+        }
+    }
+    w.stats[i].hits += any as u32;
+}
+
+fn melee(w: &mut World, i: usize, p: &mut Player) {
+    if w.m.authority == 0 {
+        return;
+    }
+    let (f, ..) = facing(p);
+    let mut best = (w.cfg.melee_range, None);
+    for e in 0..MAX_ENEMIES {
+        let (dx, dz) = (w.view.x[e] - p.x, w.view.z[e] - p.z);
+        let d = dx.hypot(dz);
+        if w.view.state[e] != st::FREE && d < best.0 && (dx * f[0] + dz * f[2]) > d * 0.5 {
+            best = (d, Some(e));
+        }
+    }
+    w.event(ev::MELEE, i as u32, best.1.is_some() as u32, p.x, 1.3, p.z);
+    if let Some(e) = best.1 {
+        hurt_enemy(w, i, p, e, w.cfg.melee_dmg, false, 3.5);
+    }
+}
+
+fn hurt_enemy(w: &mut World, i: usize, p: &mut Player, e: usize, dmg: f32, head: bool, knock: f32) -> bool {
+    // Riavvolto si vedeva, ma intanto può essere già caduto o il posto riusato.
+    if w.en.state[e] == st::FREE || w.en.generation[e] != w.view.generation[e] {
+        return false;
+    }
+    let (dx, dz) = (w.en.x[e] - p.x, w.en.z[e] - p.z);
+    let l = dx.hypot(dz).max(0.1);
+    let falloff = (1.0 - l / 9.0).max(0.2);
+    w.en.vx[e] += dx / l * knock * falloff;
+    w.en.vz[e] += dz / l * knock * falloff;
+    if knock > 2.0 {
+        w.en.stagger[e] = w.en.stagger[e].max(0.35 * falloff);
+    }
+    w.en.hp[e] -= dmg;
+    let killed = w.en.hp[e] <= 0.0;
+    let c = w.cfg;
+    let s = &mut w.stats[i];
+    let mut gain = c.k_hit as u32;
+    s.k_hits += gain;
+    if killed {
+        let k = if head { c.k_head } else { c.k_kill } as u32;
+        gain += k;
+        s.kills += 1;
+        if head {
+            s.heads += 1;
+            s.k_heads += k;
+        } else {
+            s.k_kills += k;
+        }
+    }
+    p.kwh += gain;
+    let (x, z) = (w.en.x[e], w.en.z[e]);
+    w.event(ev::HIT, i as u32, head as u32 | (killed as u32) << 1 | gain << 8 | (e as u32) << 24, x, if head { ray::HEAD_Y } else { 1.1 }, z);
+    if killed {
+        w.en.state[e] = st::FREE;
+    }
+    true
+}
+
+fn buy(w: &mut World, i: usize, p: &mut Player) {
+    let Some(r) = w.map.racks[..w.map.n_racks as usize].iter().find(|r| (r.x - p.x).hypot(r.z - p.z) < USE_RANGE) else { return };
+    let id = r.weapon;
+    let wc = w.weapons[id as usize];
+    let owned = p.weapon.iter().position(|x| *x == id);
+    let cost = if owned.is_some() { wc.ammo_cost } else { wc.cost } as u32;
+    if owned.is_some_and(|s| p.reserve[s] >= wc.reserve as u32) {
+        return;
+    }
+    if p.kwh < cost {
+        w.event(ev::DENY, i as u32, cost, p.x, 1.2, p.z);
+        return;
+    }
+    p.kwh -= cost;
+    match owned {
+        Some(s) => p.reserve[s] = wc.reserve as u32,
+        None => {
+            let s = if p.weapon[1] == 0 { 1 } else { p.slot as usize };
+            p.weapon[s] = id;
+            p.mag[s] = wc.mag as u32;
+            p.reserve[s] = wc.reserve as u32;
+            p.slot = s as u32;
+            p.swap = SWAP_SECS;
+            p.reload = 0.0;
+        }
+    }
+    w.event(ev::BUY, i as u32, id, p.x, 1.2, p.z);
+}
+
+/// Ingresso da riparare alla portata di chi sta in (x, z).
+pub fn broken_near(w: &World, x: f32, z: f32) -> Option<usize> {
+    (0..w.map.n_open as usize).find(|o| {
+        let g = &w.map.open[*o];
+        g.active != 0 && w.panels[*o] < PANELS && (g.x + g.nx * 0.5 - x).hypot(g.z + g.nz * 0.5 - z) < USE_RANGE
+    })
+}
+
+fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
+    let target = if holding && p.reload == 0.0 { broken_near(w, p.x, p.z) } else { None };
+    let Some(o) = target else {
+        p.fix = 0.0;
+        return;
+    };
+    p.fix += DT;
+    if p.fix < w.cfg.fix_secs {
+        return;
+    }
+    p.fix = 0.0;
+    if w.m.authority == 0 {
+        return;
+    }
+    w.panels[o] += 1;
+    w.stats[i].panels += 1;
+    let pay = (w.cfg.k_panel as u32).min((w.cfg.k_panel_max as u32).saturating_sub(p.fixed));
+    p.fixed += pay;
+    p.kwh += pay;
+    w.stats[i].k_panels += pay;
+    let g = w.map.open[o];
+    w.event(ev::FIXED, o as u32, i as u32, g.x, 1.4, g.z);
+}
+
+/// Riporta la vista dei nemici all'istante mostrato a chi comanda.
+fn rewind(w: &mut World, view: u32) {
+    let now = w.m.tick;
+    let view = view.clamp(now.saturating_sub(MAX_REWIND) * 16, now * 16);
+    // Il client interpola tra snapshot, che escono nei tick pari: qui si fa lo stesso.
+    let a = (view >> 4) & !1;
+    let b = if a + 2 > now { a } else { a + 2 };
+    let f = if b > a { (view - a * 16) as f32 / 32.0 } else { 0.0 };
+    let (ha, hb) = (w.hist[a as usize % HISTORY], &w.hist[b as usize % HISTORY]);
+    w.view = ha;
+    if b == a {
+        return;
+    }
+    for e in 0..MAX_ENEMIES {
+        if ha.state[e] != st::FREE && hb.state[e] != st::FREE && ha.generation[e] == hb.generation[e] {
+            w.view.x[e] += (hb.x[e] - ha.x[e]) * f;
+            w.view.z[e] += (hb.z[e] - ha.z[e]) * f;
+        }
+    }
+}
+
+/// Spinge un cerchio fuori dai volumi. Due passate: la seconda sistema gli angoli.
+pub fn collide(m: &Map, x: &mut f32, z: &mut f32, r: f32, player: bool) {
+    for _ in 0..2 {
+        for b in &m.boxes[..m.n_move as usize] {
+            if b.y1 > 1.5 || (!player && b.flags & PLAYER_ONLY != 0) {
+                continue;
+            }
+            let (nx, nz) = (x.clamp(b.x1, b.x2), z.clamp(b.z1, b.z2));
+            let (dx, dz) = (*x - nx, *z - nz);
+            let d2 = dx * dx + dz * dz;
+            if d2 >= r * r {
+                continue;
+            }
+            if d2 > 1e-10 {
+                let d = d2.sqrt();
+                *x = nx + dx / d * r;
+                *z = nz + dz / d * r;
+                continue;
+            }
+            // Centro dentro il volume: esce dal lato più vicino.
+            let sides = [*x - b.x1, b.x2 - *x, *z - b.z1, b.z2 - *z];
+            let min = sides.iter().copied().fold(f32::MAX, f32::min);
+            if min == sides[0] {
+                *x = b.x1 - r;
+            } else if min == sides[1] {
+                *x = b.x2 + r;
+            } else if min == sides[2] {
+                *z = b.z1 - r;
+            } else {
+                *z = b.z2 + r;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ready() -> Box<World> {
+        let mut w = crate::tests::test_world();
+        enemy::join(&mut w, 0);
+        enemy::start_match(&mut w, 1);
+        w
+    }
+
+    fn put_enemy(w: &mut World, e: usize, x: f32, z: f32, hp: f32) {
+        w.en.state[e] = st::CHASE;
+        w.en.x[e] = x;
+        w.en.z[e] = z;
+        w.en.hp[e] = hp;
+        w.en.max[e] = hp;
+        enemy::remember(w);
+    }
+
+    #[test]
+    fn sprint_is_faster_and_runs_out() {
+        let mut w = ready();
+        w.cmd[0].buttons = btn::FWD | btn::SPRINT;
+        for _ in 0..20 {
+            step(&mut w, 0);
+        }
+        assert!(w.players[0].vz < -5.5, "vz = {}", w.players[0].vz);
+        for _ in 0..230 {
+            step(&mut w, 0);
+        }
+        assert_eq!(w.players[0].running, 0);
+    }
+
+    #[test]
+    fn a_headshot_kills_and_pays_more() {
+        let mut w = ready();
+        put_enemy(&mut w, 3, 15.0, 13.0, 90.0);
+        let before = w.players[0].kwh;
+        w.cmd[0].buttons = btn::FIRE;
+        w.cmd[0].pitch = -((1.65f32 - 1.6).atan2(3.87) / TAU * 65536.0) as i32;
+        step(&mut w, 0);
+        assert_eq!(w.shots[0].kind, 3);
+        assert_eq!(w.en.state[3], st::FREE);
+        assert_eq!(w.players[0].kwh - before, 98);
+        assert_eq!(w.players[0].mag[0], 9);
+    }
+
+    #[test]
+    fn walls_and_desks_stop_what_they_should() {
+        let mut w = ready();
+        put_enemy(&mut w, 0, 15.0, 7.0, 90.0); // fuori, davanti alla finestra
+        w.cmd[0].buttons = btn::FIRE;
+        step(&mut w, 0);
+        assert!(w.shots[0].kind >= 2, "dalla finestra si spara");
+        w.players[0].x = 18.0;
+        w.players[0].cooldown = 0.0;
+        put_enemy(&mut w, 0, 18.0, 7.0, 90.0);
+        w.cmd[0].buttons = 0;
+        step(&mut w, 0);
+        w.cmd[0].buttons = btn::FIRE;
+        step(&mut w, 0);
+        assert_eq!(w.shots[0].kind, 1, "il muro ferma il colpo");
+    }
+
+    /// Chi ha 130 ms di ritardo deve colpire ciò che vede, non dove il nemico è adesso.
+    #[test]
+    fn a_late_shot_hits_what_was_on_screen() {
+        let mut w = ready();
+        for t in 100..=110u32 {
+            w.m.tick = t;
+            put_enemy(&mut w, 0, 15.0 + (t - 100) as f32 * 0.2, 13.0, 90.0);
+        }
+        let mut shoot = |view: u32| {
+            w.players[0].cooldown = 0.0;
+            w.players[0].prev = 0;
+            w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: -900, view };
+            step(&mut w, 0);
+            w.shots[0].kind
+        };
+        assert!(shoot(100 * 16) >= 2, "10 tick fa era davanti al mirino");
+        assert_eq!(shoot(110 * 16), 1, "adesso non più");
+        assert_eq!(shoot(5 * 16), 1, "nessuno torna indietro di oltre 200 ms");
+    }
+
+    #[test]
+    fn holding_fire_does_not_empty_a_semi_automatic() {
+        let mut w = ready();
+        w.cmd[0].buttons = btn::FIRE;
+        for _ in 0..60 {
+            step(&mut w, 0);
+        }
+        assert_eq!(w.players[0].mag[0], 9);
+    }
+
+    #[test]
+    fn repairs_pay_only_up_to_the_cap() {
+        let mut w = ready();
+        (w.players[0].x, w.players[0].z) = (15.0, 11.0);
+        w.cmd[0].buttons = btn::USE;
+        for _ in 0..60 * 20 {
+            w.panels[0] = w.panels[0].min(2);
+            step(&mut w, 0);
+        }
+        assert_eq!(w.players[0].kwh, 400 + 80);
+    }
+
+    #[test]
+    fn buying_needs_enough_energy() {
+        let mut w = ready();
+        (w.players[0].x, w.players[0].z) = (11.0, 18.0);
+        w.cmd[0].buttons = btn::USE;
+        step(&mut w, 0);
+        assert_eq!(w.players[0].weapon, [1, 0]);
+        w.players[0].kwh = 650;
+        w.cmd[0].buttons = 0;
+        step(&mut w, 0);
+        w.cmd[0].buttons = btn::USE;
+        step(&mut w, 0);
+        assert_eq!((w.players[0].weapon, w.players[0].kwh, w.players[0].slot), ([1, 2], 150, 1));
+    }
+}
