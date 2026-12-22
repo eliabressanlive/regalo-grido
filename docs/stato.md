@@ -8,7 +8,7 @@
 | Fusibile, Schiaccianoci, Brinato, barricate, ondate, kWh | Sì |
 | Sagome sul vetro | Sì, visibili prima che i nemici arrivino all'ingresso |
 | Mappa chiusa | Sì: 1.000.000 di passi, nessuna uscita |
-| Budget con 32 nemici | Sì, vedi `prestazioni.md` |
+| Budget con 32 nemici | Quasi: fuori limite 2 pause di memoria su 265 e 21 frame su circa 36.000 in 10 minuti. Vedi `prestazioni.md` |
 | Chi lavora in sede riconosce le stanze | **Da giudicare giocando** |
 | Divertente da soli per 10 minuti | **Da giudicare giocando** |
 
@@ -28,8 +28,10 @@ Servono a scoprire regole rotte, non a dire se il gioco è divertente.
   Come farlo: `npm start`, aprire da un altro PC l'indirizzo stampato, premere F3 e leggere la riga `rete`.
 - **I suoni all'orecchio.** Sono validi e non saturano, ma nessuno li ha ancora ascoltati.
 - Firefox e Safari.
+- **La causa dei frame lunghi isolati** visti nella prova da 10 minuti. Sembra esterna al gioco.
+  Come farlo: chiudere gli altri programmi e ripetere `node scripts/bench.ts 600`.
 
 ## Rimandato
 
 - Simulatore di latenza e perdita, riconnessione con stato conservato: M2.
-- Quota di velocità, tempi e costi: da ritoccare dopo la prima partita vera.
+- Velocità, tempi e costi: da ritoccare dopo la prima partita vera.

@@ -26,9 +26,15 @@ for (const [name, exe] of [['Chrome', 'C:/Program Files/Google/Chrome/Applicatio
       } catch (e) { if (i > 12) throw new Error('collegamento fallito: ' + (e?.message ?? e?.type ?? e)); }
     }
     await js('document.querySelector("#entra").click()');
-    await sleep(1500);
     await cmd('Page.bringToFront');
-    await sleep(500);
+    // Si clicca solo quando il giocatore è entrato e il pulsante è davvero sotto il puntatore.
+    let pronto;
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      pronto = await js('(() => { const r = document.querySelector("#riprendi").getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: prova.stato().id, sotto: e?.id || e?.tagName, largo: r.width, finestra: innerWidth + "x" + innerHeight }; })()');
+      if (pronto.id >= 0 && pronto.sotto === 'riprendi') break;
+    }
+    console.log(name, 'prima del clic', JSON.stringify(pronto));
     for (const type of ['mousePressed', 'mouseReleased']) await cmd('Input.dispatchMouseEvent', { type, ...(await js('(() => { const r = document.querySelector("#riprendi").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()')), button: 'left', clickCount: 1 });
     await sleep(700);
     const esito = await js('({ bloccato: document.pointerLockElement?.id ?? null, come: prova.stato().puntatore, focus: document.hasFocus(), visibile: document.visibilityState, trasporto: prova.stato().trasporto })');
