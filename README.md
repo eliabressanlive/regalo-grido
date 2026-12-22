@@ -1,4 +1,4 @@
-# BUIO NATALE
+# REGALO-GRIDO
 
 Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md).
 
