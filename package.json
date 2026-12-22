@@ -14,6 +14,7 @@
     "test:sim": "cargo test --release --manifest-path crates/sim/Cargo.toml",
     "sim": "node scripts/prova-partite.ts",
     "bench": "node scripts/bench.ts",
+    "test:suoni": "node scripts/prova-suoni.ts",
     "test:rete": "node scripts/prova-rete.ts",
     "test:browser": "node scripts/prova-browser.ts",
     "test:puntatore": "node scripts/prova-puntatore.mjs"

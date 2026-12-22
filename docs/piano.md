@@ -5,12 +5,12 @@ Gioco originale: nome, mappa, nemici, armi, grafica e suoni sono nostri. Il prog
 ## Cartelle
 
 ```
-crates/sim/        Core Rust → WASM: movimento e collisioni (poi IA, ondate, economia)
-packages/sim/      Caricatore del WASM, uguale per server e client
+crates/sim/        Core Rust → WASM: movimento, armi, nemici, percorsi, ondate, economia, pose
+packages/sim/      Caricatore del WASM e della mappa, uguale per server e client; giocatore automatico
 packages/proto/    Messaggi binari
 packages/server/   Node: autorità, HTTP, WebSocket, WebRTC
 packages/client/   Three.js: grafica, input, predizione
-config/            Bilanciamento
+config/            Mappa, armi, regole, ruoli
 scripts/           Build e prove automatiche
 docs/              Piano, prestazioni, stato
 ```

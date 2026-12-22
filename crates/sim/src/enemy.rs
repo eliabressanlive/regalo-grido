@@ -113,8 +113,10 @@ pub fn tick(w: &mut World) {
 /// Salva la posizione dei nemici: serve a colpire ciò che il giocatore vedeva.
 pub fn remember(w: &mut World) {
     let h = &mut w.hist[w.m.tick as usize % HISTORY];
-    h.x = w.en.x;
-    h.z = w.en.z;
+    // Stesso arrotondamento degli snapshot (proto.ts): il server urta e colpisce esattamente ciò che si vede.
+    let seen = |v: f32| ((v + 20.0) * 512.0 + 0.5).floor() / 512.0 - 20.0;
+    h.x = w.en.x.map(seen);
+    h.z = w.en.z.map(seen);
     h.yaw = w.en.yaw;
     h.hp = w.en.hp;
     h.state = w.en.state;

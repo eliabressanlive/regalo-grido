@@ -115,8 +115,8 @@ export class Hands {
 
     this.#root.position.set(
       0.15 * free + this.#swayX * free + Math.cos(this.#step) * 0.011 * bob - 0.05 * this.#run,
-      -0.125 * free - 0.002 + this.#swayY * free - Math.abs(Math.sin(this.#step)) * 0.013 * bob - 0.32 * dip - 0.09 * (load || 0) - 0.05 * this.#run,
-      -0.36 + 0.06 * aim + this.#kick * 0.055,
+      -0.125 * free - 0.002 - (id === 1 ? 0.03 * aim : 0) + this.#swayY * free - Math.abs(Math.sin(this.#step)) * 0.013 * bob - 0.32 * dip - 0.09 * (load || 0) - 0.05 * this.#run,
+      -0.36 + (id === 1 ? -0.12 : 0.06) * aim + this.#kick * 0.055,
     );
     this.#root.rotation.set(this.#kick * 0.16 * (1 - aim * 0.6) - (load || 0) * 0.55 - this.#run * 0.35, this.#swayX * 1.4 * free + this.#run * 0.5, (load || 0) * 0.5 - this.#swayX);
 

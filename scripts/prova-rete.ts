@@ -1,4 +1,5 @@
 // Prova di rete senza browser: due client veri, uno su WebRTC e uno su WebSocket, più uno che bara.
+import { constants, setPriority } from 'node:os';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
@@ -8,6 +9,7 @@ import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MSG, PLAYER_BYTES, SnapRing, type 
 import { loadConfig } from '../packages/server/config.ts';
 import { startServer } from '../packages/server/server.ts';
 
+setPriority(constants.priority.PRIORITY_ABOVE_NORMAL); // come packages/server/main.ts
 const PORT = 18_080;
 const UDP = 18_081;
 const SECONDS = 10;

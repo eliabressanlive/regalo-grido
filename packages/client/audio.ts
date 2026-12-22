@@ -4,6 +4,8 @@ import type { Sim } from '../sim/sim.ts';
 
 const VOICES = 24;
 const HRTF = 6;
+/** Voci senza posizione, comprese nelle 24. */
+const FLAT = 8;
 type Gen = (t: number, noise: () => number) => number;
 const TAU = Math.PI * 2;
 
@@ -13,7 +15,7 @@ const high = (k: number) => { const f = low(k); return (x: number) => x - f(x); 
 const env = (t: number, at: number, decay: number) => (t < at ? 0 : Math.exp(-(t - at) / decay));
 const ring = (t: number, at: number, hz: number, decay: number) => (t < at ? 0 : Math.sin(TAU * hz * (t - at)) * Math.exp(-(t - at) / decay));
 
-function recipes(): Record<string, [secs: number, gen: Gen]> {
+export function recipes(): Record<string, [secs: number, gen: Gen]> {
   const a = low(0.5), b = low(0.09), c = high(0.35), d = low(0.18), e = low(0.05), g = high(0.5), h = low(0.12), i = low(0.03), j = high(0.6), k = low(0.02), l = low(0.25), m = high(0.3), n = low(0.3);
   const grains = Array.from({ length: 26 }, (_, q) => [((q * 37) % 100) / 340, 1700 + ((q * 911) % 4200), 0.012 + ((q * 13) % 9) / 300] as const);
   const bells = Array.from({ length: 34 }, (_, q) => [0.25 + q * 0.085 + ((q * 7) % 5) / 90, 3300 + ((q * 577) % 2100)] as const);
@@ -38,12 +40,22 @@ function recipes(): Record<string, [secs: number, gen: Gen]> {
   };
 }
 
+/** Calcola un suono e lo tiene sotto la saturazione. */
+export function render(gen: Gen, rate: number, noise: () => number, out: Float32Array): void {
+  let peak = 0;
+  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i] = gen(i / rate, noise) * Math.min(1, (out.length - i) / 200)));
+  if (peak > 0.95) for (let i = 0; i < out.length; i++) out[i]! *= 0.95 / peak;
+}
+
+/** Catena fissa, riusata: a ogni suono si crea solo la sorgente, che il browser vuole usa e getta. */
+interface Voice { gain: GainNode; muffle: BiquadFilterNode; pan: PannerNode | null; busy: boolean; hrtf: boolean }
+
 export class Sound {
   #ctx: AudioContext | null = null;
   #out!: GainNode;
   #buf = new Map<string, AudioBuffer>();
-  #voices = 0;
-  #hrtf = 0;
+  #placed: Voice[] = [];
+  #plain: Voice[] = [];
   #x = 0;
   #z = 0;
   #volume = 0.8;
@@ -57,11 +69,20 @@ export class Sound {
     const limit = new DynamicsCompressorNode(ctx, { threshold: -12, ratio: 8, attack: 0.002, release: 0.12 });
     this.#out = new GainNode(ctx, { gain: this.#volume });
     this.#out.connect(limit).connect(ctx.destination);
+    const voice = (hrtf: boolean, placed: boolean): Voice => {
+      const gain = new GainNode(ctx), muffle = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20_000 });
+      const pan = placed ? new PannerNode(ctx, { panningModel: hrtf ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: 2, rolloffFactor: 1.3 }) : null;
+      gain.connect(muffle);
+      if (pan) muffle.connect(pan).connect(this.#out); else muffle.connect(this.#out);
+      return { gain, muffle, pan, busy: false, hrtf };
+    };
+    this.#placed = Array.from({ length: VOICES - FLAT }, (_, i) => voice(i < HRTF, true));
+    this.#plain = Array.from({ length: FLAT }, () => voice(false, false));
     let seed = 1;
     const noise = () => { seed = (seed * 16807) % 2147483647; return seed / 1073741824 - 1; };
     for (const [name, [secs, gen]] of Object.entries(recipes())) {
-      const b = ctx.createBuffer(1, Math.ceil(secs * ctx.sampleRate), ctx.sampleRate), data = b.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = gen(i / ctx.sampleRate, noise) * Math.min(1, (data.length - i) / 200);
+      const b = ctx.createBuffer(1, Math.ceil(secs * ctx.sampleRate), ctx.sampleRate);
+      render(gen, ctx.sampleRate, noise, b.getChannelData(0));
       this.#buf.set(name, b);
     }
     // Vento della tormenta, in ciclo senza stacco: 4 s con le estremità sfumate l'una nell'altra.
@@ -89,33 +110,29 @@ export class Sound {
 
   /** Suono senza posizione: è mio, o riguarda tutti. */
   flat(name: string, vol = 1, rate = 1): void {
-    const ctx = this.#ctx;
-    if (!ctx || this.#voices >= VOICES + 4) return;
-    this.#go(new AudioBufferSourceNode(ctx, { buffer: this.#buf.get(name)!, playbackRate: rate }), vol, this.#out);
+    for (const v of this.#plain) if (!v.busy) { this.#go(v, name, vol, rate); return; }
   }
 
-  /** `important`: pericoli e azioni vicine, che passano davanti agli altri. */
+  /** `important`: pericoli vicini. Hanno le voci HRTF e quattro posti che gli altri non possono occupare. */
   at(name: string, x: number, y: number, z: number, vol = 1, rate = 1, important = false): void {
-    const ctx = this.#ctx, d = Math.hypot(x - this.#x, z - this.#z);
-    if (!ctx || d > 26 || this.#voices >= (important ? VOICES : VOICES - 8)) return;
-    const near = important && this.#hrtf < HRTF;
-    const pan = new PannerNode(ctx, { panningModel: near ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: 2, rolloffFactor: 1.3, positionX: x, positionY: y, positionZ: z });
-    let to: AudioNode = pan;
-    if (d > 0.5 && !this.#sim.x.sight(this.#x, this.#z, x, z)) { // c'è un vetro in mezzo
-      to = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 620 });
-      to.connect(pan);
-      vol *= 0.7;
-    }
-    pan.connect(this.#out);
-    if (near) this.#hrtf++;
-    this.#go(new AudioBufferSourceNode(ctx, { buffer: this.#buf.get(name)!, playbackRate: rate }), vol, to, () => { pan.disconnect(); if (near) this.#hrtf--; });
+    const d = Math.hypot(x - this.#x, z - this.#z);
+    if (!this.#ctx || d > 26) return;
+    let pick: Voice | null = null;
+    for (let i = important ? 0 : HRTF; i < this.#placed.length - (important ? 0 : 4); i++) if (!this.#placed[i]!.busy) { pick = this.#placed[i]!; break; }
+    if (!pick) return;
+    const pan = pick.pan!;
+    pan.positionX.value = x; pan.positionY.value = y; pan.positionZ.value = z;
+    const muffled = d > 0.5 && !this.#sim.x.sight(this.#x, this.#z, x, z); // c'è un vetro in mezzo
+    pick.muffle.frequency.value = muffled ? 620 : 20_000;
+    this.#go(pick, name, muffled ? vol * 0.7 : vol, rate);
   }
 
-  #go(src: AudioBufferSourceNode, vol: number, to: AudioNode, done?: () => void): void {
-    const g = new GainNode(this.#ctx!, { gain: vol });
-    src.connect(g).connect(to);
-    this.#voices++;
-    src.onended = () => { this.#voices--; g.disconnect(); done?.(); };
+  #go(v: Voice, name: string, vol: number, rate: number): void {
+    const src = new AudioBufferSourceNode(this.#ctx!, { buffer: this.#buf.get(name)!, playbackRate: rate });
+    v.gain.gain.value = vol;
+    v.busy = true;
+    src.onended = () => { v.busy = false; src.disconnect(); };
+    src.connect(v.gain);
     src.start();
   }
 }

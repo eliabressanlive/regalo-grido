@@ -171,6 +171,10 @@ document.addEventListener('pointerlockchange', () => {
 
 const pf = sim.players, pu = sim.playersU;
 const histB = new Uint16Array(HIST), histYaw = new Uint16Array(HIST), histPitch = new Int16Array(HIST), histView = new Uint32Array(HIST);
+/** Nemici visti a ogni comando: ripetendolo si devono urtare quelli, non quelli di adesso. Il posto in più conserva il presente. */
+const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES) }));
+function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.z.set(v.z); s.state.set(v.state); }
+function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.z.set(s.z); v.state.set(s.state); }
 const packet = new Uint8Array(INPUT_HEAD + INPUT_REPEAT * CMD_BYTES);
 const packetView = new DataView(packet.buffer);
 const own = new Uint8Array(PLAYER_BYTES);
@@ -190,6 +194,7 @@ function stepLocal(): void {
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
   histView[h] = Math.max(0, Math.round(shownTick * 16));
+  keepSeen(h);
   prevX = pf[base + P.x]!;
   prevZ = pf[base + P.z]!;
   const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!;
@@ -272,11 +277,14 @@ function reconcile(ack: number): void {
   if (seq - ack >= HIST) seq = ack; // scheda sospesa a lungo: si riparte dal server
   const oldX = pf[base + P.x]!, oldZ = pf[base + P.z]!, hp = pf[base + P.hp]!;
   sim.playerBytes[me]!.set(own);
+  keepSeen(HIST);
   for (let s = ack + 1; s <= seq; s++) {
     const h = s % HIST;
+    showSeen(h);
     sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
     sim.x.step_player(me);
   }
+  showSeen(HIST);
   if (hp <= 0 && pf[base + P.hp]! > 0) { prevX = pf[base + P.x]!; prevZ = pf[base + P.z]!; easeX = easeZ = 0; return; }
   const ex = oldX - pf[base + P.x]!, ez = oldZ - pf[base + P.z]!, err = Math.hypot(ex, ez);
   if (err < 0.001) return;
@@ -305,14 +313,14 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       break;
     }
     case EV.HURT:
-      if (mine) { sound.flat('ferita', 0.9); hud.hurt(Math.atan2(-(x - pf[base + P.x]!), -(z - pf[base + P.z]!)) - yaw); if (!calm) kick += 0.03; }
+      if (mine) { sound.flat('ferita', 0.9); if ($('fine').hidden) hud.hurt(Math.atan2(-(x - pf[base + P.x]!), -(z - pf[base + P.z]!)) - yaw); if (!calm) kick += 0.03; }
       else sound.at('ferita', x, y, z, 0.6);
       break;
     case EV.TORN: sound.at('strappo', x, y, z, 1, vary, true); view.burst(x, y, z, 9, 2.6, 0.05, 0.08, 0.14, 0.3, 1.2); break;
     case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); } else sound.at('monta', x, y, z, 0.7, vary); break;
     case EV.WAVE: sound.flat('ondata', 0.7); hud.note(`Ondata ${a}`); break;
     case EV.CLEAR: sound.flat('respiro', 0.6); hud.note('Ondata superata. Riparate, comprate, respirate.', 4); break;
-    case EV.DEAD: hud.note(mine ? 'Sei caduto. Rientri con la prossima ondata.' : `${names[a] ?? 'Un collega'} è caduto`, 4); break;
+    case EV.DEAD: if ($('fine').hidden) hud.note(mine ? 'Sei caduto. Rientri con la prossima ondata.' : `${names[a] ?? 'Un collega'} è caduto`, 4); break;
     case EV.WINDUP: sound.at('avviso', x, y, z, 0.9, vary, true); break;
     case EV.BUY: if (mine) sound.flat('compra', 0.7); break;
     case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
@@ -324,7 +332,7 @@ const mixAngle = (a: number, b: number, f: number) => { const d = b - a; return 
 
 /** Mette nemici e compagni dove stavano 66 ms fa, tra i due snapshot vicini a quell'istante. */
 function interpolate(now: number): void {
-  const t = shownTick = Math.min(now / STEP + clockOffset - DELAY_TICKS, lastTick);
+  const t = shownTick = Math.min(Math.round((now / STEP + clockOffset - DELAY_TICKS) * 16) / 16, lastTick); // arrotondato come nel comando
   let a = -1, b = -1; // ultimo prima di t, primo dopo
   for (let k = 1; k <= Math.min(ring.len, SnapRing.SIZE); k++) {
     const s = (ring.len - k) % SnapRing.SIZE;
@@ -428,6 +436,19 @@ const ping = new DataView(new ArrayBuffer(9));
 ping.setUint8(0, MSG.PING);
 const pingBytes = new Uint8Array(ping.buffer);
 
+/** Tutta la sessione, a passi di 0,1 ms fino a 200 ms. */
+const allFrames = new Uint32Array(2001), allJs = new Uint32Array(2001);
+let longest = 0;
+/** Ora, durata e JavaScript dei frame oltre 30 ms: gli ultimi 32. */
+const slow = new Float64Array(96);
+let slowN = 0;
+const tally = (h: Uint32Array, ms: number) => { h[Math.min(2000, Math.round(ms * 10))]!++; };
+function overall(h: Uint32Array, p: number): number {
+  let left = Math.max(1, Math.ceil(frames * p));
+  for (let k = 0; k < h.length; k++) if ((left -= h[k]!) <= 0) return k / 10;
+  return 0;
+}
+
 function quantile(src: Float32Array, p: number): number {
   const n = Math.min(frames, FRAMES);
   if (n === 0) return 0;
@@ -486,6 +507,10 @@ function frame(now: number): void {
   frameMs[frames % FRAMES] = dt;
   jsMs[frames % FRAMES] = js;
   frames++;
+  tally(allFrames, dt);
+  tally(allJs, js);
+  longest = Math.max(longest, dt);
+  if (dt > 30) { const k = (slowN++ % 32) * 3; slow[k] = performance.timeOrigin + now; slow[k + 1] = dt; slow[k + 2] = js; }
   adapt(dt, js);
   maxLive = Math.max(maxLive, live());
   maxCalls = Math.max(maxCalls, view.renderer.info.render.calls);
@@ -527,14 +552,15 @@ Object.assign(window, {
       id: me, seq, x: pf[base + P.x], z: pf[base + P.z], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,
-      frame: { n: frames, p50: quantile(frameMs, 0.5), p95: quantile(frameMs, 0.95), p99: quantile(frameMs, 0.99), max: quantile(frameMs, 1), js50: quantile(jsMs, 0.5), js95: quantile(jsMs, 0.95), js99: quantile(jsMs, 0.99) },
+      frame: { n: frames, p50: overall(allFrames, 0.5), p95: overall(allFrames, 0.95), p99: overall(allFrames, 0.99), max: longest, js50: overall(allJs, 0.5), js95: overall(allJs, 0.95), js99: overall(allJs, 0.99) },
+      lenti: Array.from({ length: Math.min(slowN, 32) }, (_, k) => [...slow.subarray(k * 3, k * 3 + 3)]),
       disegno: maxCalls, triangoli: maxTris, stanze: view.roomsDrawn,
     }),
     guida: (b: number, spin = 0) => { auto = b < 0 ? null : { buttons: b, spin }; },
     guarda: (y: number, p = 0) => { yaw = y; pitch = p; },
     vai: (x: number, z: number) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; },
     stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2]; },
-    azzera: () => { frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
+    azzera: () => { allFrames.fill(0); allJs.fill(0); longest = slowN = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
     impronta: async (n: number) => replayHash(await Sim.load(wasm, config), n),
   },
 });

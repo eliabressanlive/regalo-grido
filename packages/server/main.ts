@@ -1,9 +1,12 @@
-import { networkInterfaces } from 'node:os';
+import { constants, networkInterfaces, setPriority } from 'node:os';
 import qrcode from 'qrcode-terminal';
 import { startServer } from './server.ts';
 
 const port = Number(process.env.PORT ?? 8080);
 const udpPort = Number(process.env.UDP_PORT ?? 8081);
+
+// Chi ospita ha anche altri programmi aperti: così la simulazione non aspetta il suo turno.
+try { setPriority(constants.priority.PRIORITY_ABOVE_NORMAL); } catch { /* si gioca lo stesso */ }
 
 try {
   await startServer({ port, udpPort });

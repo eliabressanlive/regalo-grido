@@ -38,7 +38,7 @@ interface Client {
   outView: DataView;
 }
 
-/** `bot` e `prova` servono solo alle misure: giocatori automatici e ondata fissa, senza danni. */
+/** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, entrambe le armi, nessun danno. */
 export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number } }
 
 export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptions) {
@@ -61,9 +61,11 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
   const bots: (Bot | null)[] = Array(MAX_PLAYERS).fill(null);
   const present = (i: number) => clients[i] !== null || bots[i] !== null;
   // Simulazione e invio misurati a parte: servono a capire da dove viene un tick lento.
-  const simMs = new Float32Array(1200), netMs = new Float32Array(1200), tickMs = new Float32Array(1200);
+  const simMs = new Float32Array(1200), botMs = new Float32Array(1200), netMs = new Float32Array(1200), tickMs = new Float32Array(1200);
   let tick = 0;
   let announced = false;
+  /** Gli ultimi passi oltre 8 ms: ora, simulazione, invio. */
+  const slow: number[][] = [];
 
   const http = createServer((req, res) => {
     const url = (req.url ?? '/').split('?')[0]!;
@@ -213,7 +215,11 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
   function begin(): void {
     announced = false;
     sim.x.start_match((Math.random() * 0xffffffff) >>> 0);
-    if (prova) sim.x.jump_to_wave(prova.ondata);
+    if (prova) {
+      sim.x.jump_to_wave(prova.ondata);
+      const { caricatore, riserva } = cfg.armi[1]!;
+      for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU.set([2, sim.playersU[i * PLAYER_WORDS + P.mag]!, caricatore, sim.playersU[i * PLAYER_WORDS + P.reserve]!, riserva], i * PLAYER_WORDS + P.weapon + 1);
+    }
     for (const c of clients) if (c) sendJson(c.ws, { t: 'via' });
   }
 
@@ -253,7 +259,10 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
       }
       if (tick % TICK_HZ === 0) c.msgs = 0;
     }
-    for (let i = 0; i < MAX_PLAYERS; i++) if (bots[i]) { bots[i]!.think(); bots[i]!.finish(); sim.x.step_player(i); }
+    const b0 = performance.now();
+    for (let i = 0; i < MAX_PLAYERS; i++) if (bots[i]) { bots[i]!.think(); bots[i]!.finish(); }
+    const spentByBots = performance.now() - b0;
+    for (let i = 0; i < MAX_PLAYERS; i++) if (bots[i]) sim.x.step_player(i);
     sim.x.tick();
     if (prova && sim.match[M.phase] === PHASE.PAUSE) sim.x.jump_to_wave(prova.ondata);
     tick++;
@@ -267,9 +276,11 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
       for (const c of clients) if (c) sendFast(c, c.out.subarray(0, writeSnap(c.outView, c.out, sim, c.id, c.ack, present)));
     }
     const t2 = performance.now(), at = tick % tickMs.length;
-    simMs[at] = t1 - t0;
+    botMs[at] = spentByBots;
+    simMs[at] = t1 - t0 - spentByBots;
     netMs[at] = t2 - t1;
-    tickMs[at] = t2 - t0;
+    if (t2 - t0 > 8 && slow.push([Math.round(performance.timeOrigin + t2), +(t1 - t0).toFixed(1), +(t2 - t1).toFixed(1)]) > 32) slow.shift();
+    tickMs[at] = t2 - t0 - spentByBots; // i bot esistono solo nelle prove
   }
 
   let next = performance.now();
@@ -288,7 +299,7 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
     };
     return {
       tick,
-      tickMs: spread(tickMs), simMs: spread(simMs), invioMs: spread(netMs),
+      tickMs: spread(tickMs), simMs: spread(simMs), botMs: spread(botMs), invioMs: spread(netMs), lenti: slow,
       ondata: sim.match[M.wave]!, vivi: sim.match[M.alive]!,
       giocatori: clients.filter((c) => c !== null).map((c) => ({
         id: c.id, trasporto: c.dc ? 'WebRTC' : 'WebSocket', ack: c.ack, coda: c.len,

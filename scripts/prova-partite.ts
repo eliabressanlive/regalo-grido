@@ -1,4 +1,5 @@
-// Partite intere senza grafica: mappa chiusa, regole ed equilibrio. Con un numero, sceglie quante partite.
+// Partite intere senza grafica: mappa chiusa, regole ed equilibrio.
+// Uso: node scripts/prova-partite.ts [partite] [mappa | 1 | 2 | 4]. Il secondo argomento ne esegue solo una parte.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Bot } from '../packages/sim/bot.ts';
@@ -7,11 +8,11 @@ import { loadConfig } from '../packages/server/config.ts';
 
 const cfg = loadConfig();
 const wasm = readFileSync('dist/sim.wasm');
-const GAMES = Number(process.argv[2] ?? 200);
+const GAMES = Number(process.argv[2] ?? 200), PART = process.argv[3];
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
 
 // 1. Nessuno esce: comandi a caso, sempre contro i muri, per un milione di passi.
-{
+if (!PART || PART === 'mappa') {
   const sim = await Sim.load(wasm, cfg);
   sim.match[M.authority] = 1;
   const inside = sim.map.rooms.filter((r) => r.zona === 'partenza');
@@ -36,7 +37,7 @@ const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length
 }
 
 // 2. Con le porte aperte ogni stanza si raggiunge a piedi: la piantina è percorribile.
-{
+if (!PART || PART === 'mappa') {
   const sim = await Sim.load(wasm, cfg, true);
   const lost = sim.map.rooms.filter((r) => {
     for (let x = r.x1 + 0.5; x < r.x2; x += 0.4) for (let z = r.z1 + 0.5; z < r.z2; z += 0.4) if (sim.x.walkable(x, z)) return false;
@@ -48,7 +49,7 @@ const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length
 
 // 3. Partite con i bot.
 const table: Record<string, object> = {};
-for (const players of [1, 2, 4]) {
+for (const players of [1, 2, 4].filter((n) => !PART || PART === String(n))) {
   const waves: number[] = [], minutes: number[] = [], income = [0, 0, 0, 0], shotgun: number[] = [];
   let rescued = 0, escaped = 0, ticks = 0, spent = 0, most = 0, unfinished = 0;
   const games = Math.ceil(GAMES / 3);
@@ -70,7 +71,7 @@ for (const players of [1, 2, 4]) {
       sim.eventN[0] = 0;
       if (t % 30 === 0) for (let e = 0; e < MAX_ENEMIES; e++) {
         const s = sim.enemies.state[e]!, x = sim.enemies.x[e]!, z = sim.enemies.z[e]!;
-        if (s >= ST.CHASE && !sim.map.rooms.some((r) => r.zona === 'partenza' && x > r.x1 - 0.1 && x < r.x2 + 0.1 && z > r.z1 - 0.1 && z < r.z2 + 0.1) && sim.panels[0]! + sim.panels[1]! >= 0) {
+        if (s >= ST.CHASE && !sim.map.rooms.some((r) => r.zona === 'partenza' && x > r.x1 - 0.1 && x < r.x2 + 0.1 && z > r.z1 - 0.1 && z < r.z2 + 0.1)) {
           const near = sim.map.openings.some((o) => Math.hypot(o.x - x, o.z - z) < 1.6);
           if (!near) escaped++;
         }
@@ -94,4 +95,4 @@ for (const players of [1, 2, 4]) {
   };
   assert.equal(escaped, 0, 'nemici dentro i muri o fuori dalla zona');
 }
-console.table(Object.fromEntries(Object.keys(Object.values(table)[0]!).map((k) => [k, Object.fromEntries(Object.entries(table).map(([n, v]) => [n, (v as Record<string, unknown>)[k]]))])));
+if (PART !== 'mappa') console.table(Object.fromEntries(Object.keys(Object.values(table)[0]!).map((k) => [k, Object.fromEntries(Object.entries(table).map(([n, v]) => [n, (v as Record<string, unknown>)[k]]))])));

@@ -58,6 +58,9 @@ export class Hud {
   }
 
   summary(s: Summary, me: number): void {
+    this.#hurtT = this.#noteT = 0;
+    $('direzione').hidden = true;
+    this.show('annuncio', false);
     $('fine-titolo').textContent = `Avete resistito fino all'ondata ${s.ondata}`;
     $('fine-righe').replaceChildren(...s.righe.map((r) => {
       const tr = document.createElement('tr');

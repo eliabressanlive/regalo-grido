@@ -1,6 +1,8 @@
 # BUIO NATALE
 
-Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. Ora è alla prova tecnica (M0): una stanza e quattro cubi.
+Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi, grafica e suoni sono fatti per questo progetto.
+
+Ora è a M1: si gioca nella zona di partenza (Atrio, Legale/Finanza, Commerciale FE), a blocchi grigi. Il resto del piano terra esiste e si può visitare.
 
 ## Giocare
 
@@ -14,16 +16,34 @@ npm start
 Il server stampa gli indirizzi da dare ai colleghi e un codice QR. Chi si collega non installa nulla.
 Per cambiare porte: `$env:PORT=8090; $env:UDP_PORT=8091; npm start`.
 
+| Tasto | Azione |
+|---|---|
+| WASD, Maiusc | Muoversi, scattare |
+| Mouse sinistro, destro | Sparare, mirare |
+| F | Riparare (tenere premuto), comprare |
+| R, V, Q o rotella | Ricaricare, colpo di torcia, cambiare arma |
+| Esc, F3 | Pausa e opzioni, misure |
+
+La partita parte quando entra il primo giocatore. Per girare tutto il piano terra senza nemici: `http://<indirizzo>:8080/?visita`.
+
 **Se un collega non riesce a entrare:** consenti Node.js nel firewall di Windows per il tipo di rete in uso, usa l'indirizzo della stessa rete del collega e prova con il cavo. Molte Wi-Fi aziendali, soprattutto quelle per ospiti, impediscono ai dispositivi di vedersi.
+
+## Cambiare le regole
+
+Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, kWh), `armi.json`, `mappa.json`, `squadra.json`. Dopo una modifica basta riavviare con `npm start`.
 
 ## Verifiche
 
 | Comando | Cosa controlla |
 |---|---|
 | `npm run check` | Tipi |
-| `npm run test:sim` | Movimento, collisioni, stanza chiusa |
+| `npm run test:sim` | Regole del core: colpi, ondate, economia, percorsi, compensazione della latenza |
+| `npm run sim` | Mappa chiusa (un milione di passi), stanze raggiungibili, 200 partite con bot |
+| `npm run bench` | 32 Brinati a 1080p. Fallisce se supera i budget. Da eseguire da solo |
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
 | `npm run test:browser` | Chrome ed Edge dall'IP locale, ripiego su WebSocket |
+| `npm run test:suoni` | Suoni validi e senza saturazione |
 | `npm run test:puntatore` | Blocco del mouse, a server acceso. Apre due finestre |
+| `node scripts/foto.ts <cartella> <stanze, sagome, schermate o armi>` | Immagini da guardare a occhio |
 
-Le ultime tre richiedono prima `npm run build`. Piano, misure e cose da fare sono in `docs/`.
+Tranne le prime due, richiedono prima `npm run build`. Piano, misure e cose da fare sono in `docs/`.
