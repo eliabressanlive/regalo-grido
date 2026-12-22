@@ -1,5 +1,22 @@
 # Stato
 
+## Armi rifatte: aspetto, movimento e suono
+
+| Cosa | Com'è adesso |
+|---|---|
+| Forme | Otto disegni originali con spigoli smussati, da 5.400 a 11.700 triangoli |
+| Superfici | Metallo, vernice graffiata, legno, cuoio e maglia, con riflessi, brina e la luce della stanza in cui ci si trova |
+| Mani | Guanti e maglione del colore del ruolo. Il dito preme il grilletto, la sinistra fa la ricarica |
+| Rinculo | Molle diverse per ogni arma, uguali a qualsiasi numero di immagini al secondo |
+| Ricariche | A fasi, con caricatore, canne o tamburo che si muovono. Ogni suono parte con il suo pezzo |
+| Sparo | Vampata, fumo, bossoli, scia e sbuffo d'impatto |
+| Suono | Ripresa vera più il timbro dell'arma, tre varianti, eco del capannone. Quando i colpi stanno per finire si sente |
+
+- **Il bilanciamento non cambia:** danni, cadenza, dispersione e rinculo sulla mira sono quelli di prima. Il resto è solo a schermo.
+- **Chi ha ridotto le animazioni nel sistema operativo** vede anche rollio, lampi e contraccolpo nuovi attenuati.
+- Puntale e Mezzogiorno hanno solo suoni sintetizzati: non ho trovato riprese adatte.
+- `node scripts/banco.ts` fotografa ogni arma in 12 momenti senza avviare una partita.
+
 ## M3, economia e mappa completa: pronta da giocare
 
 | Criterio | Esito |
@@ -68,7 +85,8 @@ Servono a scoprire regole rotte, non a dire se il gioco è divertente.
 
 - **Un secondo PC fisico.** Tutte le prove girano sullo stesso computer, quindi non passano da firewall, switch o Wi-Fi.
   Come farlo: `npm start`, aprire da un altro PC l'indirizzo stampato, premere F3 e leggere la riga `rete`.
-- **I suoni all'orecchio.** Sono validi e non saturano, ma nessuno li ha ancora ascoltati.
+- **I suoni all'orecchio.** Sono validi e non saturano, ma nessuno li ha ancora ascoltati. Vale anche per gli spari registrati e per le ricariche.
+- **La sensazione delle armi.** Rinculo, tempi delle ricariche e scosse sono stati guardati in fotografia, non giocati.
 - **Quattro persone vere.** Le prove usano due browser e due bot, oppure quattro client senza grafica.
 - **La difficoltà in gruppo.** I bot cadono quasi sempre tutti insieme e si rialzano di rado (0,4 volte a partita in quattro): non dicono se 30 s e 3,5 s sono i tempi giusti.
 - Firefox e Safari.

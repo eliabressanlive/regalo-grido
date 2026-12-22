@@ -2,6 +2,22 @@
 
 Macchina: Intel Core 7 350, grafica integrata Intel, 32 GB, Windows 11. Chrome 159, Edge 159.
 
+## Armi rifatte, 22/12/2026: stessa scena di M3, 60 s
+
+`node scripts/bench.ts 60`, seconda di due misure. Tra parentesi la prima, dove è diversa.
+
+| Voce | Misura | Limite | Esito |
+|---|---|---|---|
+| Frame p50 / p95 / p99 / massimo | 16,7 / 16,8 / 16,9 / 17,4 ms | p95 16,6 / p99 20 ms | Sì: 16,7 è il minimo dello schermo a 60 Hz |
+| JavaScript per frame, p95 | 2,0 ms (1,7) | 5 ms | Sì |
+| Chiamate di disegno / triangoli | 52 / 82.972 | 150 / 300.000 | Sì. In M3 erano 34 / 21.414 |
+| Pausa di memoria più lunga | 4,6 ms (5,9), una su 42 | 4 ms | **No**, ma senza far saltare frame |
+| Tick del server p99 | 1,2 ms | 4 ms | Sì |
+| Traffico per giocatore | 18,7 KB/s | 40 KB/s | Sì |
+| Avvio | 0,9 s | 5 s | Sì. In M3 era 0,5 s |
+
+**Rete peggiorata** (80 ms, 3% persi): 35 colpi confermati su 38 in una prova, nessuna correzione, rientro in 1,15 s.
+
 ## M3, 22/12/2026: tutta la sede aperta, 4 giocatori (3 bot), 32 Brinati, 1080p, 60 s
 
 `node scripts/bench.ts 60`

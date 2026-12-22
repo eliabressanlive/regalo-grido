@@ -1,6 +1,6 @@
 # BUIO NATALE
 
-Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi, grafica e suoni sono fatti per questo progetto.
+Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md).
 
 Ora è a M3: si gioca in quattro in tutta la sede, su due piani, a blocchi grigi. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo kWh. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge, trappole ed estintori.
 
@@ -50,6 +50,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, kWh
 | `npm run test:suoni` | Suoni validi e senza saturazione |
 | `npm run test:puntatore` | Blocco del mouse, a server acceso. Apre due finestre |
 | `node scripts/foto.ts <cartella> <stanze, piani, sede, arsenale, sopra, sagome, schermate, armi o squadra>` | Immagini da guardare a occhio |
+| `node scripts/banco.ts <cartella> [arma ...]` | Ogni arma al fianco, in mira, allo sparo e lungo la ricarica |
 
 Per provare a mano una rete peggiore: `http://<indirizzo>:8080/?ritardo=80&jitter=10&perdita=3`.
 

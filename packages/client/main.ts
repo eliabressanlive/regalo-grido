@@ -4,6 +4,7 @@ import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MATE, MOVED, MSG, PLAYER_BYTES, re
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import { Hud } from './hud.ts';
+import { loadArt } from './materia.ts';
 import { Net } from './net.ts';
 import { View } from './scene.ts';
 import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
@@ -20,16 +21,19 @@ const params = new URLSearchParams(location.search);
 const visita = params.has('visita');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const [wasm, config] = await Promise.all([
+const [wasm, config, art, clips] = await Promise.all([
   fetch('/sim.wasm').then((r) => r.arrayBuffer()),
   fetch('/config.json').then((r) => r.json()) as Promise<Config & { squadra: { id: string; nome: string; colore: string }[] }>,
+  loadArt(),
+  fetch('/suoni.bin').then((r) => r.arrayBuffer()),
 ]);
 const sim = await Sim.load(wasm, config, visita);
 const canvas = $<HTMLCanvasElement>('vista');
-const view = new View(canvas, sim, config, calm);
-const hands = new Hands(config.armi.map((a) => a.id), calm);
+const view = new View(canvas, sim, config, calm, art);
+const hands = new Hands(config.armi.map((a) => a.id), calm, art);
 if (visita) sim.x.sync_site(sim.site[S.gates]!, 0xffffffff); // il pacco va trovato giocando
-const sound = new Sound(sim);
+const sound = new Sound(sim, clips);
+hands.onCue = (name, vol, rate) => sound.flat(name, vol, rate);
 const hud = new Hud();
 
 // ---- Opzioni ----
@@ -165,6 +169,7 @@ function roster(list: RosterEntry[]): void {
     const r = config.squadra.find((s) => s.id === g.ruolo);
     names[g.id] = g.nome;
     view.color(g.id, r?.colore ?? '#ffffff');
+    if (g.id === me && r) hands.color(r.colore);
     const li = document.createElement('li');
     li.style.setProperty('--colore', r?.colore ?? '#fff');
     const stato = document.createElement('small');
@@ -251,6 +256,7 @@ let hitsSeen = 0, hitsTrue = 0; // colpi a segno visti qui e confermati dal serv
 let late = 0;                   // frame senza uno snapshot abbastanza recente
 let shownTick = 0;              // istante mostrato, in tick del server
 let myStep = 0;
+let trigger = false;
 let landed = 0;                 // molleggio delle ginocchia dopo un salto, da 1 a 0
 
 function stepLocal(): void {
@@ -270,8 +276,10 @@ function stepLocal(): void {
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
   if (pu[base + P.shots]! > shots) onMyShot();
-  if (reload === 0 && pf[base + P.reload]! > 0) { sound.flat('scatto', 0.6, 0.8); }
-  if (reload > 0 && pf[base + P.reload] === 0) sound.flat('scatto', 0.8, 1.2);
+  // Grilletto a vuoto: niente nel caricatore e niente di riserva.
+  const pulled = (histB[h]! & BTN.FIRE) !== 0;
+  if (pulled && !trigger && pu[base + P.mag + pu[base + P.slot]!] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
+  trigger = pulled;
   if (swap === 0 && pf[base + P.swap]! > 0) sound.flat('scatto', 0.5, 0.6);
   if (melee === 0 && pf[base + P.melee]! > 0) sound.flat('torcia', 0.7);
   myStep += Math.hypot(pf[base + P.x]! - prevX, pf[base + P.z]! - prevZ);
@@ -312,18 +320,30 @@ function takeAim(): void {
   if (pu[base + P.mag]! < 2) auto!.buttons = BTN.RELOAD;
 }
 
+/** Colore della scia; il Mezzogiorno non ne ha, è già un fascio. */
+const TRAIL: Record<string, [number, number, number] | undefined> = { fusibile: [0.9, 0.55, 0.2], schiaccianoci: [0.5, 0.32, 0.14], abete: [1, 0.7, 0.35], sonaglio: [0.75, 0.5, 0.2], trifase: [0.35, 0.7, 1], rivettatrice: [0.5, 0.55, 0.6], puntale: [1, 0.8, 0.3] };
+
 /** Nello stesso frame del clic: vampata, rinculo, suono e impatto, senza attendere il server. */
 function onMyShot(): void {
   const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1]!;
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
   kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!);
-  hands.fired(w.rinculo);
-  sound.flat(w.id, 0.75, 0.97 + Math.random() * 0.06);
+  const aim = pf[base + P.aim]!, left = pu[base + P.mag + pu[base + P.slot]!]!, vetro = w.id === 'puntale' || w.id === 'mezzogiorno';
+  hands.fired(pu[base + P.weapon + pu[base + P.slot]!]! - 1, aim);
+  sound.flat(w.id, 0.85, 0.97 + Math.random() * 0.06);
+  if (!vetro && left <= w.caricatore * 0.25) sound.flat('vuoto', 0.3, 1.3); // il caricatore suona vuoto prima di esserlo
+  if (!vetro && w.id !== 'schiaccianoci') sound.flat('bossolo', 0.16, 0.9 + Math.random() * 0.3, 0.38 + Math.random() * 0.12);
   view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
+  // La scia parte dalla canna che si vede, non dall'occhio.
+  const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE);
+  const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id];
   let best = 0;
   for (let k = 0; k < sim.shotN[0]!; k++) {
     const o = k * 5, kind = sim.shotsU[o + 3]!, sx = sim.shots[o]!, sy = sim.shots[o + 1]!, sz = sim.shots[o + 2]!;
     best = Math.max(best, kind);
+    if (trail && k < 9) view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], w.id === 'puntale' ? 0.16 : 0.06);
+    if (kind === 1 && k < 4 && w.cono === 0) view.puff(sx, sy, sz, 0.34, 0.5, 0.56, 0.62, 0.42, 0.8);
+    else if (kind >= 2 && k < 3) view.puff(sx, sy, sz, kind === 3 ? 0.42 : 0.3, 0.72, 0.88, 1, 0.5, 0.45);
     if (kind === 1) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 5, 2.2, 0.016, 0.7, 0.8, 0.9, 0.5);
     else if (kind >= 2) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 6, 3, 0.022, 0.75, 0.92, 1, 0.6);
   }
@@ -763,9 +783,10 @@ function frame(now: number): void {
     if (visita) mine = false;
     sim.x.animate(s, x, feet, z);
     const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
-    if (mine && w) hands.update(s, pf, pu, base, w.ricarica, config.gioco.giocatore.tempoTorcia, turnX, turnY, 0.75);
+    if (mine && w) hands.update(s, pf, pu, base, w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
+    view.roll = mine ? hands.roll : 0;
     turnX = turnY = 0;
-    const fov = opt.fov - 14 * (mine ? pf[base + P.aim]! : 0);
+    const fov = opt.fov - 14 * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
     view.draw(x, feet + eye - landed * 0.07, z, feet, look, pitch + kick, s, mine ? hands : null);
     sound.listen(x, feet, z, look);

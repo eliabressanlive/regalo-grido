@@ -1,5 +1,6 @@
 // Server autoritativo: esegue lo stesso WASM del client e non si fida di ciò che riceve.
 import { randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join as path } from 'node:path';
@@ -66,7 +67,13 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     ['/client.js', ['text/javascript; charset=utf-8', readFileSync(path(ROOT, 'dist', 'client.js'))]],
     ['/sim.wasm', ['application/wasm', wasm]],
     ['/config.json', ['application/json', Buffer.from(JSON.stringify(cfg))]],
+    ['/superfici.webp', ['image/webp', readFileSync(path(ROOT, 'dist', 'superfici.webp'))]],
+    ['/effetti.webp', ['image/webp', readFileSync(path(ROOT, 'dist', 'effetti.webp'))]],
   ]);
+  // Il resto si comprime una volta sola, all'avvio.
+  const packed = new Set(['/client.js', '/sim.wasm', '/armi.bin', '/suoni.bin']);
+  for (const f of ['armi.bin', 'suoni.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
+  for (const f of packed) files.get(f)![1] = gzipSync(files.get(f)![1], { level: 6 });
 
   const clients: (Client | null)[] = Array(MAX_PLAYERS).fill(null);
   const bots: (Bot | null)[] = Array(MAX_PLAYERS).fill(null);
@@ -92,6 +99,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       'content-type': file[0],
       'content-length': file[1].length,
       'cache-control': 'no-cache',
+      ...(packed.has(url) ? { 'content-encoding': 'gzip' } : {}),
       'x-content-type-options': 'nosniff',
       'content-security-policy':
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws:; frame-ancestors 'none'",

@@ -1,223 +1,442 @@
-// Le armi: forme originali fatte di pochi solidi, e il modo in cui si muovono in mano.
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Mesh, PerspectiveCamera, Scene, ShaderMaterial } from 'three';
+// L'arma in mano: dove sta, come rincula, come si ricarica, cosa butta fuori.
+// Niente animazioni registrate: molle per ciò che risponde al giocatore, tracce di pose per le ricariche.
+import { AdditiveBlending, Color, DynamicDrawUsage, Euler, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, NormalBlending, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, ShaderMaterial, Vector3 } from 'three';
 import { P } from '../sim/sim.ts';
+import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 
-type Part = [shape: 'box' | 'tubo', color: string, size: [number, number, number], at: [number, number, number], tilt?: number];
-
-/** Lungo -Z la canna, a y = 0 la linea di mira. Il colore può superare 1: brilla. */
-const PARTS: Record<string, Part[]> = {
-  // Pistola nata da un portafusibili: la cartuccia di vetro ambrato è il corpo dell'arma.
-  fusibile: [
-    ['tubo', '#ffb347', [0.026, 0.13, 0.026], [0, -0.032, -0.08]],
-    ['tubo', '#b87333', [0.031, 0.03, 0.031], [0, -0.032, -0.155]],
-    ['tubo', '#8a5a2c', [0.029, 0.03, 0.031], [0, -0.034, -0.005]],
-    ['tubo', '#2a3138', [0.017, 0.008, 0.017], [0, -0.034, 0.012]],
-    ['tubo', '#30383f', [0.012, 0.05, 0.012], [0, -0.032, -0.19]],
-    ['box', '#e9e4d6', [0.03, 0.02, 0.2], [0, -0.068, -0.075]],
-    ['box', '#e9e4d6', [0.032, 0.12, 0.045], [0, -0.13, 0.02], 0.25],
-    ['box', '#30383f', [0.006, 0.014, 0.006], [0, -0.003, -0.165]],
-    ['box', '#30383f', [0.006, 0.014, 0.01], [-0.011, -0.003, 0.01]],
-    ['box', '#30383f', [0.006, 0.014, 0.01], [0.011, -0.003, 0.01]],
-  ],
-  // Doppietta con la mandibola di un soldatino di legno: si apre in due per ricaricare.
-  schiaccianoci: [
-    ['tubo', '#4a4f57', [0.021, 0.44, 0.021], [-0.022, -0.035, -0.3]],
-    ['tubo', '#4a4f57', [0.021, 0.44, 0.021], [0.022, -0.035, -0.3]],
-    ['box', '#c9a24a', [0.1, 0.05, 0.022], [0, -0.035, -0.46]],
-    ['box', '#c9a24a', [0.1, 0.055, 0.03], [0, -0.037, -0.1]],
-    ['box', '#a02c26', [0.075, 0.055, 0.17], [0, -0.075, -0.22]],
-    ['box', '#f1ece0', [0.078, 0.016, 0.1], [0, -0.052, -0.2]],
-    ['box', '#1e2a4a', [0.07, 0.085, 0.13], [0, -0.055, -0.01]],
-    ['box', '#7a4a2a', [0.05, 0.075, 0.26], [0, -0.105, 0.16], 0.22],
-    ['box', '#e9e4d6', [0.006, 0.012, 0.006], [0, -0.006, -0.5]],
-  ],
-  // Carabina di chi doveva addobbare: calcio a sagoma d'abete, puntale di rame, tacche come rami.
-  abete: [
-    ['tubo', '#3a4148', [0.011, 0.5, 0.013], [0, -0.03, -0.42]],
-    ['box', '#2c5340', [0.05, 0.05, 0.36], [0, -0.058, -0.2]],
-    ['box', '#3d7357', [0.07, 0.03, 0.09], [0, -0.075, -0.32]],
-    ['box', '#3d7357', [0.082, 0.032, 0.09], [0, -0.08, -0.2]],
-    ['box', '#3d7357', [0.094, 0.034, 0.09], [0, -0.085, -0.08]],
-    ['box', '#6b4a2e', [0.045, 0.1, 0.28], [0, -0.1, 0.17], 0.2],
-    ['tubo', '#b87333', [0.016, 0.03, 0.016], [0, -0.03, -0.68]],
-    ['box', '#e2b04a', [0.004, 0.026, 0.004], [0, -0.01, -0.66]],
-    ['box', '#30383f', [0.024, 0.016, 0.01], [0, -0.012, -0.02]],
-  ],
-  // Mitraglietta con il tamburo fatto di sonagli: ogni colpo tintinna.
-  sonaglio: [
-    ['box', '#7a231c', [0.05, 0.06, 0.26], [0, -0.05, -0.1]],
-    ['tubo', '#4a4f57', [0.014, 0.16, 0.014], [0, -0.04, -0.3]],
-    ['tubo', '#30383f', [0.022, 0.05, 0.022], [0, -0.04, -0.36]],
-    ['tubo', '#d9b25a', [0.062, 0.05, 0.062], [0, -0.12, -0.14]],
-    ['box', '#fff0c0', [0.02, 0.02, 0.056], [0.04, -0.09, -0.14]],
-    ['box', '#fff0c0', [0.02, 0.02, 0.056], [-0.04, -0.09, -0.14]],
-    ['box', '#fff0c0', [0.02, 0.02, 0.056], [0.0, -0.165, -0.14]],
-    ['box', '#2a3138', [0.03, 0.05, 0.16], [0, -0.06, 0.1]],
-    ['box', '#30383f', [0.006, 0.02, 0.006], [0, -0.012, -0.33]],
-    ['box', '#30383f', [0.024, 0.014, 0.008], [0, -0.014, 0.0]],
-  ],
-  // Tre canne isolate come i cavi di una linea trifase: marrone, nera e grigia.
-  trifase: [
-    ['tubo', '#7a4a2a', [0.014, 0.4, 0.014], [-0.018, -0.052, -0.34]],
-    ['tubo', '#15191d', [0.014, 0.4, 0.014], [0.018, -0.052, -0.34]],
-    ['tubo', '#8b949b', [0.014, 0.4, 0.014], [0, -0.024, -0.34]],
-    ['box', '#d9c23a', [0.066, 0.064, 0.02], [0, -0.042, -0.5]],
-    ['box', '#d9c23a', [0.066, 0.064, 0.02], [0, -0.042, -0.24]],
-    ['box', '#e9e4d6', [0.066, 0.08, 0.24], [0, -0.058, -0.06]],
-    ['box', '#1d2830', [0.07, 0.03, 0.1], [0, -0.045, -0.05]],
-    ['box', '#30383f', [0.04, 0.13, 0.05], [0, -0.15, -0.09], -0.15],
-    ['box', '#30383f', [0.044, 0.08, 0.2], [0, -0.08, 0.16]],
-    ['box', '#ff6a3a', [0.006, 0.02, 0.006], [0, 0.0, -0.5]],
-    ['box', '#30383f', [0.028, 0.014, 0.01], [0, -0.006, 0.02]],
-  ],
-  // Attrezzo da cantiere: corpo giallo, bobina di rivetti di lato, soffietto davanti.
-  rivettatrice: [
-    ['box', '#d99a1f', [0.08, 0.1, 0.24], [0, -0.075, -0.08]],
-    ['tubo', '#d99a1f', [0.044, 0.12, 0.05], [0, -0.06, -0.26]],
-    ['tubo', '#8b949b', [0.016, 0.14, 0.02], [0, -0.05, -0.4]],
-    ['tubo', '#c3ccd2', [0.022, 0.03, 0.022], [0, -0.05, -0.47]],
-    ['tubo', '#30383f', [0.05, 0.05, 0.05], [-0.07, -0.08, -0.1]],
-    ['tubo', '#b87333', [0.036, 0.056, 0.036], [-0.07, -0.08, -0.1]],
-    ['box', '#1d2830', [0.084, 0.03, 0.1], [0, -0.03, -0.06]],
-    ['box', '#30383f', [0.05, 0.12, 0.06], [0, -0.16, 0.0], 0.15],
-    ['box', '#ff6a3a', [0.006, 0.022, 0.006], [0, -0.01, -0.45]],
-  ],
-  // Balestra: per dardo il puntale dell'albero, per arco due sci accorciati.
-  puntale: [
-    ['box', '#6b4a2e', [0.04, 0.045, 0.5], [0, -0.06, -0.16]],
-    ['box', '#c23a2c', [0.24, 0.012, 0.045], [-0.13, -0.045, -0.36]],
-    ['box', '#c23a2c', [0.24, 0.012, 0.045], [0.13, -0.045, -0.36]],
-    ['box', '#e9e4d6', [0.03, 0.014, 0.05], [-0.25, -0.045, -0.35]],
-    ['box', '#e9e4d6', [0.03, 0.014, 0.05], [0.25, -0.045, -0.35]],
-    ['box', '#dfe7ea', [0.5, 0.004, 0.004], [0, -0.03, -0.12]],
-    ['tubo', '#ffd35c', [0.007, 0.34, 0.007], [0, -0.028, -0.28]],
-    ['box', '#ffe9a0', [0.05, 0.05, 0.02], [0, -0.028, -0.46]],
-    ['box', '#ffd35c', [0.036, 0.036, 0.024], [0, -0.028, -0.46], 0.78],
-    ['box', '#6b4a2e', [0.042, 0.08, 0.2], [0, -0.1, 0.16], 0.18],
-    ['box', '#30383f', [0.026, 0.02, 0.008], [0, -0.012, 0.03]],
-  ],
-  // Il sole messo da parte: quattro celle a ventaglio attorno a una lente calda.
-  mezzogiorno: [
-    ['box', '#2a3138', [0.05, 0.07, 0.3], [0, -0.07, -0.1]],
-    ['box', '#142a52', [0.17, 0.008, 0.2], [-0.095, -0.03, -0.14]],
-    ['box', '#142a52', [0.17, 0.008, 0.2], [0.095, -0.03, -0.14]],
-    ['box', '#b3bec6', [0.174, 0.006, 0.01], [-0.095, -0.026, -0.14]],
-    ['box', '#b3bec6', [0.174, 0.006, 0.01], [0.095, -0.026, -0.14]],
-    ['box', '#b3bec6', [0.008, 0.006, 0.2], [-0.095, -0.026, -0.14]],
-    ['box', '#b3bec6', [0.008, 0.006, 0.2], [0.095, -0.026, -0.14]],
-    ['tubo', '#e9e4d6', [0.062, 0.05, 0.044], [0, -0.07, -0.27]],
-    ['tubo', '#ffd98a', [0.05, 0.014, 0.05], [0, -0.07, -0.3]],
-    ['tubo', '#ff9a3a', [0.02, 0.2, 0.02], [0, -0.022, -0.1]],
-    ['box', '#30383f', [0.044, 0.12, 0.05], [0, -0.15, 0.03], 0.2],
-  ],
-};
-/** Come si tiene ogni arma: quanto si avvicina mirando, quanto scende, dove esce il colpo. */
-const HOLD: Record<string, { aim: number; low: number; tip: number }> = {
-  fusibile: { aim: 0.06, low: 0, tip: -0.26 }, schiaccianoci: { aim: -0.12, low: 0.03, tip: -0.58 }, abete: { aim: -0.02, low: 0.006, tip: -0.72 }, sonaglio: { aim: 0, low: 0.008, tip: -0.42 },
-  trifase: { aim: -0.02, low: 0.012, tip: -0.58 }, rivettatrice: { aim: -0.04, low: 0.02, tip: -0.52 }, puntale: { aim: -0.02, low: 0.014, tip: -0.5 }, mezzogiorno: { aim: -0.1, low: 0.05, tip: -0.36 },
-};
-
-function build(parts: Part[]): BufferGeometry {
-  const pos: number[] = [], nor: number[] = [], col: number[] = [];
-  for (const [shape, color, size, at, tilt = 0] of parts) {
-    const g = (shape === 'box' ? new BoxGeometry(...size) : new CylinderGeometry(size[0], size[2], size[1], 16).rotateX(Math.PI / 2)).rotateX(tilt).translate(...at).toNonIndexed();
-    pos.push(...g.getAttribute('position').array);
-    nor.push(...g.getAttribute('normal').array);
-    const c = new Color(color).toArray();
-    for (let i = 0; i < g.getAttribute('position').count; i++) col.push(...c);
-    g.dispose();
-  }
-  const out = new BufferGeometry();
-  for (const [name, data] of [['position', pos], ['normal', nor], ['color', col]] as const) out.setAttribute(name, new BufferAttribute(new Float32Array(data), 3));
-  return out;
+type Six = [x: number, y: number, z: number, rx: number, ry: number, rz: number];
+/** Righe [t, ...valori]: t da 0 a 1 sulla durata della ricarica, passaggi ammorbiditi. */
+type Track = number[][];
+interface Reload { gun: Track; left: Track; parts?: Record<number, Track>; cues: [t: number, sound: string, vol: number, rate?: number][]; drop?: number; lift?: number; /** Tempi in cui la sinistra tiene una noce. */ held?: [number, number][] }
+interface Style {
+  /** Posizione al fianco e in mira (z), quanto resta sotto la linea di mira, dove finisce la canna (z, y). */
+  hip: [number, number, number]; aim: number; low: number; tip: [number, number];
+  right: Six; left: Six; grip: number;
+  /** Colpo: indietro (m/s), in su e di lato (rad/s), rollio; poi rigidità e smorzamento della molla. */
+  kick: [back: number, up: number, side: number, roll: number]; spring: [k: number, d: number];
+  /** Otturatore: parte 1 che arretra di `travel` in `time` secondi. */
+  cycle?: { travel: number; time: number; lock?: boolean };
+  flash: { color: string; size: number; jets: number; smoke: number };
+  shell?: { form: string; at: [number, number, number]; after?: number };
+  reload?: Reload; pivot?: Record<number, [number, number, number]>;
 }
 
-export const weaponGeometry = (id: string): BufferGeometry => build(PARTS[id]!);
+const DOWN: Six = [0, -9, 0, 0, 0, 0];
+/** Mano sinistra fuori scena, in basso: va a prendere il pezzo nuovo. */
+const POCKET = [-0.16, -0.36, 0.1, 0.5, -0.5, 2.4, 1];
+/** Destra: palmo a sinistra attorno a un calcio inclinato di `tilt`. */
+const fist = (y: number, z: number, tilt: number, ry = 0.06): Six => [0.002, y, z, -tilt, ry, -Math.PI / 2];
+/** Sinistra: palmo in su sotto l'asta. */
+const under = (y: number, z: number, ry = -0.75): Six => [0, y, z, 0.42, ry, Math.PI];
 
+export const STYLES: Record<string, Style> = {
+  fusibile: {
+    hip: [0.112, -0.094, -0.345], aim: -0.07, low: 0.002, tip: [-0.215, -0.031], right: fist(-0.142, 0.032, 0.3), left: [-0.014, -0.15, 0.02, 0.1, -0.32, 1.85], grip: 1,
+    kick: [1.5, 9, 1.6, 3], spring: [330, 21], cycle: { travel: 0.03, time: 0.085, lock: true }, flash: { color: '#ffb861', size: 0.1, jets: 2, smoke: 1 }, shell: { form: 'x-fusibile', at: [0.016, -0.02, -0.02] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.14, -0.02, 0.02, 0.03, 0.42, 0.22, -0.5], [0.5, -0.025, 0.012, 0.035, 0.38, 0.25, -0.46], [0.585, -0.02, 0.04, 0.03, 0.5, 0.2, -0.42], [0.68, -0.015, 0.02, 0.02, 0.3, 0.1, -0.2], [0.8, 0, 0, 0.012, 0.12, 0, 0], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, -0.014, -0.15, 0.02, 0.1, -0.32, 1.85, 1], [0.14, -0.05, -0.24, 0.06, 0.4, -0.3, 1.9, 1], [0.28, ...POCKET], [0.42, -0.03, -0.32, 0.09, 0.5, -0.2, 2.5, 1], [0.56, -0.008, -0.222, 0.058, 0.3, -0.2, 2.6, 1], [0.64, -0.008, -0.222, 0.058, 0.3, -0.2, 2.6, 1], [0.8, -0.014, -0.15, 0.02, 0.1, -0.32, 1.85, 1], [1, -0.014, -0.15, 0.02, 0.1, -0.32, 1.85, 1]],
+      parts: { 2: [[0, 0, 0, 0, 0, 0, 0], [0.13, 0, 0, 0, 0, 0, 0], [0.3, 0, -0.34, 0.1, 0.5, 0, 0], [0.301, ...DOWN], [0.41, ...DOWN], [0.42, -0.02, -0.12, 0.04, 0, 0, 0], [0.56, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.12, 'mag-fuori', 0.6], [0.54, 'mag-dentro', 0.75], [0.74, 'carrello', 0.7]], drop: 0.76,
+    },
+  },
+  schiaccianoci: {
+    hip: [0.13, -0.115, -0.3], aim: 0.02, low: 0.012, tip: [-0.525, -0.034], right: [0.004, -0.112, 0.1, -0.35, 0.12, -1.75], left: under(-0.092, -0.24), grip: 0.25,
+    kick: [3.6, 15, 3, 7], spring: [190, 15.5], flash: { color: '#ffa24a', size: 0.2, jets: 4, smoke: 3 }, pivot: { 2: [0, -0.082, -0.1], 1: [0, -0.012, 0.0] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.12, -0.03, -0.02, 0.02, 0.12, 0.25, -0.28], [0.22, -0.05, -0.02, 0, 0.3, 0.3, -0.3], [0.42, -0.05, -0.03, 0.01, 0.26, 0.32, -0.3], [0.5, -0.05, -0.02, 0.01, 0.3, 0.32, -0.3], [0.62, -0.05, -0.03, 0.01, 0.26, 0.32, -0.3], [0.74, -0.03, -0.03, 0, 0.12, 0.2, -0.2], [0.8, -0.02, 0.01, 0.01, 0.2, 0.1, -0.05], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.092, -0.24, 0.42, -0.75, Math.PI, 0.25], [0.22, -0.01, -0.21, -0.2, 0.42, -0.75, Math.PI, 0.25], [0.32, ...POCKET], [0.42, -0.05, -0.02, 0.02, 0.3, -0.5, 2.2, 1], [0.48, -0.03, -0.035, -0.045, 0.2, -0.45, 2.2, 1], [0.54, -0.05, 0, 0.03, 0.3, -0.5, 2.2, 1], [0.6, -0.012, -0.035, -0.045, 0.2, -0.45, 2.2, 1], [0.68, -0.03, -0.1, -0.1, 0.4, -0.7, 2.9, 0.6], [0.75, -0.01, -0.15, -0.22, 0.42, -0.75, Math.PI, 0.25], [0.8, 0, -0.092, -0.24, 0.42, -0.75, Math.PI, 0.25], [1, 0, -0.092, -0.24, 0.42, -0.75, Math.PI, 0.25]],
+      parts: { 1: [[0, 0, 0, 0, 0, 0, 0], [0.1, 0, 0, 0, 0.55, 0, 0], [0.7, 0, 0, 0, 0.5, 0, 0], [0.8, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 2: [[0, 0, 0, 0, 0, 0, 0], [0.1, 0, 0, 0, 0, 0, 0], [0.2, 0, 0, 0, -0.62, 0, 0], [0.24, 0, 0, 0, -0.56, 0, 0], [0.7, 0, 0, 0, -0.58, 0, 0], [0.785, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.08, 'leva', 0.6, 1.2], [0.17, 'canne-apri', 0.75], [0.46, 'cartuccia', 0.8], [0.58, 'cartuccia', 0.8, 1.08], [0.76, 'canne-chiudi', 0.95]], drop: 0.78, lift: 0.35, held: [[0.3, 0.475], [0.51, 0.595]],
+    },
+    shell: { form: 'x-noce', at: [0, -0.02, -0.08], after: 0.21 },
+  },
+  abete: {
+    hip: [0.125, -0.11, -0.27], aim: 0.06, low: 0.002, tip: [-0.695, -0.03], right: fist(-0.122, 0.1, 0.42), left: under(-0.079, -0.3), grip: 0.1,
+    kick: [2.6, 10, 1.6, 3.4], spring: [240, 18], cycle: { travel: 0.055, time: 0.14 }, flash: { color: '#ffc070', size: 0.13, jets: 3, smoke: 2 }, shell: { form: 'x-ottone', at: [0.024, -0.022, -0.05] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.14, -0.03, 0.0, 0.03, 0.3, 0.12, 0.3], [0.5, -0.035, -0.005, 0.03, 0.26, 0.14, 0.3], [0.56, -0.035, -0.03, 0.03, 0.2, 0.14, 0.26], [0.7, -0.02, -0.01, 0.02, 0.18, 0.08, 0.2], [0.8, -0.01, 0.005, 0.03, 0.2, 0, 0.05], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.079, -0.3, 0.42, -0.75, Math.PI, 0.1], [0.16, -0.04, -0.2, -0.16, 0.4, -0.6, 2.8, 1], [0.27, ...POCKET], [0.4, -0.05, 0.03, -0.02, 0.9, -0.6, 1.2, 1], [0.54, -0.015, 0.012, -0.05, 0.9, -0.6, 1.0, 1], [0.6, -0.03, 0.03, -0.04, 0.9, -0.6, 1.0, 1], [0.76, 0, -0.1, -0.28, 0.42, -0.75, Math.PI, 0.3], [0.86, 0, -0.079, -0.3, 0.42, -0.75, Math.PI, 0.1], [1, 0, -0.079, -0.3, 0.42, -0.75, Math.PI, 0.1]],
+      parts: { 1: [[0, 0, 0, 0, 0, 0, 0], [0.06, 0, 0, 0, 0, 0, 0], [0.12, 0, 0, 0.06, 0, 0, 0], [0.72, 0, 0, 0.06, 0, 0, 0], [0.76, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 2: [[0, ...DOWN], [0.36, ...DOWN], [0.4, -0.02, 0.09, 0.02, 0.2, 0, 0], [0.5, 0, 0.05, 0, 0, 0, 0], [0.56, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.07, 'otturatore', 0.55, 1.1], [0.48, 'fucile-dentro', 0.8], [0.72, 'otturatore', 0.75]], drop: 0.76,
+    },
+  },
+  sonaglio: {
+    hip: [0.125, -0.105, -0.31], aim: 0.02, low: 0.002, tip: [-0.41, -0.042], right: fist(-0.126, 0.045, 0.24), left: under(-0.075, -0.31), grip: 0.45,
+    kick: [1.15, 4.2, 2.4, 2.6], spring: [420, 25], cycle: { travel: 0.045, time: 0.07 }, flash: { color: '#ffc46a', size: 0.095, jets: 3, smoke: 1 }, shell: { form: 'x-ottone', at: [0.024, -0.03, -0.08] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.12, -0.04, 0.02, 0.02, 0.32, 0.24, -0.42], [0.5, -0.045, 0.012, 0.02, 0.28, 0.26, -0.4], [0.58, -0.04, 0.045, 0.02, 0.4, 0.22, -0.36], [0.7, -0.03, 0.01, 0.02, 0.2, 0.12, 0.12], [0.8, -0.02, 0.005, 0.035, 0.16, 0.04, 0.16], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.075, -0.31, 0.42, -0.75, Math.PI, 0.45], [0.12, -0.05, -0.155, -0.14, 0.35, -0.65, 2.5, 0.6], [0.28, ...POCKET], [0.42, -0.06, -0.28, -0.1, 0.4, -0.6, 2.5, 0.6], [0.55, -0.045, -0.155, -0.14, 0.35, -0.65, 2.5, 0.6], [0.62, -0.045, -0.155, -0.14, 0.35, -0.65, 2.5, 0.6], [0.82, 0, -0.075, -0.31, 0.42, -0.75, Math.PI, 0.45], [1, 0, -0.075, -0.31, 0.42, -0.75, Math.PI, 0.45]],
+      parts: { 1: [[0, 0, 0, 0, 0, 0, 0], [0.7, 0, 0, 0, 0, 0, 0], [0.76, 0, 0, 0.05, 0, 0, 0], [0.8, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 2: [[0, 0, 0, 0, 0, 0, 0], [0.12, 0, 0, 0, 0, 0, 0], [0.28, -0.12, -0.3, 0.16, 0.4, 0, 0.5], [0.281, ...DOWN], [0.4, ...DOWN], [0.42, -0.02, -0.13, 0.04, 0.3, 0, 0], [0.55, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.1, 'fucile-fuori', 0.65, 1.15], [0.16, 'sonagli', 0.5], [0.53, 'mag-dentro', 0.8, 0.9], [0.55, 'sonagli', 0.45, 1.1], [0.74, 'carrello', 0.75, 1.1]], drop: 0.78,
+    },
+  },
+  trifase: {
+    hip: [0.125, -0.105, -0.3], aim: 0.03, low: 0.002, tip: [-0.555, -0.045], right: fist(-0.138, 0.042, 0.26), left: under(-0.088, -0.29), grip: 0,
+    kick: [1.7, 5.6, 1.4, 2.4], spring: [300, 21], cycle: { travel: 0.034, time: 0.07 }, flash: { color: '#9fdcff', size: 0.12, jets: 3, smoke: 1 }, shell: { form: 'x-ottone', at: [0.03, -0.034, -0.06] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.12, -0.04, 0.015, 0.02, 0.3, 0.2, -0.42], [0.5, -0.045, 0.01, 0.02, 0.27, 0.22, -0.4], [0.575, -0.04, 0.045, 0.02, 0.4, 0.2, -0.36], [0.7, -0.02, 0.01, 0.02, 0.2, 0.1, 0.1], [0.82, -0.02, 0.0, 0.035, 0.16, 0.02, 0.16], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.088, -0.29, 0.42, -0.75, Math.PI, 0], [0.12, -0.02, -0.18, -0.115, 0.4, -0.5, 2.5, 1], [0.27, ...POCKET], [0.42, -0.03, -0.31, -0.06, 0.4, -0.4, 2.5, 1], [0.55, -0.012, -0.185, -0.115, 0.4, -0.5, 2.5, 1], [0.62, -0.012, -0.185, -0.115, 0.4, -0.5, 2.5, 1], [0.84, 0, -0.088, -0.29, 0.42, -0.75, Math.PI, 0], [1, 0, -0.088, -0.29, 0.42, -0.75, Math.PI, 0]],
+      parts: { 1: [[0, 0, 0, 0, 0, 0, 0], [0.7, 0, 0, 0, 0, 0, 0], [0.77, 0, 0, 0.045, 0, 0, 0], [0.8, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 2: [[0, 0, 0, 0, 0, 0, 0], [0.11, 0, 0, 0, 0, 0, 0], [0.27, 0.01, -0.4, 0.1, 0.5, 0, 0.2], [0.271, ...DOWN], [0.4, ...DOWN], [0.42, -0.02, -0.13, 0.05, 0.25, 0, 0], [0.55, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.1, 'fucile-fuori', 0.7], [0.53, 'fucile-dentro', 0.85], [0.74, 'otturatore', 0.75, 1.1]], drop: 0.78,
+    },
+  },
+  rivettatrice: {
+    hip: [0.135, -0.105, -0.31], aim: 0.01, low: 0.002, tip: [-0.475, -0.052], right: fist(-0.17, 0.018, 0.12), left: under(-0.128, -0.19, -0.7), grip: 0,
+    kick: [2.1, 4.4, 1.2, 1.8], spring: [360, 19], cycle: { travel: 0.036, time: 0.12 }, flash: { color: '#d6e8f0', size: 0.075, jets: 2, smoke: 3 }, shell: { form: 'x-rivetto', at: [0.04, -0.05, -0.2] }, pivot: { 2: [-0.068, -0.08, -0.09] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.1, 0.03, 0.02, 0.02, 0.18, -0.35, 0.3], [0.52, 0.035, 0.01, 0.02, 0.15, -0.38, 0.32], [0.58, 0.05, 0.012, 0.02, 0.15, -0.42, 0.34], [0.72, 0.02, 0, 0.02, 0.1, -0.1, 0.1], [0.8, 0.01, 0.0, 0.05, 0.14, 0, 0], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.128, -0.19, 0.42, -0.7, Math.PI, 0], [0.12, -0.12, -0.09, -0.08, 0.2, -0.75, 1.5, 1], [0.27, ...POCKET], [0.4, -0.22, -0.12, -0.02, 0.2, -0.8, 1.5, 1], [0.56, -0.118, -0.085, -0.08, 0.2, -0.75, 1.5, 1], [0.64, -0.13, -0.085, -0.08, 0.2, -0.75, 1.5, 1], [0.76, 0, -0.1, -0.3, 0.42, -0.7, Math.PI, 0.4], [0.82, 0, -0.1, -0.26, 0.42, -0.7, Math.PI, 0.4], [0.92, 0, -0.128, -0.19, 0.42, -0.7, Math.PI, 0], [1, 0, -0.128, -0.19, 0.42, -0.7, Math.PI, 0]],
+      parts: { 1: [[0, 0, 0, 0, 0, 0, 0], [0.76, 0, 0, 0, 0, 0, 0], [0.81, 0, 0, 0.045, 0, 0, 0], [0.86, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 2: [[0, 0, 0, 0, 0, 0, 0], [0.12, 0, 0, 0, 0, 0, 0], [0.26, -0.18, -0.3, 0.12, 2.4, 0.4, 0], [0.261, ...DOWN], [0.38, ...DOWN], [0.4, -0.11, -0.03, 0.05, -2, 0, 0], [0.56, 0, 0, 0, 0.6, 0, 0], [0.66, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.1, 'incastro', 0.6], [0.54, 'incastro', 0.8, 0.8], [0.58, 'nastro', 0.5], [0.78, 'leva', 0.8, 0.8], [0.84, 'aria', 0.4]], drop: 0.8,
+    },
+  },
+  puntale: {
+    hip: [0.12, -0.115, -0.29], aim: 0.03, low: 0.004, tip: [-0.52, -0.03], right: fist(-0.136, 0.092, 0.4), left: under(-0.079, -0.24), grip: 0.2,
+    kick: [1.4, 3.6, 1, 2.6], spring: [170, 13], flash: { color: '#ffe9a0', size: 0, jets: 0, smoke: 0 }, pivot: { 1: [0, -0.034, -0.328] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.12, -0.03, 0, 0.04, 0.45, 0.15, 0.12], [0.36, -0.03, -0.03, 0.07, 0.5, 0.15, 0.12], [0.46, -0.03, -0.01, 0.03, 0.34, 0.18, 0.2], [0.72, -0.035, -0.012, 0.03, 0.3, 0.2, 0.22], [0.8, -0.02, 0, 0.02, 0.2, 0.1, 0.1], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.079, -0.24, 0.42, -0.75, Math.PI, 0.2], [0.12, -0.015, -0.02, -0.33, 0.6, -0.4, 0.5, 1], [0.34, -0.015, -0.01, -0.13, 0.6, -0.4, 0.5, 1], [0.44, ...POCKET], [0.58, -0.02, 0.05, -0.3, 0.8, -0.6, 0.9, 1], [0.7, -0.012, 0.0, -0.27, 0.7, -0.6, 0.9, 1], [0.76, -0.03, 0.02, -0.26, 0.7, -0.6, 0.9, 1], [0.9, 0, -0.079, -0.24, 0.42, -0.75, Math.PI, 0.2], [1, 0, -0.079, -0.24, 0.42, -0.75, Math.PI, 0.2]],
+      parts: { 2: [[0, ...DOWN], [0.52, ...DOWN], [0.56, 0, 0.09, -0.06, 0.2, 0, 0], [0.7, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.12, 'nastro', 0.6, 0.8], [0.34, 'incastro', 0.85, 0.9], [0.69, 'scatto', 0.8]], drop: 0.72,
+    },
+  },
+  mezzogiorno: {
+    hip: [0.13, -0.115, -0.34], aim: 0, low: 0.03, tip: [-0.335, -0.07], right: fist(-0.166, 0.034, 0.22), left: under(-0.148, -0.19, -0.6), grip: 0.3,
+    kick: [0.22, 0.7, 0.9, 0.6], spring: [260, 16], flash: { color: '#ffc46a', size: 0.12, jets: 0, smoke: 0 }, pivot: { 1: [-0.036, -0.034, 0], 2: [0.036, -0.034, 0] },
+  },
+};
+
+/** Valori della traccia all'istante `t`. */
+function sample(tr: Track, t: number, out: Float32Array): void {
+  let i = 0;
+  while (i < tr.length - 2 && t >= tr[i + 1]![0]!) i++;
+  const a = tr[i]!, b = tr[i + 1]!, q = Math.min(1, Math.max(0, (t - a[0]!) / Math.max(1e-5, b[0]! - a[0]!))), hop = a[2]! < -5 || b[2]! < -5, f = hop ? (q < 1 ? 0 : 1) : q * q * (3 - 2 * q); // da nascosto a visibile di scatto, mai attraversando lo schermo
+  for (let k = 1; k < a.length; k++) out[k - 1] = a[k]! + (b[k]! - a[k]!) * f;
+}
+
+/** Molla smorzata, a passi brevi: lo stesso rinculo a 30, 60 o 144 immagini al secondo. */
+class Spring {
+  x = 0; v = 0;
+  step(dt: number, k: number, d: number, to = 0): void {
+    const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
+    for (let i = 0; i < n; i++) { this.v += ((to - this.x) * k - this.v * d) * h; this.x += this.v * h; }
+  }
+}
+const lim = (v: number) => Math.max(-0.075, Math.min(0.075, v));
 const ease = (t: number) => t * t * (3 - 2 * t);
+const PUFFS = 10, SHELLS = 12;
+
+const SPRITE_V = /* glsl */ `
+attribute vec4 aCell; attribute vec4 aLook; varying vec2 vU; varying vec4 vL;
+void main() { vU = (aCell.xy + vec2(uv.x, 1. - uv.y)) * vec2(.25, .3333); vL = aLook; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }`;
+const SPRITE_F = /* glsl */ `
+varying vec2 vU; varying vec4 vL; uniform sampler2D tMap; uniform float uAdd;
+void main() {
+  float a = texture2D(tMap, vU).r;
+  // Vampata: il cuore è quasi bianco, i bordi prendono il colore dell'arma. Fumo: grigio che si dirada.
+  if (uAdd > .5) gl_FragColor = vec4(mix(vL.rgb, vec3(1., .97, .9), smoothstep(.45, 1., a)) * a * vL.a, 1.);
+  else gl_FragColor = vec4(vL.rgb, a * vL.a);
+  #include <colorspace_fragment>
+}`;
+
+/** Quadretti con un riquadro del foglio effetti ciascuno, in un solo disegno. */
+export class Sprites {
+  readonly mesh: InstancedMesh;
+  readonly cell: InstancedBufferAttribute;
+  readonly look: InstancedBufferAttribute;
+  constructor(art: Art, n: number, add: boolean) {
+    const g = new PlaneGeometry(1, 1);
+    this.cell = new InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
+    this.look = new InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
+    g.setAttribute('aCell', this.cell);
+    g.setAttribute('aLook', this.look);
+    this.mesh = new InstancedMesh(g, new ShaderMaterial({ vertexShader: SPRITE_V, fragmentShader: SPRITE_F, uniforms: { tMap: { value: art.effects }, uAdd: { value: add ? 1 : 0 } }, transparent: true, depthWrite: false, blending: add ? AdditiveBlending : NormalBlending }), n);
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+  }
+  set(i: number, m: Matrix4, cell: number, r: number, g: number, b: number, a: number): void {
+    m.toArray(this.mesh.instanceMatrix.array as Float32Array, i * 16);
+    this.cell.setXY(i, cell % 4, Math.floor(cell / 4));
+    this.look.setXYZW(i, r, g, b, a);
+  }
+  send(): void { this.mesh.instanceMatrix.needsUpdate = this.cell.needsUpdate = this.look.needsUpdate = true; }
+}
+
+/** Luce dove si trova chi gioca, misurata dalla scena. */
+export interface Light { level: number; warm: number; dir: Vector3 }
 
 export class Hands {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(55, 1, 0.02, 5);
+  /** Chi suona i pezzi che si muovono. */
+  onCue: (name: string, vol: number, rate: number) => void = () => {};
+  /** Rollio e colpetto della visuale, solo a schermo: la mira vera non cambia. */
+  roll = 0;
+  punch = 0;
   readonly #root = new Group();
   readonly #guns: Mesh[];
+  readonly #right: Mesh;
+  readonly #left: Mesh;
   readonly #torch: Mesh;
-  readonly #flash: Mesh;
-  readonly #mat: ShaderMaterial;
-  #kick = 0;
-  #flashT = 0;
-  #swayX = 0;
-  #swayY = 0;
-  #step = 0;
-  #run = 0;
-  readonly #calm: number;
-  readonly #hold: { aim: number; low: number; tip: number }[];
+  readonly #held: Mesh;
+  readonly #styles: Style[];
+  readonly #u: GunUniforms;
+  readonly #ru: GunUniforms;
+  readonly #lu: GunUniforms;
+  readonly #flash: Sprites;
+  readonly #puffs: Sprites;
+  readonly #shells = new Map<string, InstancedMesh>();
+  readonly #still: number;
+  // Stato delle molle: rinculo (z, su, lato, rollio), inerzia dello sguardo, appoggio a terra.
+  readonly #back = new Spring(); readonly #up = new Spring(); readonly #side = new Spring(); readonly #tilt = new Spring();
+  readonly #swayX = new Spring(); readonly #swayY = new Spring(); readonly #drop = new Spring(); readonly #lean = new Spring();
+  #since = 9; #flashT = 0; #step = 0; #run = 0; #idle = 0; #heat = 0; #open = 0;
+  #reloadT = 0; #reloadMax = 1; #lastId = -1; #air = false; #ejected = true; #pull = 0; #seen = 0;
+  readonly #t = new Float32Array(8);
+  readonly #m = new Matrix4(); readonly #n = new Matrix4(); readonly #e = new Euler(0, 0, 0, 'YXZ'); readonly #q = new Quaternion(); readonly #p = new Vector3(); readonly #s = new Vector3(1, 1, 1);
+  readonly #tint = new Color();
+  // Fumo e bossoli: serbatoi fissi, niente memoria nuova a ogni colpo.
+  readonly #pp = new Float32Array(PUFFS * 8); #pn = 0;
+  readonly #sp = new Float32Array(SHELLS * 13); readonly #sf: string[] = Array(SHELLS).fill(''); #sn = 0;
 
-  constructor(ids: string[], calm: boolean) {
-    this.#hold = ids.map((id) => HOLD[id]!);
-    this.#calm = calm ? 0.35 : 1;
-    this.#mat = new ShaderMaterial({
-      uniforms: { uLit: { value: 0.6 }, uFlash: { value: 0 } },
-      vertexColors: true,
-      vertexShader: 'varying vec3 vC, vN; void main() { vC = color; vN = normalMatrix * normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `varying vec3 vC, vN; uniform float uLit, uFlash;
-        void main() { vec3 n = normalize(vN); float d = max(dot(n, normalize(vec3(-.4, .8, .45))), 0.), r = pow(1. - max(n.z, 0.), 3.);
-          gl_FragColor = vec4(vC * (.16 + d * .85) * (uLit + uFlash * 1.6) + vec3(.2, .32, .5) * r * .18, 1.);
-          #include <colorspace_fragment>
-        }`,
-    });
-    const glove = (color: string): Part[] => [['box', color, [0.06, 0.06, 0.09], [0.004, -0.135, 0.035]], ['box', '#39434c', [0.07, 0.07, 0.3], [0.03, -0.175, 0.2], 0.2]];
-    this.#guns = ids.map((id) => {
-      const extra: Part[] = id !== 'fusibile' ? [['box', '#d8c9a8', [0.06, 0.05, 0.09], [-0.01, -0.12, -0.22]], ['box', '#39434c', [0.07, 0.07, 0.3], [-0.09, -0.18, -0.05], 0.3]] : [];
-      const m = new Mesh(build([...PARTS[id]!, ...glove('#d8c9a8'), ...extra]), this.#mat);
-      this.#root.add(m);
-      return m;
-    });
+  constructor(ids: string[], calm: boolean, art: Art) {
+    this.#styles = ids.map((id) => STYLES[id]!);
+    this.#still = calm ? 0.35 : 1;
+    const mat = gunMaterial(art), { uToWorld, uLit, uWarm, uWarmDir, uFlash, uFlashC, uTeam } = mat.uniforms, light = { uToWorld, uLit, uWarm, uWarmDir, uFlash, uFlashC, uTeam };
+    this.#u = mat.uniforms;
+    this.#guns = ids.map((id) => new Mesh(art.forms.get(id)!, mat));
+    const rm = gunMaterial(art, { MANO: 1 }, light), lm = gunMaterial(art, { MANO: 1 }, light);
+    this.#ru = rm.uniforms; this.#lu = lm.uniforms;
+    this.#right = new Mesh(art.hands[0]!, rm);
+    this.#left = new Mesh(art.hands[1]!, lm);
     // Torcia a manovella: illumina e, all'occorrenza, colpisce.
-    this.#torch = new Mesh(build([['tubo', '#d9a52f', [0.022, 0.2, 0.022], [0, 0, 0]], ['tubo', '#e9e4d6', [0.034, 0.05, 0.034], [0, 0, -0.12]], ['box', '#d8c9a8', [0.065, 0.07, 0.08], [0, -0.01, 0.05]]]), this.#mat);
-    this.#flash = new Mesh(build([['box', '#ffe2a8', [0.05, 0.05, 0.05], [0, 0, 0]], ['box', '#ffb347', [0.16, 0.014, 0.014], [0, 0, 0]], ['box', '#ffb347', [0.014, 0.16, 0.014], [0, 0, 0]]]), new ShaderMaterial({
-      vertexColors: true, vertexShader: 'varying vec3 vC; void main() { vC = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec3 vC; void main() { gl_FragColor = vec4(vC * 2., 1.);\n#include <colorspace_fragment>\n}',
-    }));
-    this.#root.add(this.#torch, this.#flash);
-    this.scene.add(this.#root);
+    this.#torch = new Mesh(art.forms.get('x-torcia')!, gunMaterial(art, {}, light));
+    this.#held = new Mesh(art.forms.get('x-noce')!, this.#torch.material);
+    this.#held.matrixAutoUpdate = this.#torch.matrixAutoUpdate = false;
+    this.#flash = new Sprites(art, 6, true);
+    this.#puffs = new Sprites(art, PUFFS, false);
+    const sm = gunMaterial(art, { ISTANZE: 1 }, light);
+    for (const f of new Set(this.#styles.flatMap((s) => (s.shell ? [s.shell.form] : [])))) { const m = new InstancedMesh(art.forms.get(f)!, sm, SHELLS); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(DynamicDrawUsage); this.#shells.set(f, m); this.scene.add(m); }
+    for (const m of [...this.#guns, this.#right, this.#left, this.#torch, this.#held]) { m.frustumCulled = false; this.#root.add(m); }
+    this.#root.add(this.#flash.mesh);
+    this.#flash.mesh.renderOrder = 3;
+    this.#puffs.mesh.renderOrder = 2;
+    this.scene.add(this.#root, this.#puffs.mesh);
   }
 
-  fired(kick: number): void { this.#kick = Math.min(1.4, this.#kick + 0.5 + kick * 9); this.#flashT = 0.045; }
+  /** Il maglione è del colore del ruolo. */
+  color(css: string): void { this.#u.uTeam.value.set(css); }
 
-  /** `f`/`u`: la memoria dei giocatori; `b`: dove comincia il mio. */
-  update(dt: number, f: Float32Array, u: Uint32Array, b: number, reloadSecs: number, meleeSecs: number, turnX: number, turnY: number, lit: number): void {
-    const aim = ease(f[b + P.aim]!), slot = u[b + P.slot]!, id = u[b + P.weapon + slot]! - 1;
-    const hold = this.#hold[id] ?? this.#hold[0]!;
-    const speed = Math.hypot(f[b + P.vx]!, f[b + P.vz]!);
-    this.#guns.forEach((g, i) => { g.visible = i === id; });
-    this.#kick *= Math.exp(-dt * 11);
-    this.#swayX += (Math.max(-0.05, Math.min(0.05, turnX * 0.5)) - this.#swayX) * Math.min(1, dt * 12);
-    this.#swayY += (Math.max(-0.05, Math.min(0.05, turnY * 0.5)) - this.#swayY) * Math.min(1, dt * 12);
-    this.#step += dt * speed * 1.75;
-    this.#run += (u[b + P.running]! - this.#run) * Math.min(1, dt * 10);
-    const free = 1 - aim, bob = Math.min(1, speed / 4) * this.#calm * (free * 0.9 + 0.1);
+  /** Nello stesso frame del clic. */
+  fired(id: number, aim: number): void {
+    const s = this.#styles[id]!, k = (1 - 0.5 * aim) * (0.35 + 0.65 * this.#still), r = Math.random() - 0.5;
+    this.#back.v += s.kick[0] * k; this.#up.v += s.kick[1] * k * (0.9 + Math.random() * 0.2); this.#side.v += s.kick[2] * k * r * 2; this.#tilt.v += s.kick[3] * k * (r > 0 ? 1 : -1) * (0.6 + Math.random() * 0.4);
+    this.roll += r * s.kick[0] * 0.006 * this.#still;
+    this.punch = Math.min(3, this.punch + s.kick[0] * 0.5 * this.#still);
+    this.#since = 0; this.#pull = 1; this.#heat = Math.min(1, this.#heat + 0.12 + s.kick[0] * 0.05); this.#ejected = false;
+    this.#flashT = 0.05;
+    this.#u.uFlashC.value.set(s.flash.color);
+    this.#throwFlash(s);
+    this.#root.updateMatrix();
+    for (let i = 0; i < s.flash.smoke; i++) {
+      const o = (this.#pn++ % PUFFS) * 8, p = this.#p.set((Math.random() - 0.5) * 0.02, s.tip[1] + 0.005, s.tip[0] - 0.02 - i * 0.03).applyMatrix4(this.#root.matrix);
+      this.#pp.set([p.x, p.y, p.z, (Math.random() - 0.5) * 0.12, 0.1 + Math.random() * 0.12, -0.25 - Math.random() * 0.4, 0.55 + Math.random() * 0.35, Math.random() * 6.28], o);
+    }
+  }
+
+  #throwFlash(s: Style): void {
+    const { size, jets, color } = s.flash, c = this.#tint.set(color), [z, y] = s.tip;
+    for (let i = 0; i < 6; i++) {
+      if (size === 0 || (i > 1 && i - 2 >= jets)) { this.#flash.set(i, this.#m.makeScale(0, 0, 0), 0, 0, 0, 0, 0); continue; }
+      const w = size * (0.8 + Math.random() * 0.45);
+      if (i < 2) { // cuore, di fronte a chi guarda
+        this.#e.set(0, 0, Math.random() * 6.28);
+        this.#m.compose(this.#p.set(0, y, z - 0.012 - i * 0.01), this.#q.setFromEuler(this.#e), this.#s.setScalar(i ? w * 1.5 : w * 1.9));
+        this.#flash.set(i, this.#m, i ? 10 : 5 + Math.floor(Math.random() * 3), c.r, c.g, c.b, i ? 1.1 : 0.9);
+      } else { // getti: petali che partono dalla canna e si aprono in avanti
+        const a = ((i - 2) / jets) * 6.28 + Math.random() * 0.9, L = w * (1.5 + Math.random() * 0.7);
+        this.#n.makeRotationX(-0.85);
+        this.#m.makeTranslation(0, L * 0.36, 0).premultiply(this.#n).premultiply(this.#n.makeRotationZ(a)).scale(this.#s.set(w * 1.1, L, 1));
+        this.#m.setPosition(this.#m.elements[12]!, this.#m.elements[13]! + y, this.#m.elements[14]! + z);
+        this.#flash.set(i, this.#m, Math.floor(Math.random() * 5), c.r, c.g, c.b, 1.2);
+      }
+    }
+    this.#s.setScalar(1);
+    this.#flash.send();
+  }
+
+  #eject(s: Style, twice: boolean): void {
+    if (!s.shell) return;
+    this.#root.updateMatrix();
+    for (let i = 0; i < (twice ? 2 : 1); i++) {
+      const k = this.#sn++ % SHELLS, p = this.#p.set(s.shell.at[0] + (twice ? (i ? 0.02 : -0.02) : 0), s.shell.at[1], s.shell.at[2]).applyMatrix4(this.#root.matrix), v = twice ? [(Math.random() - 0.3) * 0.5, 0.9 + Math.random() * 0.4, 0.7] : [1 + Math.random() * 0.6, 0.9 + Math.random() * 0.5, 0.25 + Math.random() * 0.4];
+      this.#sf[k] = s.shell.form;
+      this.#sp.set([p.x, p.y, p.z, v[0]!, v[1]!, v[2]!, Math.random() * 6, Math.random() * 6, 0, 14 + Math.random() * 16, (Math.random() - 0.5) * 24, 0.9, 0], k * 13);
+    }
+  }
+
+  /** `f`/`u`: la memoria dei giocatori; `b`: dove comincia il mio. `world`: rotazione della visuale. */
+  update(dt: number, f: Float32Array, u: Uint32Array, b: number, w: { ricarica: number; caricatore: number; cadenza: number }, meleeSecs: number, turnX: number, turnY: number, light: Light, world: Matrix4): void {
+    const aim = ease(f[b + P.aim]!), slot = u[b + P.slot]!, id = u[b + P.weapon + slot]! - 1, s = this.#styles[id] ?? this.#styles[0]!;
+    const mag = u[b + P.mag + slot]!, vx = f[b + P.vx]!, vz = f[b + P.vz]!, speed = Math.hypot(vx, vz), air = u[b + P.air]! > 0, still = this.#still, free = 1 - aim, t = this.#t;
+    for (let i = 0; i < this.#guns.length; i++) this.#guns[i]!.visible = i === id;
+    if (id !== this.#lastId) { this.#lastId = id; this.#since = 9; this.#open = 0; this.#ejected = true; }
+    this.#since += dt; this.#seen += dt;
+
+    // ---- Molle ----
+    const [k, d] = s.spring;
+    this.#back.step(dt, k, d); this.#up.step(dt, k * 0.8, d * 0.86); this.#side.step(dt, k * 0.7, d * 0.75); this.#tilt.step(dt, k * 0.6, d * 0.62);
+    this.#swayX.step(dt, 95, 12.5, lim((turnX * 0.012) / Math.max(dt, 0.004))); this.#swayY.step(dt, 95, 12.5, lim((turnY * 0.012) / Math.max(dt, 0.004)));
+    const yawCos = world.elements[0]!, yawSin = world.elements[8]!, strafe = vx * yawCos - vz * yawSin;
+    this.#lean.step(dt, 70, 13, Math.max(-1, Math.min(1, strafe / 5)));
+    if (this.#air && !air) this.#drop.v -= 1.5 * still;
+    if (!this.#air && air) this.#drop.v += 0.55 * still;
+    this.#air = air;
+    this.#drop.step(dt, 170, 15, air ? 0.012 : 0);
+    this.roll *= Math.exp(-dt * 12); this.punch *= Math.exp(-dt * 16);
+    this.#pull = Math.max(0, this.#pull - dt * 9); this.#heat = Math.max(0, this.#heat - dt * 0.4); this.#flashT -= dt;
+
+    // ---- Passo, respiro, corsa ----
+    if (!air) this.#step += dt * speed * 1.75;
+    this.#idle += dt;
+    this.#run += ((u[b + P.running]! && !air ? 1 : 0) - this.#run) * Math.min(1, dt * 9);
+    const bob = Math.min(1, speed / 4) * still * (free * 0.92 + 0.08) * (1 + this.#run * 0.9), st = this.#step, sway = still * (0.25 + free * 0.75), run = this.#run;
     const swap = f[b + P.swap]! / 0.45, dip = Math.sin(Math.PI * Math.min(1, Math.max(0, swap)));
-    const r = f[b + P.reload]! > 0 ? 1 - f[b + P.reload]! / reloadSecs : 0, load = Math.sin(Math.PI * Math.min(1, r)) ** 0.6;
 
+    // ---- Ricarica ----
+    const left = f[b + P.reload]!, was = this.#reloadT;
+    if (left > 0 && was === 0) this.#reloadMax = Math.max(left, 0.1); // con «Straordinari» dura meno
+    const rt = left > 0 ? Math.max(1e-4, 1 - left / this.#reloadMax) : 0, rel = s.reload, on = rt > 0 && rel !== undefined;
+    this.#reloadT = rt;
+    if (on) {
+      for (let i = 0; i < rel.cues.length; i++) { const c = rel.cues[i]!; if (was < c[0] && rt >= c[0]) this.onCue(c[1], c[2], c[3] ?? 1); }
+      if (rel.drop && was < rel.drop && rt >= rel.drop) { this.#back.v -= 0.5; this.#up.v += 1.6; this.#tilt.v += 1.2; }
+      if (s.shell?.after && was < s.shell.after && rt >= s.shell.after) this.#eject(s, true);
+    }
+    // Durante la ricarica l'arma sale verso il centro: è lì che si guarda.
+    const lift = on ? ease(Math.min(1, rt / 0.13, (1 - rt) / 0.22)) * (rel.lift ?? 1) : 0;
+    if (on) sample(rel.gun, rt, t); else t.fill(0);
+
+    // ---- Radice: fianco → mira, più tutto il resto ----
+    const m = f[b + P.melee]! > 0 ? 1 - f[b + P.melee]! / meleeSecs : 1, jab = m < 1 ? Math.sin(Math.PI * Math.min(1, m / 0.55)) : 0;
+    const kick = 1 - aim * 0.35;
     this.#root.position.set(
-      0.15 * free + this.#swayX * free + Math.cos(this.#step) * 0.011 * bob - 0.05 * this.#run,
-      -0.125 * free - 0.002 - hold.low * aim + this.#swayY * free - Math.abs(Math.sin(this.#step)) * 0.013 * bob - 0.32 * dip - 0.09 * (load || 0) - 0.05 * this.#run,
-      -0.36 + hold.aim * aim + this.#kick * 0.055,
+      s.hip[0] * free - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05,
+      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06,
+      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run,
     );
-    this.#root.rotation.set(this.#kick * 0.16 * (1 - aim * 0.6) - (load || 0) * 0.55 - this.#run * 0.35, this.#swayX * 1.4 * free + this.#run * 0.5, (load || 0) * 0.5 - this.#swayX);
+    this.#root.rotation.set(
+      this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob - 0.9 * dip - 0.3 * run + this.#drop.x * 1.4 + t[3]!,
+      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25,
+      this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob + 0.16 * run + 0.5 * dip + t[5]!,
+    );
 
-    const m = f[b + P.melee]! > 0 ? 1 - f[b + P.melee]! / meleeSecs : 1;
-    this.#torch.visible = m < 0.75;
-    const jab = Math.sin(Math.PI * Math.min(1, m / 0.55));
-    this.#torch.position.set(-0.26 + jab * 0.2, -0.05 + jab * 0.05, 0.12 - jab * 0.34);
-    this.#torch.rotation.set(0.5 - jab * 0.7, -0.5 + jab * 0.6, 0);
+    // ---- Parti mobili ----
+    const parts = this.#u.uPart.value;
+    for (let i = 1; i < 4; i++) parts[i]!.identity();
+    if (s.cycle) {
+      const c = this.#since / s.cycle.time, back = c < 0.3 ? c / 0.3 : c < 1 ? 1 - (c - 0.3) / 0.7 : 0;
+      this.#place(1, s, 0, 0, s.cycle.travel * (s.cycle.lock && mag === 0 && c > 0.3 && !(on && rt > 0.75) ? 1 : ease(Math.max(0, back))), 0, 0, 0);
+      if (!this.#ejected && c > 0.25) { this.#ejected = true; if (!s.shell?.after) this.#eject(s, false); }
+    }
+    if (id >= 0 && s === STYLES.puntale) {
+      // La corda scatta in avanti e, se ci sono altri dardi, si riarma da sola.
+      const c = this.#since / w.cadenza, cocked = on ? Math.min(1, Math.max(0, (rt - 0.14) / 0.2)) : mag > 0 ? Math.min(1, Math.max(0, (c - 0.35) / 0.4)) : 0, wob = c < 0.3 ? Math.sin(this.#since * 170) * 0.06 * (1 - c / 0.3) : 0;
+      parts[1]!.makeTranslation(0, -0.034, -0.328).multiply(this.#m.makeScale(1, 1, Math.max(0.05, ease(cocked)) + wob)).multiply(this.#m.makeTranslation(0, 0.034, 0.328));
+      if (!on && (mag === 0 || c < 0.72)) this.#place(2, s, ...DOWN); else if (!on && c < 1) this.#place(2, s, 0, 0.05 * (1 - (c - 0.72) / 0.28), 0, 0, 0, 0);
+    }
+    if (id >= 0 && s === STYLES.mezzogiorno) {
+      // Le celle si aprono a ventaglio mentre spara.
+      this.#open += ((this.#since < 0.16 ? 1 : 0.3 + aim * 0.2) - this.#open) * Math.min(1, dt * 12);
+      this.#place(1, s, 0, 0, 0, 0, 0, (1 - this.#open) * 1.25); this.#place(2, s, 0, 0, 0, 0, 0, (this.#open - 1) * 1.25);
+    }
+    if (on && rel.parts) for (const key in rel.parts) { const i = Number(key); sample(rel.parts[i]!, rt, t); if (i !== 1 || rt < 0.99) this.#place(i, s, t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!); }
+    if (this.#pull > 0) parts[3]!.makeTranslation(0, 0, 0.006 * Math.min(1, this.#pull * 1.6));
 
-    this.#flashT -= dt;
-    this.#flash.visible = this.#flashT > 0;
-    this.#flash.position.set(0, -0.032, hold.tip);
-    this.#flash.rotation.z = this.#step * 7 + this.#kick * 9;
-    this.#mat.uniforms.uFlash!.value = Math.max(0, this.#flashT / 0.045);
-    this.#mat.uniforms.uLit!.value = lit;
+    // ---- Mani ----
+    this.#right.position.set(s.right[0], s.right[1], s.right[2]);
+    this.#right.rotation.set(s.right[3], s.right[4], s.right[5], 'YXZ');
+    this.#ru.uGrip.value = Math.min(1, this.#pull * 1.6);
+    if (on) sample(rel.left, rt, t); else { for (let i = 0; i < 6; i++) t[i] = s.left[i]!; t[6] = s.grip; }
+    // Colpo di torcia: la sinistra lascia l'arma e porta la torcia in avanti.
+    const strike = m < 0.8, reach = strike ? Math.sin(Math.PI * Math.min(1, m / 0.8)) ** 0.5 : 0;
+    if (strike) { const mix = (i: number, v: number) => { t[i] = t[i]! + (v - t[i]!) * reach; }; mix(0, -0.3 + jab * 0.18); mix(1, 0.02 + jab * 0.05); mix(2, 0.05 - jab * 0.3); mix(3, 0.5 - jab * 0.5); mix(4, -0.5 + jab * 0.35); mix(5, 1.4); mix(6, 1); }
+    this.#left.position.set(t[0]!, t[1]!, t[2]!);
+    this.#left.rotation.set(t[3]!, t[4]!, t[5]!, 'YXZ');
+    this.#lu.uGrip.value = t[6]!;
+    this.#torch.visible = strike;
+    if (strike) { this.#left.updateMatrix(); this.#torch.matrix.copy(this.#left.matrix).multiply(this.#m.makeRotationY(Math.PI / 2)); }
+
+    this.#held.visible = false;
+    if (on && rel.held && !strike) for (const [from, to] of rel.held) if (rt > from && rt < to) { this.#held.visible = true; this.#left.updateMatrix(); this.#held.matrix.copy(this.#left.matrix).multiply(this.#m.makeTranslation(0.03, 0.012, -0.1)); }
+
+    // ---- Luce ----
+    const U = this.#u, e = world.elements;
+    U.uToWorld.value.set(e[0]!, e[4]!, e[8]!, e[1]!, e[5]!, e[9]!, e[2]!, e[6]!, e[10]!);
+    U.uLit.value = light.level; U.uWarm.value = light.warm; U.uWarmDir.value.copy(light.dir);
+    this.#root.updateMatrix();
+    this.#p.set(0, s.tip[1] + 0.02, s.tip[0]).applyMatrix4(this.#root.matrix);
+    U.uFlash.value.set(this.#p.x, this.#p.y, this.#p.z, this.#flashT > 0 && s.flash.size > 0 ? (this.#flashT / 0.05) * (0.5 + 1.1 * still) * 2.4 : 0);
+    U.uCharge.value = Math.min(1, mag / Math.max(1, w.caricatore));
+    // Il vetro pulsa piano, dà un guizzo a ogni colpo e sfarfalla quando resta poco.
+    const poor = mag > 0 && mag <= w.caricatore * 0.25 ? 0.75 + 0.25 * Math.sin(this.#seen * 23) * still : 1;
+    U.uGlow.value = (1 + Math.sin(this.#seen * 2.1) * 0.05 + Math.exp(-this.#since * 16) * 1.3 * still) * poor;
+    this.#flash.mesh.visible = this.#flashT > 0;
+    this.#flash.look.needsUpdate = false;
+
+    this.#updatePuffs(dt, light.level);
+    this.#updateShells(dt);
+  }
+
+  /** Sposta la parte `i` attorno al suo perno. */
+  #place(i: number, s: Style, x: number, y: number, z: number, rx: number, ry: number, rz: number): void {
+    const c = s.pivot?.[i], m = this.#u.uPart.value[i]!;
+    m.makeRotationFromEuler(this.#e.set(rx, ry, rz));
+    if (c) { m.multiply(this.#m.makeTranslation(-c[0], -c[1], -c[2])); x += c[0]; y += c[1]; z += c[2]; }
+    m.elements[12]! += x; m.elements[13]! += y; m.elements[14]! += z;
+  }
+
+  #updatePuffs(dt: number, lit: number): void {
+    const p = this.#pp;
+    let live = false;
+    for (let i = 0; i < PUFFS; i++) {
+      const o = i * 8, left = p[o + 6]!;
+      if (left <= 0) { this.#puffs.set(i, this.#m.makeScale(0, 0, 0), 5, 0, 0, 0, 0); continue; }
+      live = true;
+      p[o + 6] = left - dt;
+      const slow = Math.exp(-dt * 2.2);
+      for (let k = 0; k < 3; k++) { p[o + k]! += p[o + 3 + k]! * dt; p[o + 3 + k]! *= slow; }
+      const age = 1 - left / 0.9, size = 0.035 + age * 0.17;
+      this.#m.makeRotationZ(p[o + 7]! + age).scale(this.#s.set(size, size, 1)).setPosition(p[o]!, p[o + 1]!, p[o + 2]!);
+      const g = (0.16 + lit * 0.34);
+      this.#puffs.set(i, this.#m, 5 + (i % 3), g, g * 1.04, g * 1.1, Math.min(1, left * 2.4) * 0.17 * (0.3 + this.#heat * 0.7));
+    }
+    this.#s.setScalar(1);
+    this.#puffs.mesh.visible = live;
+    if (live) this.#puffs.send();
+  }
+
+  #updateShells(dt: number): void {
+    const p = this.#sp;
+    for (const m of this.#shells.values()) m.count = 0;
+    for (let i = 0; i < SHELLS; i++) {
+      const o = i * 13;
+      if (p[o + 11]! <= 0) continue;
+      p[o + 11]! -= dt;
+      p[o + 4]! -= 6.5 * dt;
+      for (let k = 0; k < 3; k++) p[o + k]! += p[o + 3 + k]! * dt;
+      p[o + 6]! += p[o + 9]! * dt; p[o + 7]! += p[o + 10]! * dt;
+      const m = this.#shells.get(this.#sf[i]!)!;
+      this.#m.makeRotationFromEuler(this.#e.set(p[o + 6]!, p[o + 7]!, 0)).setPosition(p[o]!, p[o + 1]!, p[o + 2]!).toArray(m.instanceMatrix.array as Float32Array, m.count++ * 16);
+      m.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** Tutto visibile una volta: gli shader si preparano prima di giocare. */
+  warm(all: boolean): void {
+    for (const m of this.#guns) m.visible = all;
+    this.#torch.visible = this.#held.visible = this.#flash.mesh.visible = this.#puffs.mesh.visible = all;
+    for (const m of this.#shells.values()) m.count = all ? 1 : 0;
   }
 }

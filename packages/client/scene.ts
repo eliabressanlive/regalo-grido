@@ -2,12 +2,13 @@
 // alle spalle sono calcolate nello shader, quindi niente trasparenze da ordinare.
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, DynamicDrawUsage, InstancedBufferAttribute,
-  InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Points, Quaternion, Scene,
+  InstancedMesh, LinearFilter, Matrix3, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Points, Quaternion, Scene,
   ShaderMaterial, SRGBColorSpace, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type Box, type GameMap, type Room } from '../sim/mappa.ts';
 import { CLOUDS, EYE, PANELS, S, type Config, type Sim } from '../sim/sim.ts';
-import { weaponGeometry } from './arma.ts';
+import { Sprites, type Light } from './arma.ts';
+import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 import { BADGE_NAMES, TRAP_NAMES } from './testi.ts';
 import { Sightlines } from './vista.ts';
 
@@ -17,6 +18,8 @@ const BITS = 320;
 const ZONES = 8;
 const PROPS = 24;
 const SIGNALS = 96;
+const TRAILS = 20;
+const PUFFS = 28;
 const lin = (css: string) => new Color(css).toArray() as [number, number, number];
 
 const LIGHT = /* glsl */ `
@@ -258,7 +261,20 @@ export class View {
   readonly #props: InstancedMesh;
   readonly #signals: InstancedMesh;
   readonly #meter: InstancedMesh;
-  readonly #rackGuns: { mesh: Mesh; room: number }[] = [];
+  readonly #rackGuns: { mesh: Mesh; room: number; u: GunUniforms }[] = [];
+  /** Rotazione della visuale, condivisa da tutte le armi esposte. */
+  readonly #toWorld = { value: new Matrix3() };
+  /** Che luce c'è dove si trova chi guarda: la usano le mani. */
+  readonly light: Light = { level: 0.7, warm: 0, dir: new Vector3(0, 1, 0) };
+  /** Inclinazione della visuale dopo un colpo, in radianti. */
+  roll = 0;
+  // Scie dei colpi e sbuffi di polvere e brina: serbatoi fissi.
+  readonly #trails: InstancedMesh;
+  readonly #tr = new Float32Array(TRAILS * 8);
+  #trail = 0;
+  readonly #clouds: Sprites;
+  readonly #cl = new Float32Array(PUFFS * 10);
+  #cloud = 0;
   readonly #giftGuns: Mesh[] = [];
   readonly #bg = new Float32Array(BITS);
   #signMesh!: Mesh;
@@ -281,10 +297,11 @@ export class View {
   readonly #bl = new Float32Array(BITS);
   readonly #bs = new Float32Array(BITS);
   #bit = 0;
+  readonly #m = new Matrix4();
   readonly #view: Sightlines;
   readonly #seen: Uint8Array;
 
-  constructor(canvas: HTMLCanvasElement, sim: Sim, cfg: Config, calm: boolean) {
+  constructor(canvas: HTMLCanvasElement, sim: Sim, cfg: Config, calm: boolean, art: Art) {
     this.#sim = sim;
     this.#calm = calm;
     this.#trapRooms = [0, 1].map((a) => sim.map.rooms[sim.map.points.find((p) => p.kind === POINT.trappola && p.arg === a)!.room]!);
@@ -504,25 +521,31 @@ export class View {
     const snow = new Points(new BufferGeometry().setAttribute('position', new BufferAttribute(flakes, 3)), mat(SNOW_V, SNOW_F, glow));
     snow.frustumCulled = false;
     this.scene.add(snow);
-    const flat = new MeshBasicMaterial({ vertexColors: true });
     const facing = (s: { nx: number; nz: number }) => Math.atan2(s.nx, s.nz) + Math.PI / 2;
     for (const r of map.racks) {
-      const m = new Mesh(weaponGeometry(r.arma), flat), y = r.floor * FLOOR_H;
+      const look = gunMaterial(art, {}, { uToWorld: this.#toWorld }), m = new Mesh(art.forms.get(r.arma)!, look), y = r.floor * FLOOR_H;
+      m.frustumCulled = false;
       m.position.set(r.x + r.nx * 0.12, y + 1.4, r.z + r.nz * 0.12);
       m.rotation.y = facing(r);
       m.scale.setScalar(1.5);
       this.scene.add(m);
-      this.#rackGuns.push({ mesh: m, room: r.room });
+      this.#rackGuns.push({ mesh: m, room: r.room, u: look.uniforms });
       const w = cfg.armi.find((k) => k.id === r.arma)!;
       map.signs.push({ text: `${w.nome}  ${w.costo ? `${w.costo} kWh` : `munizioni ${w.costoMunizioni} kWh`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17 });
     }
-    for (const w of cfg.armi) { const m = new Mesh(weaponGeometry(w.id), flat); m.visible = false; m.scale.setScalar(1.6); this.scene.add(m); this.#giftGuns.push(m); }
+    const shown = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1 }, uWarm: { value: 0.5 } });
+    for (const w of cfg.armi) { const m = new Mesh(art.forms.get(w.id)!, shown); m.frustumCulled = false; m.visible = false; m.scale.setScalar(1.6); this.scene.add(m); this.#giftGuns.push(m); }
     const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeManutentore, e.badgeContatori];
     for (const q of map.points) {
       const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${prices[q.arg]} kWh` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${e.trappola} kWh` : '';
       if (text) map.signs.push({ text, x: q.x + q.nx * 0.03, y: q.floor * FLOOR_H + (q.kind === POINT.generale ? 2.35 : 1.9), z: q.z + q.nz * 0.03, nx: q.nx, nz: q.nz, size: 0.15 });
     }
     this.scene.add(this.#signMesh = this.#signs());
+    this.#trails = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending }), TRAILS);
+    this.#trails.setColorAt(0, new Color());
+    this.#trails.frustumCulled = false;
+    this.#clouds = new Sprites(art, PUFFS, false);
+    this.scene.add(this.#trails, this.#clouds.mesh);
   }
 
   /** Cosa chiude un varco. Resta opaco: la stanza dietro non viene disegnata finché è chiuso. */
@@ -666,6 +689,54 @@ export class View {
     this.#bits.instanceColor!.needsUpdate = true;
   }
 
+  /** Scia luminosa da un punto all'altro: dura pochi centesimi, basta a far leggere la direzione. */
+  trace(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, r: number, g: number, b: number, life = 0.07): void {
+    const i = this.#trail = (this.#trail + 1) % TRAILS;
+    const t = this.#tr, o = i * 8;
+    t[o] = x1; t[o + 1] = y1; t[o + 2] = z1; t[o + 3] = x2; t[o + 4] = y2; t[o + 5] = z2; t[o + 6] = t[o + 7] = life;
+    this.#trails.instanceColor!.setXYZ(i, r, g, b);
+    this.#trails.instanceColor!.needsUpdate = true;
+  }
+
+  /** Sbuffo che si allarga e svanisce. */
+  puff(x: number, y: number, z: number, size: number, r: number, g: number, b: number, alpha: number, life = 0.7): void {
+    const i = this.#cloud = (this.#cloud + 1) % PUFFS;
+    const c = this.#cl, o = i * 10;
+    c[o] = x; c[o + 1] = y; c[o + 2] = z; c[o + 3] = size * (0.8 + Math.random() * 0.4); c[o + 4] = r; c[o + 5] = g; c[o + 6] = b; c[o + 7] = alpha; c[o + 8] = c[o + 9] = life;
+  }
+
+  #updateAir(dt: number): void {
+    const m = this.#m, t = this.#tr, c = this.#cl, cam = this.camera.matrixWorld.elements;
+    let live = false;
+    for (let i = 0; i < TRAILS; i++) {
+      const o = i * 8;
+      if (t[o + 6]! <= 0) continue;
+      live = true;
+      t[o + 6]! -= dt;
+      const age = 1 - t[o + 6]! / t[o + 7]!, dx = t[o + 3]! - t[o]!, dy = t[o + 4]! - t[o + 1]!, dz = t[o + 5]! - t[o + 2]!, L = Math.hypot(dx, dy, dz) || 1;
+      const head = Math.min(1, 0.25 + age * 1.3), tail = Math.max(0, head - Math.min(0.5, 3.2 / L)), w = t[o + 6]! <= 0 ? 0 : 0.0075 * (1 - age * 0.6), mid = (head + tail) / 2, len = w ? (head - tail) * L : 0;
+      // Base ortogonale attorno alla direzione: gli assi trasversali sono piccoli, non serve altro.
+      const ux = dx / L, uy = dy / L, uz = dz / L, h = Math.hypot(ux, uz) || 1, sx = uz / h, sz = -ux / h;
+      m.set(sx * w, uy * sz * w, ux * len, t[o]! + dx * mid, 0, (uz * sx - ux * sz) * w, uy * len, t[o + 1]! + dy * mid, sz * w, -uy * sx * w, uz * len, t[o + 2]! + dz * mid, 0, 0, 0, 1);
+      this.#trails.setMatrixAt(i, m);
+    }
+    this.#trails.visible = live;
+    if (live) this.#trails.instanceMatrix.needsUpdate = true;
+    live = false;
+    for (let i = 0; i < PUFFS; i++) {
+      const o = i * 10, left = c[o + 8]!;
+      if (left <= 0) { this.#clouds.set(i, m.makeScale(0, 0, 0), 5, 0, 0, 0, 0); continue; }
+      live = true;
+      c[o + 8] = left - dt;
+      const q = left / c[o + 9]!, s = c[o + 3]! * (0.45 + (1 - q * q) * 0.9);
+      m.set(cam[0]! * s, cam[4]! * s, cam[8]! * s, c[o]!, cam[1]! * s, cam[5]! * s, cam[9]! * s, c[o + 1]! += dt * 0.12, cam[2]! * s, cam[6]! * s, cam[10]! * s, c[o + 2]!, 0, 0, 0, 1);
+      const l = 0.35 + this.light.level * 0.65;
+      this.#clouds.set(i, m, 5 + (i % 3), c[o + 4]! * l, c[o + 5]! * l, c[o + 6]! * l, c[o + 7]! * q);
+    }
+    this.#clouds.mesh.visible = live;
+    if (live) this.#clouds.send();
+  }
+
   flash(x: number, y: number, z: number, power: number): void { this.#u.uFlash.value.set(x, y, z, power); }
   color(i: number, css: string): void { this.#sim.anim.pcolor.set(lin(css), i * 3); }
 
@@ -782,7 +853,7 @@ export class View {
   draw(x: number, y: number, z: number, feet: number, yaw: number, pitch: number, dt: number, weapon: { scene: Scene; camera: PerspectiveCamera } | null): void {
     const cam = this.camera, u = this.#u, a = this.#sim.anim, map = this.#map;
     cam.position.set(x, y, z);
-    cam.rotation.set(pitch, yaw, 0);
+    cam.rotation.set(pitch, yaw, this.roll);
     u.uCam.value.set(x, y, z);
     u.uDir.value.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
     u.uTime.value += dt;
@@ -808,7 +879,14 @@ export class View {
     for (; lamps < LAMPS; lamps++) u.uLamps.value[lamps]!.set(0, -50, 0, 0);
 
     for (const g of this.#gates) { const q = map.gates[g.gate]!; g.mesh.visible = g.open < 1 && (this.#seen[q.rooms[0]] === 1 || this.#seen[q.rooms[1]] === 1); }
-    for (const g of this.#rackGuns) g.mesh.visible = this.#seen[g.room] === 1;
+    for (const g of this.#rackGuns) { g.mesh.visible = this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
+    cam.updateMatrixWorld();
+    this.#toWorld.value.setFromMatrix4(cam.matrixWorld);
+    // Luce sulle mani: il neon della stanza e, se si è nell'atrio o vicino, l'albero.
+    const L = this.light, T = u.uTree.value, A = u.uAtrio.value, dx = T.x - x, dy = T.y - y, dz = T.z - z, q = dx * dx + dy * dy + dz * dz, k = Math.min(1, dt * 7);
+    L.level += ((room < map.rooms.length ? this.#levelOf(room) : 0.35) - L.level) * k;
+    L.warm += ((T.w * (x > A.x && x < A.z && z > A.y && z < A.w ? 1 : 0.12) * 1.5) / (1 + q * 0.05) - L.warm) * k;
+    L.dir.set(dx, dy, dz).normalize();
 
     u.uSilN.value = Math.min(SIL, a.silN[0]!);
     for (let i = 0; i < u.uSilN.value; i++) { u.uSil.value[i]!.fromArray(a.sil, i * 4); u.uSilY.value[i] = a.silY[i]!; }
@@ -825,12 +903,16 @@ export class View {
     this.#meter.visible = this.reading && a.lights[0]! > 0;
     this.#updatePlanks();
     this.#updateBits(dt);
+    this.#updateAir(dt);
 
     this.renderer.info.reset();
     this.renderer.clear();
     this.renderer.render(this.scene, cam);
     if (weapon) { this.renderer.clearDepth(); this.renderer.render(weapon.scene, weapon.camera); }
   }
+
+  /** Neon di una stanza, da 0,12 (spenta) a circa 1. */
+  #levelOf(room: number): number { const r = this.#map.rooms[room]!; return 0.12 + 0.85 * this.#lampOf[room]!.w * this.#u.uZone.value[r.zone]!; }
 
   #updatePlanks(): void {
     const mats = this.#planks.instanceMatrix;
@@ -867,7 +949,8 @@ export class View {
   }
 
   /** Tutti gli shader pronti prima di giocare: nessuno scatto al primo sparo. */
-  warm(weapon: { scene: Scene; camera: PerspectiveCamera }): void {
+  warm(weapon: { scene: Scene; camera: PerspectiveCamera; warm(all: boolean): void }): void {
+    weapon.warm(true);
     const [tx, tz] = this.#map.tree;
     this.#bodies.count = this.#bulbs.count = this.#bits.count = this.#props.count = this.#signals.count = this.#meter.count = 1;
     for (const o of this.scene.children) o.visible = true;
@@ -875,7 +958,10 @@ export class View {
     this.renderer.compile(this.scene, this.camera);
     this.renderer.compile(weapon.scene, weapon.camera);
     this.#bits.count = BITS;
+    this.trace(tx, 1, tz, tx, 1, tz + 1, 0, 0, 0, 0.001);
+    this.puff(tx, 1, tz, 0.01, 0, 0, 0, 0, 0.001);
     this.draw(tx, EYE, tz + 4, 0, 0, 0, 0.016, weapon);
+    weapon.warm(false);
     this.refresh();
   }
 }

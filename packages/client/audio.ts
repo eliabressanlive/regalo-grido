@@ -62,8 +62,28 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     cade: [1.1, (t, r) => Math.sin(TAU * (150 * t - 52 * t * t)) * env(t, 0, 0.35) * 0.6 + b(r()) * env(t, 0.32, 0.1) * 3 + ring(t, 0.34, 71, 0.16) * 0.7],
     rialza: [0.9, (t, r) => ring(t, 0, 262, 0.16) * 0.3 + ring(t, 0.12, 392, 0.2) * 0.32 + ring(t, 0.26, 659, 0.3) * 0.26 + g(r()) * env(t, 0.26, 0.05) * 0.5 + Math.sin(TAU * 100 * t) * env(t, 0.26, 0.2) * 0.2],
     battito: [0.5, (t) => ring(t, 0, 54, 0.06) * 0.8 + ring(t, 0.19, 47, 0.07) * 0.6],
+    sonagli: [0.5, (t) => [0, 0.05, 0.11, 0.19, 0.27].reduce((m, at, k) => m + ring(t, at, 3600 + ((k * 811) % 1900), 0.05) * 0.2 + ring(t, at + 0.012, 5100 + ((k * 577) % 1300), 0.035) * 0.13, 0)],
+    aria: [0.5, (t, r) => x(r()) * Math.min(1, t * 60) * env(t, 0.06, 0.13) * 0.5],
+    bossolo: [0.55, (t) => [[0, 5200, 1], [0.13, 5900, 0.55], [0.21, 5500, 0.3], [0.26, 6100, 0.18]].reduce((m, [at, hz, v]) => m + (ring(t, at!, hz!, 0.045) * 0.4 + ring(t, at!, hz! * 1.47, 0.025) * 0.2) * v!, 0)],
     respiro: [2.6, (t) => (ring(t, 0, 196, 0.9) + ring(t, 0.5, 147, 1.1)) * 0.28 + ring(t, 0.5, 588, 0.5) * 0.05],
   };
+}
+
+/** Quanto del nostro suono sintetizzato resta sotto la registrazione: è ciò che dà un carattere a ogni arma. */
+export const BLEND: Record<string, [recorded: number, own: number]> = { fusibile: [0.8, 0.45], schiaccianoci: [0.9, 0.5], abete: [0.85, 0.4], sonaglio: [0.7, 0.55], trifase: [0.75, 0.5], rivettatrice: [0.5, 0.75] };
+
+/** Le registrazioni ritagliate da scripts/risorse.ts: nome e varianti. */
+export function readClips(bin: ArrayBuffer): { hz: number; clips: Map<string, Float32Array[]> } {
+  const n = new DataView(bin).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, n))) as { hz: number; clips: [string, number[]][] };
+  let at = 4 + n;
+  return { hz: info.hz, clips: new Map(info.clips.map(([name, sizes]) => [name, sizes.map((k) => { const a = Float32Array.from(new Int16Array(bin.slice(at, at + k * 2)), (v) => v / 32768); at += k * 2; return a; })])) };
+}
+
+/** Sparo: ripresa vera più il nostro suono, poi una saturazione morbida che dà corpo senza alzare il picco. `step`: campioni nostri per ogni campione della ripresa. */
+export function mixShot(clip: Float32Array, own: Float32Array, [a, k]: [number, number], step: number, out: Float32Array): void {
+  let peak = 1e-6;
+  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i] = clip[i]! * a + (own[Math.floor(i * step)] ?? 0) * k));
+  for (let i = 0; i < out.length; i++) out[i] = (Math.tanh((out[i]! / peak) * 2.6) / Math.tanh(2.6)) * 0.95;
 }
 
 /** Calcola un suono e lo tiene sotto la saturazione. */
@@ -79,7 +99,11 @@ interface Voice { gain: GainNode; muffle: BiquadFilterNode; pan: PannerNode | nu
 export class Sound {
   #ctx: AudioContext | null = null;
   #out!: GainNode;
-  #buf = new Map<string, AudioBuffer>();
+  #buf = new Map<string, AudioBuffer[]>();
+  #last = new Map<string, number>();
+  /** Riverbero del capannone, solo per gli spari. */
+  #hall!: ConvolverNode;
+  readonly #clips: ArrayBuffer;
   #placed: Voice[] = [];
   #plain: Voice[] = [];
   #x = 0;
@@ -88,7 +112,7 @@ export class Sound {
   #y = 0;
   #volume = 0.8;
   readonly #sim: Sim;
-  constructor(sim: Sim) { this.#sim = sim; }
+  constructor(sim: Sim, clips: ArrayBuffer) { this.#sim = sim; this.#clips = clips; }
 
   /** Va chiamato da un clic: prima il browser non lascia suonare. */
   start(): void {
@@ -111,8 +135,22 @@ export class Sound {
     for (const [name, [secs, gen]] of Object.entries(recipes())) {
       const b = ctx.createBuffer(1, Math.ceil(secs * ctx.sampleRate), ctx.sampleRate);
       render(gen, ctx.sampleRate, noise, b.getChannelData(0));
-      this.#buf.set(name, b);
+      this.#buf.set(name, [b]);
     }
+    const { hz, clips } = readClips(this.#clips);
+    for (const [name, list] of clips) {
+      const own = BLEND[name] && this.#buf.get(name)![0]!.getChannelData(0);
+      this.#buf.set(name, list.map((clip) => {
+        const b = ctx.createBuffer(1, clip.length, hz), out = b.getChannelData(0);
+        if (own) mixShot(clip, own, BLEND[name]!, ctx.sampleRate / hz, out); else out.set(clip);
+        return b;
+      }));
+    }
+    // Vetro, cemento e soffitto alto: eco fitta e scura, meno di un secondo.
+    const tail = ctx.createBuffer(2, Math.round(ctx.sampleRate * 0.9), ctx.sampleRate);
+    for (const c of [0, 1]) { const d = tail.getChannelData(c), soft = low(0.32); for (let i = 0; i < d.length; i++) { const t = i / ctx.sampleRate; d[i] = soft(noise()) * Math.exp(-t / 0.19) * (t < 0.012 ? 0 : 1); } }
+    this.#hall = new ConvolverNode(ctx, { buffer: tail });
+    this.#hall.connect(new GainNode(ctx, { gain: 0.32 })).connect(this.#out);
     // Vento della tormenta, in ciclo senza stacco: 4 s con le estremità sfumate l'una nell'altra.
     const len = 4 * ctx.sampleRate, wind = ctx.createBuffer(1, len, ctx.sampleRate), w = wind.getChannelData(0), f = low(0.012);
     for (let i = -8000; i < len; i++) { const v = f(noise()) * (0.7 + 0.3 * Math.sin((i / len) * TAU * 2)); if (i >= 0) w[i] = v * 2.4; }
@@ -138,8 +176,8 @@ export class Sound {
   }
 
   /** Suono senza posizione: è mio, o riguarda tutti. */
-  flat(name: string, vol = 1, rate = 1): void {
-    for (const v of this.#plain) if (!v.busy) { this.#go(v, name, vol, rate); return; }
+  flat(name: string, vol = 1, rate = 1, delay = 0): void {
+    for (const v of this.#plain) if (!v.busy) { this.#go(v, name, vol, rate, delay); return; }
   }
 
   /** `important`: pericoli vicini. Hanno le voci HRTF e quattro posti che gli altri non possono occupare. */
@@ -156,12 +194,16 @@ export class Sound {
     this.#go(pick, name, muffled ? vol * 0.7 : vol, rate);
   }
 
-  #go(v: Voice, name: string, vol: number, rate: number): void {
-    const src = new AudioBufferSourceNode(this.#ctx!, { buffer: this.#buf.get(name)!, playbackRate: rate });
+  #go(v: Voice, name: string, vol: number, rate: number, delay = 0): void {
+    // Mai due volte di fila la stessa ripresa.
+    const list = this.#buf.get(name)!, k = list.length < 2 ? 0 : ((this.#last.get(name) ?? 0) + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+    if (list.length > 1) this.#last.set(name, k);
+    const src = new AudioBufferSourceNode(this.#ctx!, { buffer: list[k]!, playbackRate: rate });
     v.gain.gain.value = vol;
     v.busy = true;
     src.onended = () => { v.busy = false; src.disconnect(); };
     src.connect(v.gain);
-    src.start();
+    if (v.pan === null && name in BLEND) v.gain.connect(this.#hall); else if (v.pan === null) try { v.gain.disconnect(this.#hall); } catch { /* non era collegato */ }
+    src.start(delay ? this.#ctx!.currentTime + delay : 0);
   }
 }
