@@ -1,15 +1,15 @@
 // Fotografa il gioco: serve a controllare a occhio stanze, sagome, armi e schermate.
-// Uso: node scripts/foto.ts <cartella> <stanze|sagome|schermate|armi|squadra>
+// Uso: node scripts/foto.ts <cartella> <stanze|piani|sede|arsenale|sopra|sagome|schermate|armi|squadra>
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServer } from '../packages/server/server.ts';
-import { LIFE, P, PLAYER_WORDS } from '../packages/sim/sim.ts';
+import { LIFE, M, P, PHASE, PLAYER_WORDS, S } from '../packages/sim/sim.ts';
 import { CHROME, Page, sleep } from './browser.ts';
 
 const out = process.argv[2] ?? 'dist/foto', what = process.argv[3] ?? 'stanze';
-const PORT = 18_050 + ['stanze', 'sagome', 'schermate', 'armi', 'squadra'].indexOf(what) * 5;
+const PORT = 18_050 + ['stanze', 'sagome', 'schermate', 'armi', 'squadra', 'piani', 'sede', 'arsenale', 'sopra'].indexOf(what) * 5;
 mkdirSync(out, { recursive: true });
-const server = await startServer({ port: PORT, udpPort: PORT + 1, ...(what === 'sagome' || what === 'armi' || what === 'squadra' ? { bot: 3, prova: { ondata: 9 } } : {}) });
+const server = await startServer({ port: PORT, udpPort: PORT + 1, ...(what === 'sagome' || what === 'armi' || what === 'squadra' ? { bot: 3, prova: { ondata: 9 } } : what === 'arsenale' ? { prova: { ondata: 6 } } : what === 'sopra' ? { bot: 3, prova: { ondata: 12, aperta: true, arma: 'mezzogiorno' } } : {}) });
 const page = await new Page().open(CHROME!);
 const url = (q: string) => `http://127.0.0.1:${PORT}/?${q}`;
 const shot = (name: string) => page.shot(join(out, `${name}.jpg`));
@@ -26,6 +26,72 @@ try {
       await page.js(`{ const [x, z] = prova.stanza('${room}'); prova.vai(x + ${dx}, z + ${dz}); prova.guarda(${yaw}, ${pitch}); }`);
       await sleep(200);
       await shot(name);
+    }
+  } else if (what === 'sopra') { // il primo piano con i Brinati: lucernari, scala, ballatoio
+    await page.enter(url('nome=Foto&trasporto=ws'));
+    await sleep(400);
+    await page.js(quiet);
+    const { sim } = server, w = (await page.js('prova.stato().id')) * PLAYER_WORDS;
+    const go = (x: number, z: number, floor: number) => { sim.players[w + P.x] = x; sim.players[w + P.z] = z; sim.playersU[w + P.floor] = floor; sim.players[w + P.y] = sim.x.ground(x, z, floor); };
+    go(33, 2, 1);
+    await page.js('prova.guarda(-1.9, 0.05); prova.guida(1024)'); await sleep(100); await page.js('prova.guida(0)'); // impugna l'arma di prova
+    for (let k = 1; k <= 4; k++) { await sleep(2600); await shot(`sopra-${k}`); }
+    await page.js('prova.guida(32)'); await sleep(500); await shot('sole'); await page.js('prova.guida(0)');
+    go(54.2, 19, 1); await page.js('prova.guarda(-1.6, -0.35)'); await sleep(5000); await shot('sopra-scala');
+    go(29.6, 19.5, 1); await page.js('prova.guarda(0.9, -0.3)'); await sleep(5000); await shot('sopra-ballatoio');
+  } else if (what === 'piani') {
+    await page.enter(url('visita'));
+    await page.js(quiet);
+    for (const [name, x, z, floor, yaw, pitch] of [
+      ['atrio-in-su', 25.6, 19.8, 0, 0, 0.55], ['ballatoio', 29.6, 19.5, 1, 0.9, -0.25], ['ballatoio-nord', 24.2, 9.6, 1, -2.6, -0.3], ['scala-da-sotto', 54.2, 20.2, 0, -Math.PI / 2 + 0.25, 0.15],
+      ['scala-da-sopra', 54.4, 18.9, 1, -Math.PI / 2 - 0.1, -0.35], ['sala-controllo', 49.2, 6, 1, 0, 0], ['mensa', 32, 8.6, 1, -0.9, -0.1], ['magazzino', 32, 19.6, 1, -0.8, 0],
+      ['laboratorio', 54.6, 16.6, 1, -0.8, 0], ['passerella', 52, 20, 1, 0.5, -0.3], ['atrio-est', 47, 20, 0, -0.5, 0.25], ['corridoio-sopra', 31.5, 12, 1, -Math.PI / 2, 0],
+    ] as const) {
+      await page.js(`prova.vai(${x}, ${z}, ${floor}); prova.guarda(${yaw}, ${pitch});`);
+      await sleep(900);
+      await shot(name);
+    }
+    console.log(await page.js('({ disegno: prova.stato().disegno, triangoli: prova.stato().triangoli })'));
+  } else if (what === 'sede' || what === 'arsenale') {
+    await page.enter(url('nome=Foto&trasporto=ws'));
+    await sleep(400);
+    await page.js(quiet);
+    const { sim } = server, id = await page.js('prova.stato().id'), w = id * PLAYER_WORDS;
+    sim.match[M.god] = 1;
+    const go = async (x: number, z: number, floor: number, yaw: number, pitch = 0) => {
+      sim.players[w + P.x] = x; sim.players[w + P.z] = z; sim.playersU[w + P.floor] = floor; sim.players[w + P.y] = sim.x.ground(x, z, floor); sim.playersU[w + P.kwh] = 6000;
+      await page.js(`prova.guarda(${yaw}, ${pitch})`);
+      await sleep(700);
+    };
+    const use = async () => { await page.js('prova.guida(256)'); await sleep(120); await page.js('prova.guida(0)'); await sleep(250); };
+    if (what === 'arsenale') {
+      for (const [k, a] of sim.weapons.entries()) {
+        sim.playersU.set([k + 1, 0, a.caricatore, 0, a.riserva, 0, 0], w + P.weapon);
+        await go(29, 19.5, 0, 0.6);
+        await shot(`arma-${a.id}`);
+        await page.js('prova.guida(64)'); await sleep(500); await shot(`mira-${a.id}`); await page.js('prova.guida(0)'); await sleep(200);
+      }
+    } else {
+      sim.match[M.phase] = PHASE.PAUSE; sim.matchF[M.timer] = 1e6;
+      await go(28.6, 12, 0, -Math.PI / 2); await shot('varco-est');
+      await go(21.6, 9.7, 0, Math.PI / 2); await shot('varco-ovest');
+      sim.site[S.zones] = 0b11111; sim.x.jump_to_wave(1); sim.match[M.phase] = PHASE.PAUSE; sim.matchF[M.timer] = 1e6;
+      await go(36, 12.1, 0, -Math.PI / 2); await shot('corridoio-al-buio');
+      await go(54.6, 20.6, 0, -Math.PI / 2 - 0.1); await shot('scala-sbarrata');
+      await go(47.2, 18.4, 0, Math.PI / 2 - 0.1); await shot('timbratrice');
+      sim.site[S.zones] = 127; sim.site[S.lit] = 0b1000101; sim.x.jump_to_wave(1); sim.match[M.phase] = PHASE.PAUSE; sim.matchF[M.timer] = 1e6;
+      await go(49.3, 1.6, 1, 0); await shot('quadro-generale');
+      await use(); await shot('quadro-attivo');
+      const g = sim.map.gifts[sim.site[S.gift]!]!;
+      console.log('pacco in', sim.map.rooms[g.room]!.id);
+      await go(g.x + g.nx * 2.4, g.z + g.nz * 2.4, g.floor, Math.atan2(g.nx, g.nz), -0.2); await shot('pacco-chiuso');
+      await go(g.x + g.nx * 1.2, g.z + g.nz * 1.2, g.floor, Math.atan2(g.nx, g.nz), -0.25); await use(); await sleep(1700); await shot('pacco-aperto');
+      const e = sim.map.points.find((q) => q.kind === 5)!;
+      await go(e.x + e.nx * 0.9, e.z + e.nz * 0.9, e.floor, Math.atan2(e.nx, e.nz)); await use(); await page.js('prova.guarda(' + (Math.atan2(e.nx, e.nz) + 0.4) + ')'); await sleep(200); await shot('estintore'); await go(e.x + e.nx * 5, e.z + e.nz * 5, e.floor, Math.atan2(e.nx, e.nz)); await shot('nuvola');
+      const t = sim.map.points.find((q) => q.kind === 4 && q.arg === 1)!;
+      await go(t.x + t.nx * 1, t.z + t.nz * 1, t.floor, Math.atan2(t.nx, t.nz)); await shot('trappola'); await use(); await go(25.6, 19.8, 0, 0, 0.1); await shot('scarica');
+      sim.site[S.lit] = 0b1000011; const c = sim.map.points.find((q) => q.kind === 4 && q.arg === 0)!;
+      await go(c.x + c.nx, c.z + c.nz, 0, Math.atan2(c.nx, c.nz)); await use(); await go(9, 9.7, 0, -Math.PI / 2, 0); await shot('luminarie');
     }
   } else if (what === 'sagome') {
     await page.enter(url('nome=Foto&trasporto=ws'));
@@ -90,11 +156,12 @@ try {
     await page.js('document.querySelector("#entra").click()');
     await sleep(500);
     await shot('pausa');
-    // Dalla partenza (20.2, 14.6) alla rastrelliera di T11, passando dal pannello rotto a z = 12.
-    await page.js(`${quiet}; prova.guarda(0, -0.05); prova.guida(17)`);
-    await sleep(620);
-    await page.js('prova.guida(0); prova.guarda(Math.PI / 2, -0.05); prova.guida(17)');
-    await sleep(1500);
+    // Davanti alla rastrelliera dell'arma che si ha già in mano.
+    const { sim } = server, rack = sim.map.racks[sim.weaponIds.indexOf(1)]!, w = (await page.js('prova.stato().id')) * PLAYER_WORDS;
+    await page.js(quiet);
+    sim.players[w + P.x] = rack.x + rack.nx * 0.9; sim.players[w + P.z] = rack.z + rack.nz * 0.9;
+    await page.js(`prova.guarda(${Math.atan2(rack.nx, rack.nz)}, -0.05)`);
+    await sleep(400);
     // Con le munizioni al completo non c'è nulla da comprare: prima si spara e si ricarica.
     await page.js('prova.guida(0)');
     await sleep(500);
@@ -102,7 +169,7 @@ try {
     await sleep(100);
     await page.js('prova.guida(128)');
     await sleep(2500);
-    await page.js('prova.guida(0); prova.guarda(Math.PI / 2 + 0.9, -0.1)');
+    await page.js('prova.guida(0)');
     await sleep(300);
     await shot('azione');
     const prompt = await page.js('document.querySelector("#azione").hidden ? null : document.querySelector("#azione-testo").textContent');

@@ -1,5 +1,5 @@
 // Messaggi binari ad alta frequenza. Quelli rari (ingresso, squadra, segnalazione) sono JSON su WebSocket.
-import { EVENT_WORDS, LIFE, M, MAX_ENEMIES, MAX_PLAYERS, P, PLAYER_WORDS, ST, type Sim } from '../sim/sim.ts';
+import { CLOUDS, EVENT_WORDS, LIFE, M, MAX_ENEMIES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
 
 export const MSG = { INPUT: 1, PING: 2, SNAP: 3, PONG: 4, EVENTS: 5 } as const;
 
@@ -9,9 +9,10 @@ export const CMD_BYTES = 10;
 export const INPUT_HEAD = 6;
 export const EVENT_BYTES = 12;
 export const PLAYER_BYTES = PLAYER_WORDS * 4;
-const OTHER_BYTES = 13;
-const ENEMY_BYTES = 8;
-export const SNAP_MAX = 16 + PLAYER_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES;
+const OTHER_BYTES = 15;
+const ENEMY_BYTES = 9;
+const SITE_BYTES = 64;
+export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES;
 
 // Posizioni in 1/512 di metro (2 mm), da -20 a 108 m: copre la sede e la tormenta intorno.
 const q = (v: number) => Math.max(0, Math.min(65535, Math.round((v + 20) * 512)));
@@ -43,6 +44,52 @@ export type ClientJson =
   | { t: 'ice'; c: string; mid: string }
   | { t: 'senza-rtc' };
 
+/** Campi della sede che stanno in un byte, con quante unità per secondo (0: valore intero). */
+const SITE8 = [
+  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.giftW + 1].map((w) => [w, 0] as const), [S.giftT, 20] as const,
+  ...[0, 1, 2].flatMap((k) => [[S.trapT + k, 4], [S.trapWait + k, 2]] as const), ...[0, 1, 2, 3, 4, 5, 6].map((k) => [S.switchT + k, 4] as const),
+];
+
+function writeSite(v: DataView, o: number, sim: Sim): number {
+  const u = sim.site, f = sim.siteF;
+  v.setUint32(o, u[S.gates]!, true);
+  v.setUint32(o + 4, u[S.ext]!, true);
+  v.setUint16(o + 8, u[S.paid]!, true);
+  v.setUint16(o + 10, u[S.due]!, true);
+  v.setUint8(o + 12, u[S.gift]! & 255);
+  o += 13;
+  for (const [w, per] of SITE8) v.setUint8(o++, Math.min(255, per ? Math.ceil(f[w]! * per) : u[w]!));
+  for (let k = S.clouds; k < S.clouds + CLOUDS * 4; k += 4) {
+    v.setUint16(o, q(f[k]!), true);
+    v.setUint16(o + 2, q(f[k + 1]!), true);
+    v.setUint8(o + 4, Math.min(127, Math.ceil(f[k + 3]! * 20)) | f[k + 2]! << 7);
+    o += 5;
+  }
+  return o;
+}
+
+function readSite(v: DataView, o: number, sim: Sim): number {
+  const u = sim.site, f = sim.siteF, gift = v.getUint8(o + 12);
+  const gates = v.getUint32(o, true);
+  u[S.ext] = v.getUint32(o + 4, true);
+  u[S.paid] = v.getUint16(o + 8, true);
+  u[S.due] = v.getUint16(o + 10, true);
+  o += 13;
+  for (let k = 0; k < SITE8.length; k++) {
+    const w = SITE8[k]![0], per = SITE8[k]![1], b = v.getUint8(o++);
+    if (per) f[w] = b / per; else u[w] = b;
+  }
+  for (let k = S.clouds; k < S.clouds + CLOUDS * 4; k += 4, o += 5) {
+    f[k] = uq(v.getUint16(o, true));
+    f[k + 1] = uq(v.getUint16(o + 2, true));
+    f[k + 2] = v.getUint8(o + 4) >> 7;
+    f[k + 3] = (v.getUint8(o + 4) & 127) / 20;
+  }
+  // Varchi e pacco spostano volumi, le zone accendono gli ingressi: ci pensa il core, a stato copiato.
+  sim.x.sync_site(gates, gift === 255 ? 0xffffffff : gift);
+  return o;
+}
+
 /** Scrive lo snapshot per un giocatore. Restituisce i byte usati. */
 export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, ack: number, present: (i: number) => boolean): number {
   const m = sim.match;
@@ -54,7 +101,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
   v.setUint16(11, Math.min(65535, Math.max(0, sim.matchF[M.timer]! * 100)), true);
   v.setUint16(13, Math.min(65535, m[M.toSpawn]! + m[M.alive]!), true);
   bytes.set(sim.playerBytes[me]!, 15);
-  let o = 15 + PLAYER_BYTES;
+  let o = writeSite(v, 15 + PLAYER_BYTES, sim);
   const others = o++;
   let n = 0;
   for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -71,6 +118,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint8(o + 9, u[b + P.weapon + slot]!);
     v.setUint8(o + 10, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!)); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
+    v.setUint16(o + 13, q(f[b + P.y]!), true);
     o += OTHER_BYTES;
     n++;
   }
@@ -88,6 +136,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint8(o + 5, angle8(e.yaw[k]!));
     v.setUint8(o + 6, e.state[k]! | (e.gen[k]! << 4));
     v.setUint8(o + 7, Math.max(1, Math.ceil((e.hp[k]! / e.max[k]!) * 255)));
+    v.setUint8(o + 8, Math.floor(e.y[k]! * 30 + 0.5)); // come `remember` nel core
     o += ENEMY_BYTES;
     n++;
   }
@@ -103,12 +152,14 @@ export class SnapRing {
   readonly pHas = new Uint8Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly pX = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly pZ = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
+  readonly pY = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly pYaw = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly pPitch = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly eState = new Uint8Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eGen = new Uint8Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eX = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eZ = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
+  readonly eY = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eYaw = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eHp = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly mates = { flags: new Uint8Array(MAX_PLAYERS), hp: new Uint8Array(MAX_PLAYERS), kwh: new Uint16Array(MAX_PLAYERS), weapon: new Uint8Array(MAX_PLAYERS) };
@@ -119,8 +170,8 @@ export class SnapRing {
   timer = 0;
   left = 0;
 
-  /** Legge uno snapshot; copia il proprio stato in `own` e i pannelli in `panels`. */
-  read(v: DataView, own: Uint8Array, panels: Uint32Array): void {
+  /** Legge uno snapshot; copia il proprio stato in `own`, sede e pannelli nel core. */
+  read(v: DataView, own: Uint8Array, sim: Sim): void {
     const s = this.len++ % SnapRing.SIZE;
     this.tick[s] = v.getUint32(1, true);
     this.ack = v.getUint32(5, true);
@@ -129,7 +180,7 @@ export class SnapRing {
     this.timer = v.getUint16(11, true) / 100;
     this.left = v.getUint16(13, true);
     for (let k = 0; k < PLAYER_BYTES; k++) own[k] = v.getUint8(15 + k);
-    let o = 15 + PLAYER_BYTES;
+    let o = readSite(v, 15 + PLAYER_BYTES, sim);
     this.pHas.fill(0, s * MAX_PLAYERS, (s + 1) * MAX_PLAYERS);
     this.mates.flags.fill(0);
     for (let n = v.getUint8(o++); n > 0; n--, o += OTHER_BYTES) {
@@ -143,9 +194,10 @@ export class SnapRing {
       this.mates.weapon[i] = v.getUint8(o + 9);
       this.mates.hp[i] = v.getUint8(o + 10);
       this.mates.kwh[i] = v.getUint16(o + 11, true);
+      this.pY[at] = uq(v.getUint16(o + 13, true));
     }
     const np = v.getUint8(o++);
-    for (let k = 0; k < np; k++) panels[k] = v.getUint8(o++);
+    for (let k = 0; k < np; k++) sim.panels[k] = v.getUint8(o++);
     this.eState.fill(0, s * MAX_ENEMIES, (s + 1) * MAX_ENEMIES);
     for (let n = v.getUint8(o++); n > 0; n--, o += ENEMY_BYTES) {
       const at = s * MAX_ENEMIES + v.getUint8(o);
@@ -156,6 +208,7 @@ export class SnapRing {
       this.eState[at] = sg & 15;
       this.eGen[at] = sg >> 4;
       this.eHp[at] = v.getUint8(o + 7) / 255;
+      this.eY[at] = v.getUint8(o + 8) / 30;
     }
   }
 }

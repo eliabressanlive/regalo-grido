@@ -2,7 +2,7 @@
 
 Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi, grafica e suoni sono fatti per questo progetto.
 
-Ora è a M2: si gioca in quattro nella zona di partenza (Atrio, Legale/Finanza, Commerciale FE), a blocchi grigi, ci si rialza a vicenda e chi perde la rete rientra al suo posto. Il resto del piano terra esiste e si può visitare.
+Ora è a M3: si gioca in quattro in tutta la sede, su due piani, a blocchi grigi. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo kWh. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge, trappole ed estintori.
 
 ## Giocare
 
@@ -20,11 +20,11 @@ Per cambiare porte: `$env:PORT=8090; $env:UDP_PORT=8091; npm start`.
 |---|---|
 | WASD, Maiusc | Muoversi, scattare |
 | Mouse sinistro, destro | Sparare, mirare |
-| F | Riparare o rialzare un collega (tenere premuto), comprare |
+| F | Riparare o rialzare un collega (tenere premuto), comprare, aprire, accendere |
 | R, V, Q o rotella | Ricaricare, colpo di torcia, cambiare arma |
 | Esc, F3 | Pausa e opzioni, misure |
 
-La partita parte quando entra il primo giocatore. Per girare tutto il piano terra senza nemici: `http://<indirizzo>:8080/?visita`.
+La partita parte quando entra il primo giocatore. Per girare tutta la sede senza nemici: `http://<indirizzo>:8080/?visita`.
 
 **Se un collega non riesce a entrare:** consenti Node.js nel firewall di Windows per il tipo di rete in uso, usa l'indirizzo della stessa rete del collega e prova con il cavo. Molte Wi-Fi aziendali, soprattutto quelle per ospiti, impediscono ai dispositivi di vedersi.
 
@@ -40,15 +40,16 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, kWh
 |---|---|
 | `npm run check` | Tipi |
 | `npm run test:sim` | Regole del core: colpi, ondate, economia, percorsi, compensazione della latenza |
-| `npm run sim` | Mappa chiusa (un milione di passi), stanze raggiungibili, 200 partite con bot |
+| `npm run sim` | Mappa chiusa, stanze raggiungibili, pacco, lucernari, sagome e partite con bot. Per eseguirne una parte: `node scripts/prova-partite.ts 20 mappa`, `pacco`, `pressione`, `1`, `2` o `4` |
 | `npm run bench` | 32 Brinati a 1080p. Fallisce se supera i budget. Da eseguire da solo |
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
 | `npm run test:coop` | Quattro client: rialzo, posto riservato, partita in attesa, fine partita |
 | `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |
 | `npm run test:browser` | Chrome ed Edge dall'IP locale, pagina ricaricata, ripiego su WebSocket |
+| `npm run test:vista` | Le stanze disegnate sono tutte quelle che si vedono |
 | `npm run test:suoni` | Suoni validi e senza saturazione |
 | `npm run test:puntatore` | Blocco del mouse, a server acceso. Apre due finestre |
-| `node scripts/foto.ts <cartella> <stanze, sagome, schermate, armi o squadra>` | Immagini da guardare a occhio |
+| `node scripts/foto.ts <cartella> <stanze, piani, sede, arsenale, sopra, sagome, schermate, armi o squadra>` | Immagini da guardare a occhio |
 
 Per provare a mano una rete peggiore: `http://<indirizzo>:8080/?ritardo=80&jitter=10&perdita=3`.
 

@@ -89,7 +89,7 @@ class Bot {
     this.snaps++;
     if (rtc) this.viaRtc++;
     this.biggest = Math.max(this.biggest, b.length);
-    this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, this.sim.panels);
+    this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, this.sim);
     this.ring.mates.hp.forEach((hp, i) => { if (hp) this.seen.add(i); });
     const f = new Float32Array(this.own.buffer);
     this.last = { x: f[P.x]!, z: f[P.z]! };

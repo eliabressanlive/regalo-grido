@@ -1,10 +1,12 @@
-import { BTN, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, replayHash, Sim, ST, TAU, TICK_HZ, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { FLOOR_H } from '../sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import { Hud } from './hud.ts';
 import { Net } from './net.ts';
 import { View } from './scene.ts';
+import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
 
 const STEP = 1000 / TICK_HZ;
 /** Nemici e compagni mostrati con 4 tick (66 ms) di ritardo, tra due posizioni note. */
@@ -24,8 +26,9 @@ const [wasm, config] = await Promise.all([
 ]);
 const sim = await Sim.load(wasm, config, visita);
 const canvas = $<HTMLCanvasElement>('vista');
-const view = new View(canvas, sim, config.armi, visita, calm);
+const view = new View(canvas, sim, config, calm);
 const hands = new Hands(config.armi.map((a) => a.id), calm);
+if (visita) sim.x.sync_site(sim.site[S.gates]!, 0xffffffff); // il pacco va trovato giocando
 const sound = new Sound(sim);
 const hud = new Hud();
 
@@ -98,6 +101,7 @@ function start(id: number, look?: number): void {
   delay = DELAY_TICKS;
   lastHeard = performance.now();
   easeX = easeZ = 0;
+  view.refresh();
   fallen.fill(-1);
   sim.view.state.fill(ST.FREE);
   if (look !== undefined) { yaw = look; pitch = 0; }
@@ -121,7 +125,7 @@ function connect(): void {
       if (m.yaw !== undefined) hud.note('Di nuovo con la squadra');
     } else if (m.t === 'squadra') roster(m.giocatori);
     else if (m.t === 'fine') { document.exitPointerLock(); hud.show('pausa', false); hud.summary(m, me); }
-    else if (m.t === 'via') { hud.show('fine', false); $('pausa').hidden = document.pointerLockElement === canvas; }
+    else if (m.t === 'via') { view.refresh(); hud.show('fine', false); $('pausa').hidden = document.pointerLockElement === canvas; }
     else if (m.t === 'pieno') {
       $('messaggio').textContent = 'La squadra è al completo: siete già in quattro.';
       if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la squadra è al completo.');
@@ -232,14 +236,14 @@ document.addEventListener('pointerlockchange', () => {
 const pf = sim.players, pu = sim.playersU;
 const histB = new Uint16Array(HIST), histYaw = new Uint16Array(HIST), histPitch = new Int16Array(HIST), histView = new Uint32Array(HIST);
 /** Nemici visti a ogni comando: ripetendolo si devono urtare quelli, non quelli di adesso. Il posto in più conserva il presente. */
-const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES) }));
-function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.z.set(v.z); s.state.set(v.state); }
-function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.z.set(s.z); v.state.set(s.state); }
+const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES) }));
+function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.state.set(v.state); }
+function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.state.set(s.state); }
 const packet = new Uint8Array(INPUT_HEAD + INPUT_REPEAT * CMD_BYTES);
 const packetView = new DataView(packet.buffer);
 const own = new Uint8Array(PLAYER_BYTES);
 let seq = 0;
-let prevX = 0, prevZ = 0;       // posizione al passo precedente, per disegnare tra due passi
+let prevX = 0, prevY = 0, prevZ = 0;       // posizione al passo precedente, per disegnare tra due passi
 let easeX = 0, easeZ = 0;       // correzione residua, assorbita in pochi frame
 let corrections = 0, worstCorrection = 0;
 let hitsSeen = 0, hitsTrue = 0; // colpi a segno visti qui e confermati dal server
@@ -258,6 +262,7 @@ function stepLocal(): void {
   histView[h] = Math.max(0, Math.round(shownTick * 16));
   keepSeen(h);
   prevX = pf[base + P.x]!;
+  prevY = pf[base + P.y]!;
   prevZ = pf[base + P.z]!;
   const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
@@ -287,16 +292,16 @@ function stepLocal(): void {
 
 /** Per le prove: punta al petto del Brinato visibile più vicino, dov'è sullo schermo, e spara a colpi singoli. */
 function takeAim(): void {
-  const x = pf[base + P.x]!, z = pf[base + P.z]!, v = sim.view;
+  const x = pf[base + P.x]!, y = pf[base + P.y]!, z = pf[base + P.z]!, v = sim.view;
   let best = 14, who = -1;
   for (let e = 0; e < MAX_ENEMIES; e++) {
     const d = Math.hypot(v.x[e]! - x, v.z[e]! - z);
-    if (v.state[e]! >= ST.CHASE && d < best && sim.x.sight(x, z, v.x[e]!, v.z[e]!)) { best = d; who = e; }
+    if (v.state[e]! >= ST.CHASE && d < best && sim.x.sight(x, y, z, v.x[e]!, v.y[e]!, v.z[e]!)) { best = d; who = e; }
   }
   auto!.buttons = 0;
   if (who < 0) return;
   yaw = Math.atan2(-(v.x[who]! - x), -(v.z[who]! - z));
-  pitch = Math.atan2(1.15 - EYE, best) - kick;
+  pitch = Math.atan2(v.y[who]! + 1.15 - y - EYE, best) - kick;
   if (seq % 16 === 0) auto!.buttons = BTN.FIRE;
   if (pu[base + P.mag]! < 2) auto!.buttons = BTN.RELOAD;
 }
@@ -308,7 +313,7 @@ function onMyShot(): void {
   kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!);
   hands.fired(w.rinculo);
   sound.flat(w.id, 0.75, 0.97 + Math.random() * 0.06);
-  view.flash(x - Math.sin(yaw) * 0.8, pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE, z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
+  view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
   let best = 0;
   for (let k = 0; k < sim.shotN[0]!; k++) {
     const o = k * 5, kind = sim.shotsU[o + 3]!, sx = sim.shots[o]!, sy = sim.shots[o + 1]!, sz = sim.shots[o + 2]!;
@@ -356,14 +361,16 @@ function onBinary(v: DataView): void {
   lastTick = tick;
   const target = tick - performance.now() / STEP;
   clockOffset = Math.abs(target - clockOffset) > 15 ? target : clockOffset + (target - clockOffset) * 0.1;
-  ring.read(v, own, sim.panels);
+  ring.read(v, own, sim);
   // I compagni nel core servono a una cosa sola: sapere chi è a terra e dove, per rialzarlo.
   const s = (ring.len - 1) % SnapRing.SIZE;
   for (let i = 0; i < MAX_PLAYERS; i++) if (i !== me) {
     const at = s * MAX_PLAYERS + i, b = i * PLAYER_WORDS;
     pu[b + P.alive] = ring.pHas[at]!;
     pf[b + P.x] = ring.pX[at]!;
+    pf[b + P.y] = ring.pY[at]!;
     pf[b + P.z] = ring.pZ[at]!;
+    pu[b + P.floor] = ring.pY[at]! > FLOOR_H - 0.1 ? 1 : 0;
   }
   reconcile(ring.ack);
 }
@@ -371,7 +378,7 @@ function onBinary(v: DataView): void {
 /** Riparte dallo stato del server e ripete i comandi che non ha ancora elaborato. */
 function reconcile(ack: number): void {
   if (seq - ack >= HIST) seq = ack; // scheda sospesa a lungo: si riparte dal server
-  const oldX = pf[base + P.x]!, oldZ = pf[base + P.z]!, hp = pf[base + P.hp]!;
+  const oldX = pf[base + P.x]!, oldY = pf[base + P.y]!, oldZ = pf[base + P.z]!, hp = pf[base + P.hp]!;
   sim.playerBytes[me]!.set(own);
   keepSeen(HIST);
   for (let s = ack + 1; s <= seq; s++) {
@@ -381,12 +388,13 @@ function reconcile(ack: number): void {
     sim.x.step_player(me);
   }
   showSeen(HIST);
-  if (hp <= 0 && pf[base + P.hp]! > 0) { prevX = pf[base + P.x]!; prevZ = pf[base + P.z]!; easeX = easeZ = 0; return; }
+  if (hp <= 0 && pf[base + P.hp]! > 0) { prevX = pf[base + P.x]!; prevY = pf[base + P.y]!; prevZ = pf[base + P.z]!; easeX = easeZ = 0; return; }
   const ex = oldX - pf[base + P.x]!, ez = oldZ - pf[base + P.z]!, err = Math.hypot(ex, ez);
   if (err < 0.001) return;
   corrections++;
   worstCorrection = Math.max(worstCorrection, err);
   prevX -= ex;
+  prevY -= oldY - pf[base + P.y]!;
   prevZ -= ez;
   if (err < 1) { easeX += ex; easeZ += ez; }
 }
@@ -401,10 +409,10 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       const e = b >>> 24, killed = (b & 2) !== 0;
       if (mine) { hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
       if (!killed) break;
-      if (sim.view.state[e]) { fallen[e] = sim.view.gen[e]!; x = sim.view.x[e]!; z = sim.view.z[e]!; }
+      if (sim.view.state[e]) { fallen[e] = sim.view.gen[e]!; x = sim.view.x[e]!; y = sim.view.y[e]!; z = sim.view.z[e]!; } else y -= 1;
       // Si frantuma: ghiaccio e lampadine, niente sangue.
-      view.burst(x, 1, z, 26, 4.2, 0.07, 0.6, 0.78, 0.88, 1.6);
-      view.burst(x, 1.2, z, 5, 4, 0.03, 1.8, 0.7, 0.2, 1.4);
+      view.burst(x, y + 1, z, 26, 4.2, 0.07, 0.6, 0.78, 0.88, 1.6);
+      view.burst(x, y + 1.2, z, 5, 4, 0.03, 1.8, 0.7, 0.2, 1.4);
       if (mine) { hud.hit('uccisione'); sound.flat('uccisione', 0.55, vary); } else sound.at('uccisione', x, y, z, 0.6, vary);
       break;
     }
@@ -422,7 +430,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       break;
     case EV.UP:
       if (mine) sound.flat('rialza', 0.7); else sound.at('rialza', x, y, z, 0.8, vary);
-      view.burst(x, 0.6, z, b === 255 ? 40 : 18, b === 255 ? 6 : 3.5, 0.03, 1.6, 1.1, 0.4, 0.9);
+      view.burst(x, y - 0.4, z, b === 255 ? 40 : 18, b === 255 ? 6 : 3.5, 0.03, 1.6, 1.1, 0.4, 0.9);
       hud.note(b === 255 ? 'La batteria tampone ti ha rimesso in piedi' : b === me ? `Hai rialzato ${mateName(a)}` : mine ? `${mateName(b)} ti ha rialzato` : `${mateName(b)} ha rialzato ${mateName(a)}`, 3);
       break;
     case EV.DEAD: if ($('fine').hidden) hud.note(mine ? 'Rientri con la prossima ondata' : `${mateName(a)} rientra con la prossima ondata`, 4); break;
@@ -430,6 +438,25 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.BUY: if (mine) sound.flat('compra', 0.7); break;
     case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
     case EV.DENY: if (mine) { sound.flat('negato', 0.6); hud.note(`Servono ${b} kWh`, 1.5); } break;
+    case EV.REFUSE: if (mine) { sound.flat('negato', 0.6); hud.note(REFUSED[b]!, 2); } break;
+    case EV.OPEN:
+      sound.at('cede', x, y, z, 1, 1, true); view.burst(x, y, z, 30, 3.5, 0.06, 0.3, 0.26, 0.2, 1.4);
+      hud.note(a === sim.map.zones.length - 1 ? 'La scala è libera: si sale' : `${sim.map.zones[a]!.nome}: passaggio aperto`, 3);
+      break;
+    case EV.PAID: if (mine) sound.flat('compra', 0.7); if (b) hud.note(`Scala: mancano ${b} kWh`, 2); break;
+    case EV.GLASS: sound.at('vetro', x, y, z, 1, vary, true); view.burst(x, y, z, 40, 4, 0.05, 0.6, 0.75, 0.82, 1.5); hud.note('Un pannello di vetro ha ceduto', 3); break;
+    case EV.GRID: sound.flat('corrente', 0.8); hud.note(`Quadro generale attivo: la batteria regge ${config.gioco.sede!.zoneAccese} zone`, 5); break;
+    case EV.POWER: sound.at(b & 1 ? 'corrente' : 'spegni', x, y, z, 0.9, 1, true); break;
+    case EV.STORM:
+      if (a === 0) { sound.flat('sirena', 0.7); hud.note(`Tempesta in arrivo: resteranno accese ${config.gioco.sede!.zoneInTempesta} zone`, 6); }
+      else hud.note(a === 1 ? 'Tempesta: la batteria cala' : 'La tempesta è passata', 3);
+      break;
+    case EV.GIFT: sound.at('sorpresa', x, y, z, 1, 1, true); break;
+    case EV.TAKE: { const w = config.armi[b - 1]!.nome; if (mine) { sound.flat('compra', 0.7); hud.note(w, 2); } else { sound.at('compra', x, y, z, 0.7); hud.note(`${mateName(a)} prende: ${w}`, 2); } break; }
+    case EV.BADGE: if (mine) { sound.flat('timbro', 0.8); hud.note(`${BADGE_NAMES[b]}: ${BADGE_WHAT[b]}`, 4); } else sound.at('timbro', x, y, z, 0.8); break;
+    case EV.TRAP: sound.at(a === 2 ? 'tapparella' : 'scarica', x, y, z, 1, 1, true); hud.note(TRAP_NAMES[a]!, 2); break;
+    case EV.EXT: sound.at('estintore', x, y, z, 0.9, vary, true); view.burst(x, y, z, 24, 3, 0.05, 0.7, 0.78, 0.84, 1.3); break;
+    case EV.SKY: sound.at('scricchiolio', x, FLOOR_H + 3.5, z, 1, vary, true); view.burst(x, FLOOR_H * 2 - 0.3, z, 16, 2, 0.05, 0.6, 0.75, 0.82, 1.6); break;
   }
 }
 
@@ -460,8 +487,10 @@ function interpolate(now: number): void {
     if (!state || fallen[e] === ring.eGen[ia]) { v.state[e] = ST.FREE; if (!state) fallen[e] = -1; continue; }
     fallen[e] = -1;
     const x = ring.eX[ia]! + (ring.eX[ib]! - ring.eX[ia]!) * f, z = ring.eZ[ia]! + (ring.eZ[ib]! - ring.eZ[ia]!) * f;
-    if (v.state[e]) footsteps(e, Math.hypot(x - v.x[e]!, z - v.z[e]!), x, z);
+    const y = ring.eY[ia]! + (ring.eY[ib]! - ring.eY[ia]!) * f;
+    if (v.state[e]) footsteps(e, Math.hypot(x - v.x[e]!, z - v.z[e]!), x, y, z);
     v.x[e] = x;
+    v.y[e] = y;
     v.z[e] = z;
     v.yaw[e] = mixAngle(ring.eYaw[ia]!, ring.eYaw[ib]!, f);
     v.hp[e] = ring.eHp[ib]!;
@@ -473,6 +502,7 @@ function interpolate(now: number): void {
     if (!ring.pHas[ia]) ia = ib; else if (!ring.pHas[ib]) ib = ia;
     an.pshow[i] = i !== me ? ring.pHas[ib]! : 0;
     an.px[i] = ring.pX[ia]! + (ring.pX[ib]! - ring.pX[ia]!) * f;
+    an.py[i] = ring.pY[ia]! + (ring.pY[ib]! - ring.pY[ia]!) * f;
     an.pz[i] = ring.pZ[ia]! + (ring.pZ[ib]! - ring.pZ[ia]!) * f;
     an.pyaw[i] = mixAngle(ring.pYaw[ia]!, ring.pYaw[ib]!, f);
     an.ppitch[i] = ring.pPitch[ib]!;
@@ -482,36 +512,102 @@ function interpolate(now: number): void {
 // I passi dei Brinati, più il loro respiro: servono a sentirli arrivare alle spalle.
 const walked = new Float32Array(MAX_ENEMIES);
 let stepT = 0, groanT = 0;
-function footsteps(e: number, d: number, x: number, z: number): void {
+function footsteps(e: number, d: number, x: number, y: number, z: number): void {
   if ((walked[e]! += Math.min(d, 0.3)) < 0.75) return;
   if (stepT > 0) return;
   walked[e] = 0;
-  const near = Math.hypot(x - pf[base + P.x]!, z - pf[base + P.z]!);
+  const near = Math.hypot(x - pf[base + P.x]!, (y - pf[base + P.y]!) * 1.5, z - pf[base + P.z]!);
   if (near > 14) return;
   stepT = 0.045;
-  sound.at('passo', x, 0.1, z, 0.55, 0.75 + (e % 5) * 0.06, near < 4);
+  sound.at('passo', x, y + 0.1, z, 0.55, 0.75 + (e % 5) * 0.06, near < 4);
 }
 function groans(dt: number): void {
   stepT -= dt;
   if ((groanT -= dt) > 0) return;
   groanT = 0.35 + Math.random() * 0.9;
   const e = Math.floor(Math.random() * MAX_ENEMIES);
-  if (sim.view.state[e]) sound.at('gemito', sim.view.x[e]!, 1.5, sim.view.z[e]!, 0.6, 0.75 + (e % 7) * 0.08);
+  if (sim.view.state[e]) sound.at('gemito', sim.view.x[e]!, sim.view.y[e]! + 1.5, sim.view.z[e]!, 0.6, 0.75 + (e % 7) * 0.08);
+}
+
+let tuneT = 0;
+/** Il carillon del pacco si sente entro 12 metri: l'interfaccia non dirà mai dov'è. */
+function musicBox(dt: number, x: number, y: number, z: number): void {
+  if ((tuneT -= dt) > 0) return;
+  const g = sim.map.gifts[sim.site[S.gift]!];
+  if (!g || visita || sim.site[S.giftState] !== 0 || Math.hypot(g.x - x, (g.floor * FLOOR_H - y) * 1.5, g.z - z) > 12) { tuneT = 0.5; return; }
+  tuneT = 6.6;
+  sound.at('carillon', g.x + g.nx * 0.4, g.floor * FLOOR_H + 0.6, g.z + g.nz * 0.4, 1, 1, true);
 }
 
 // ---- Interfaccia di gioco ----
 
-let roomNow = -1;
+const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeManutentore!, SEDE.badgeContatori!];
+/** Cosa succede premendo F qui e adesso: lo dice il core, che è anche chi lo farà. */
+function useText(): string {
+  const [kind, k] = sim.target(me), { map, site, siteF } = sim, point = map.points[k];
+  const powered = point !== undefined && (site[S.lit]! >>> map.rooms[point.room]!.zone & 1) !== 0;
+  switch (kind) {
+    case USE.RACK: {
+      const id = sim.weaponIds[k]!, w = config.armi[id - 1]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
+      return has < 0 ? `F: ${w.nome}, ${w.costo} kWh` : pu[base + P.reserve + has]! < w.riserva ? `F: munizioni, ${w.costoMunizioni} kWh` : '';
+    }
+    case USE.GATE: {
+      const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
+      return zone === map.zones.length - 1 ? `F: versa ${Math.min(SEDE.rata!, due)} kWh per liberare la scala, ne mancano ${due}` : `F: apri ${map.zones[zone]!.nome}, ${map.zones[zone]!.costo} kWh`;
+    }
+    case USE.MAIN: return 'F: attiva il quadro generale';
+    case USE.SWITCH: {
+      const name = map.zones[point!.arg]!.nome, wait = siteF[S.switchT + point!.arg]!;
+      if (!site[S.grid]) return 'Quadro di zona: prima va attivato il generale, al primo piano';
+      return wait > 0 ? `${name}: pronto tra ${Math.ceil(wait)} s` : site[S.lit]! >>> point!.arg & 1 ? `F: spegni ${name}` : `F: accendi ${name}`;
+    }
+    case USE.BADGE: {
+      const b = point!.arg;
+      if (pu[base + P.badges] === b || pu[base + P.badges + 1] === b || pu[base + P.badges + 2] === b) return '';
+      return powered ? `F: ${BADGE_NAMES[b]}, ${BADGE_COST[b]} kWh: ${BADGE_WHAT[b]}` : `${BADGE_NAMES[b]}: qui non c'è corrente`;
+    }
+    case USE.TRAP: {
+      const wait = siteF[S.trapWait + point!.arg]!, name = TRAP_NAMES[point!.arg]!;
+      return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `F: ${name}, ${SEDE.trappola} kWh`;
+    }
+    case USE.EXT: return site[S.ext]! >>> k & 1 ? 'F: svuota l\'estintore' : 'Estintore scarico';
+    case USE.GIFT: return `F: apri il pacco, ${SEDE.pacco} kWh`;
+    case USE.TAKE: {
+      const by = site[S.giftBy] === me;
+      if (site[S.giftState] === 2) return by ? `F: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}` : `${mateName(site[S.giftBy]!)} sta scegliendo`;
+      return by ? 'L\'altra arma è per un collega' : `F: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}`;
+    }
+  }
+  return '';
+}
+
+let roomNow = -1, litNow = -1, stormNow = false;
 function refreshHud(): void {
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
-  const r = sim.map.rooms.findIndex((k) => x >= k.x1 && x <= k.x2 && z >= k.z1 && z <= k.z2);
-  if (r !== roomNow && r >= 0) { roomNow = r; hud.text('stanza', sim.map.rooms[r]!.nome || 'Corridoio'); }
+  const floor = pu[base + P.floor]!, r = sim.map.rooms.findIndex((k) => k.floor === floor && x >= k.x1 && x <= k.x2 && z >= k.z1 && z <= k.z2);
+  if (r >= 0 && (r !== roomNow || sim.site[S.lit] !== litNow)) {
+    roomNow = r;
+    litNow = sim.site[S.lit]!;
+    hud.text('stanza', `${sim.map.rooms[r]!.nome || 'Corridoio'}${litNow >>> sim.map.rooms[r]!.zone & 1 ? '' : ' · al buio'}`);
+  }
   hud.style('fiato', '--fiato', pf[base + P.stamina]!.toFixed(2));
   const slot = pu[base + P.slot]!, w = config.armi[pu[base + P.weapon + slot]! - 1];
   if (!w || visita) return;
   const aim = pf[base + P.aim]!, life = pu[base + P.alive]!, alive = life === LIFE.UP;
   hud.text('numero', ring.wave ? String(ring.wave) : '–');
   hud.text('kwh', `${pu[base + P.kwh]} kWh`);
+  let badges = '';
+  for (let k = 0; k < 3; k++) { const b = pu[base + P.badges + k]!; if (b) badges = badges ? `${badges} · ${BADGE_NAMES[b]}` : BADGE_NAMES[b]!; }
+  hud.text('badge', badges);
+  view.reading = pu[base + P.badges] === 4 || pu[base + P.badges + 1] === 4 || pu[base + P.badges + 2] === 4;
+  hud.show('batteria', sim.site[S.grid] !== 0);
+  if (sim.site[S.grid]) {
+    let on = 0;
+    for (let k = 0; k < sim.map.zones.length; k++) on += sim.site[S.lit]! >>> k & 1;
+    const storm = sim.site[S.storm]! === 2;
+    hud.text('batteria', `${storm ? 'Tempesta' : 'Batteria'}: ${on} di ${storm ? SEDE.zoneInTempesta : SEDE.zoneAccese} zone`);
+    if (storm !== stormNow) { stormNow = storm; $('batteria').classList.toggle('tempesta', storm); }
+  }
   hud.text('nome-arma', w.nome);
   hud.text('colpi', String(pu[base + P.mag + slot]));
   hud.text('riserva', `/ ${pu[base + P.reserve + slot]}`);
@@ -519,21 +615,15 @@ function refreshHud(): void {
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
   const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim));
   hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
-  hud.style('centro', '--mirino', life === LIFE.DEAD || (aim > 0.6 && w.id === 'fusibile') ? '0' : '1');
+  hud.style('centro', '--mirino', life === LIFE.DEAD || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
 
   let text = '';
-  const rack = sim.map.racks.find((k) => Math.hypot(k.x - x, k.z - z) < USE_RANGE);
-  const broken = sim.map.openings.some((o, i) => o.active && sim.panels[i]! < PANELS && Math.hypot(o.x + o.nx * 0.5 - x, o.z + o.nz * 0.5 - z) < USE_RANGE);
+  const broken = floor === 0 && sim.map.openings.some((o, i) => !o.sky && (sim.site[S.zones]! >>> o.zone & 1) !== 0 && sim.panels[i]! < PANELS && Math.hypot(o.x + o.nx * 0.5 - x, o.z + o.nz * 0.5 - z) < USE_RANGE);
   const helping = pu[base + P.helping]! - 1, near = alive ? fallenNear(x, z) : -1;
   let done = pf[base + P.fix]! / (helping >= 0 ? config.gioco.cooperativa.tempoRialzo : config.gioco.economia.tempoPannello);
   if (helping >= 0) text = `Stai rialzando ${mateName(helping)}`;
   else if (near >= 0) { text = `Tieni premuto F per rialzare ${mateName(near)}`; done = 0; }
-  else if (alive && rack) {
-    const k = config.armi.find((q) => q.id === rack.arma)!, i = config.armi.indexOf(k) + 1;
-    const has = pu[base + P.weapon] === i ? 0 : pu[base + P.weapon + 1] === i ? 1 : -1;
-    if (has < 0) text = `F: ${k.nome}, ${k.costo} kWh`;
-    else if (pu[base + P.reserve + has]! < k.riserva) text = `F: munizioni, ${k.costoMunizioni} kWh`;
-  } else if (alive && broken) text = 'Tieni premuto F per riparare';
+  else if (alive) text = useText() || (broken ? 'Tieni premuto F per riparare' : '');
   hud.show('azione', text !== '');
   if (text) { hud.text('azione-testo', text); hud.style('azione', '--fatto', Math.min(1, done).toFixed(2)); }
   refreshTeam(life);
@@ -543,7 +633,7 @@ function fallenNear(x: number, z: number): number {
   let best = USE_RANGE, who = -1;
   for (let i = 0; i < MAX_PLAYERS; i++) {
     const b = i * PLAYER_WORDS, d = Math.hypot(pf[b + P.x]! - x, pf[b + P.z]! - z);
-    if (i !== me && pu[b + P.alive] === LIFE.DOWN && d < best) { best = d; who = i; }
+    if (i !== me && pu[b + P.alive] === LIFE.DOWN && d < best && Math.abs(pf[b + P.y]! - pf[base + P.y]!) < SAME_FLOOR) { best = d; who = i; }
   }
   return who;
 }
@@ -583,14 +673,14 @@ function placeCalls(x: number, z: number): void {
     const b = i * PLAYER_WORDS, on = i !== me && pu[b + P.alive] === LIFE.DOWN;
     hud.show(CALL[i]!, on);
     if (!on) continue;
-    const mx = pf[b + P.x]!, mz = pf[b + P.z]!, e = view.camera.matrixWorldInverse.elements, p = view.camera.projectionMatrix.elements;
-    const w = -(e[2]! * mx + e[6]! * 1.3 + e[10]! * mz + e[14]!);
-    let sx = ((e[0]! * mx + e[4]! * 1.3 + e[8]! * mz + e[12]!) * p[0]!) / Math.max(0.1, Math.abs(w));
-    let sy = ((e[1]! * mx + e[5]! * 1.3 + e[9]! * mz + e[13]!) * p[5]!) / Math.max(0.1, Math.abs(w));
+    const mx = pf[b + P.x]!, my = pf[b + P.y]! + 1.3, mz = pf[b + P.z]!, e = view.camera.matrixWorldInverse.elements, p = view.camera.projectionMatrix.elements;
+    const w = -(e[2]! * mx + e[6]! * my + e[10]! * mz + e[14]!);
+    let sx = ((e[0]! * mx + e[4]! * my + e[8]! * mz + e[12]!) * p[0]!) / Math.max(0.1, Math.abs(w));
+    let sy = ((e[1]! * mx + e[5]! * my + e[9]! * mz + e[13]!) * p[5]!) / Math.max(0.1, Math.abs(w));
     if (w < 0.1) { sx = Math.sign(sx || 1) * 0.88; sy = -0.3; } // alle spalle: di lato, dalla parte giusta
     sx = Math.max(-0.88, Math.min(0.88, sx));
     sy = Math.max(-0.6, Math.min(0.8, sy));
-    hud.text(CALL[i]!, `${mateName(i)} ${ring.mates.hp[i]} s, ${Math.round(Math.hypot(mx - x, mz - z))} m`);
+    hud.text(CALL[i]!, `${mateName(i)} ${ring.mates.hp[i]} s, ${Math.abs(pf[b + P.y]! - pf[base + P.y]!) < SAME_FLOOR ? '' : pf[b + P.y]! > pf[base + P.y]! ? 'di sopra, ' : 'di sotto, '}${Math.round(Math.hypot(mx - x, mz - z))} m`);
     calls[i]!.style.transform = `translate(${((sx + 1) / 2) * innerWidth}px, ${((1 - sy) / 2) * innerHeight}px) translate(-50%, -100%)`;
   }
 }
@@ -654,31 +744,33 @@ function frame(now: number): void {
     easeZ *= fade;
     kick *= Math.exp(-s * 9);
     let x = prevX + (pf[base + P.x]! - prevX) * f + easeX, z = prevZ + (pf[base + P.z]! - prevZ) * f + easeZ, look = yaw;
+    let feet = prevY + (pf[base + P.y]! - prevY) * f;
     const life = pu[base + P.alive]!;
     let mine = life !== LIFE.DEAD, wantEye = life === LIFE.DOWN ? EYE_DOWN : EYE;
     if (!mine) {
       // Caduto: si guarda dagli occhi di un compagno, o da terra.
       const mate = sim.anim.pshow.findIndex((k) => k > 0);
-      if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
+      if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; feet = sim.anim.py[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
     }
     eye += (wantEye - eye) * Math.min(1, s * 7);
     if (visita) mine = false;
-    sim.x.animate(s, x, z);
+    sim.x.animate(s, x, feet, z);
     const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
     if (mine && w) hands.update(s, pf, pu, base, w.ricarica, config.gioco.giocatore.tempoTorcia, turnX, turnY, 0.75);
     turnX = turnY = 0;
     const fov = opt.fov - 14 * (mine ? pf[base + P.aim]! : 0);
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
-    view.draw(x, eye, z, look, pitch + kick, s, mine ? hands : null);
-    sound.listen(x, z, look);
+    view.draw(x, feet + eye, z, feet, look, pitch + kick, s, mine ? hands : null);
+    sound.listen(x, feet, z, look);
     groans(s);
+    musicBox(s, x, feet, z);
     refreshHud();
     if (!visita) placeCalls(x, z);
     hud.tick(s);
     if (net && now > nextPing) { nextPing = now + 500; ping.setFloat64(1, performance.now(), true); net.send(pingBytes); }
   } else {
     const [tx, tz] = sim.map.tree, t = now / 14_000;
-    view.draw(tx + Math.sin(t) * 2.9, 1.9, tz + Math.cos(t) * 4.6, t, 0.12, s, null);
+    view.draw(tx + Math.sin(t) * 2.9, 1.9, tz + Math.cos(t) * 4.6, 0, t, 0.12, s, null);
   }
   const js = performance.now() - t0;
   frameMs[frames % FRAMES] = dt;
@@ -726,7 +818,7 @@ Object.assign(window, {
       };
     },
     stato: () => ({
-      id: me, seq, x: pf[base + P.x], z: pf[base + P.z], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
+      id: me, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,
@@ -739,8 +831,8 @@ Object.assign(window, {
     stacca: () => net?.abandon(),
     guida: (b: number, spin = 0) => { auto = b < 0 ? null : { buttons: b, spin }; },
     guarda: (y: number, p = 0) => { yaw = y; pitch = p; },
-    vai: (x: number, z: number) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; },
-    stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2]; },
+    vai: (x: number, z: number, floor = 0) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; pu[base + P.floor] = floor; pf[base + P.vy] = 0; pf[base + P.y] = prevY = sim.x.ground(x, z, floor); },
+    stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2, r.floor]; },
     azzera: () => { allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
     impronta: async (n: number) => replayHash(await Sim.load(wasm, config), n),
   },

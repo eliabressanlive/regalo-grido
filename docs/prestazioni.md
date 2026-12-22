@@ -2,6 +2,32 @@
 
 Macchina: Intel Core 7 350, grafica integrata Intel, 32 GB, Windows 11. Chrome 159, Edge 159.
 
+## M3, 22/12/2026: tutta la sede aperta, 4 giocatori (3 bot), 32 Brinati, 1080p, 60 s
+
+`node scripts/bench.ts 60`
+
+| Voce | Misura | Limite | Esito |
+|---|---|---|---|
+| Frame p50 / p95 / p99 | 16,7 / 16,8 / 16,9 ms | p95 16,6 / p99 20 ms | Sì: 16,7 è il minimo dello schermo a 60 Hz |
+| Frame oltre 30 ms | 2 su circa 3.600, il peggiore 35 ms | nessuno | **No**, con JavaScript sotto i 3 ms |
+| JavaScript per frame, p95 | 1,7 ms | 5 ms | Sì |
+| Chiamate di disegno / triangoli | 34 / 21.414 | 150 / 300.000 | Sì |
+| Pausa di memoria più lunga | 4,25 ms, una su 39 | 4 ms | **No**, di poco |
+| Tick del server p50 / p99 | 0,5 / 1,1 ms | p99 4 ms | Sì |
+| Traffico per giocatore | 18,6 KB/s | 40 KB/s | Sì |
+| Correzioni della predizione | 0 | non visibili | Sì |
+| Avvio | 0,5 s | 5 s | Sì |
+
+**Rete peggiorata** (80 ms, 3% persi): 89 colpi confermati su 92 in tre prove, correzioni al massimo di 0,4 cm, rientro in 1,2 s.
+
+**Corretto grazie alle prove**
+
+- **Ingressi spenti.** Il client non sapeva quali finestre erano attive nelle zone comprate, quindi lì non avrebbe mostrato «ripara». Anche la prova «a sede aperta»
+  lasciava chiuse le altre zone: la prima misura di M3 è stata scartata e rifatta.
+- **Stanze che sparivano.** Passando rasente a una porta, la ricerca delle stanze visibili poteva scartarne una. Ora `npm run test:vista` la confronta con una ricerca completa.
+- **Memoria.** La stessa ricerca produceva un terzo degli scarti: da 1.148 a 752 KB/s, e la pausa peggiore da 7,8 a 4,25 ms.
+- **WebRTC al primo avvio.** Un browser appena aperto può metterci 3 s, e il gioco rinunciava proprio a 3. Ora aspetta 15 s, giocando intanto su WebSocket.
+
 ## M2, 22/12/2026: rete peggiorata apposta
 
 `node scripts/prova-latenza.ts [ritardo] [jitter] [perdita] [ws]`: Chrome spara, Edge corre, con 2 bot e 20 s di misura.

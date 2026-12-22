@@ -1,7 +1,8 @@
 // Due strade, una interfaccia: WebRTC quando si apre, WebSocket sempre.
 import type { ClientJson, ServerJson } from '../proto/proto.ts';
 
-const RTC_TIMEOUT_MS = 3000;
+/** Appena avviato, il browser può metterci 3 s ad aprire il primo canale. Intanto si gioca su WebSocket. */
+const RTC_TIMEOUT_MS = 15_000;
 
 /** Rete peggiore del vero, per le prove: ritardo andata e ritorno e variazione in ms, perdita da 0 a 1. */
 export interface BadNet { ritardo: number; jitter: number; perdita: number }
@@ -69,7 +70,7 @@ export class Net {
     const go = () => this.json({ t: 'ciao', nome, ruolo, rtc, chiave });
     if (this.#ws.readyState === WebSocket.OPEN) go();
     else this.#ws.addEventListener('open', go, { once: true });
-    if (rtc) setTimeout(() => { if (this.kind !== 'WebRTC') this.#dropRtc('non aperto entro 3 s'); }, RTC_TIMEOUT_MS);
+    if (rtc) setTimeout(() => { if (this.kind !== 'WebRTC') this.#dropRtc('non aperto entro 15 s'); }, RTC_TIMEOUT_MS);
   }
 
   json(m: ClientJson): void { this.#ordered(0, () => { if (this.#ws.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(m)); }); }

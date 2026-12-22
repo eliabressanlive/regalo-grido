@@ -3,7 +3,9 @@ import { constants, setPriority } from 'node:os';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import ndc from 'node-datachannel';
-import { BTN, LIFE, M, P, PHASE, PLAYER_WORDS } from '../packages/sim/sim.ts';
+import { readFileSync } from 'node:fs';
+import { BTN, LIFE, M, P, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
+import { loadConfig } from '../packages/server/config.ts';
 import { CMD_BYTES, INPUT_HEAD, MATE, MOVED, MSG, PLAYER_BYTES, SnapRing, type RosterEntry, type ServerJson, type Summary } from '../packages/proto/proto.ts';
 import { startServer } from '../packages/server/server.ts';
 
@@ -12,7 +14,11 @@ const PORT = 18_130, SEAT_MS = 4000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (what: string, ok: () => boolean, ms = 5000) => { for (const end = performance.now() + ms; !ok(); await sleep(10)) assert.ok(performance.now() < end, `mai successo: ${what}`); };
 
+const wasm = readFileSync('dist/sim.wasm'), cfg = loadConfig();
+
 class Mate {
+  /** Il core di chi gioca, separato da quello del server. */
+  sim!: Sim;
   id = -1;
   chiave = '';
   yaw: number | undefined;
@@ -30,13 +36,14 @@ class Mate {
   ws!: WebSocket;
   #timer!: NodeJS.Timeout;
   async join(nome: string, chiave?: string, autoPong = true): Promise<this> {
+    this.sim = await Sim.load(wasm, cfg);
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { autoPong } as object);
     this.ws.on('error', () => {});
     this.ws.on('close', (code) => { this.closed = code; clearInterval(this.#timer); });
     this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome, ruolo: 'it', rtc: false, chiave })));
     this.ws.on('message', (d, bin) => {
       const b = d as Buffer;
-      if (bin) { if (b[0] === MSG.SNAP) { this.snaps++; this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, new Uint32Array(32)); } return; }
+      if (bin) { if (b[0] === MSG.SNAP) { this.snaps++; this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, this.sim); } return; }
       const m = JSON.parse(String(d)) as ServerJson;
       if (m.t === 'benvenuto') { this.id = m.id; this.chiave = m.chiave; this.yaw = m.yaw; }
       if (m.t === 'squadra') this.roster = m.giocatori;
@@ -93,6 +100,29 @@ try {
   assert.ok(secs > 3.3 && secs < 4.2, `rialzo in ${secs.toFixed(2)} s`);
   await until('Bruno incassa', () => b.u[P.kwh] === kwh + 60);
   ok(`rialzo in ${secs.toFixed(2)} s, +60 kWh`);
+
+  // Zone, scala a rate e quote: ciò che cambia sul server deve arrivare identico a tutti.
+  const front = (i: number, x: number, z: number, yaw: number) => { sim.players[F(i, P.x)] = x; sim.players[F(i, P.z)] = z; sim.playersU[F(i, P.kwh)] = 5000; return yaw; };
+  const st = sim.map.stairs;
+  sim.site[S.zones] = 0b11101; // la scala è raggiungibile
+  sim.x.jump_to_wave(2);
+  const due = sim.site[S.due]!;
+  assert.equal(due, 1000 + 500 * 4, 'il prezzo della scala segue la squadra');
+  for (const x of [a, b]) { front(x.id, st[0] - 0.7, st[4] + 0.9 - x.id * 0.3, 0); x.buttons = BTN.USE; }
+  for (let n = 0; n < 40 && !(sim.site[S.zones]! >> 6 & 1); n++) { await sleep(60); for (const x of [a, b]) x.buttons = x.buttons ? 0 : BTN.USE; }
+  a.buttons = b.buttons = 0;
+  assert.ok(sim.site[S.zones]! >> 6 & 1, `la scala deve aprirsi pagando in due: mancano ${sim.site[S.due]}`);
+  assert.ok(sim.playersU[F(a.id, P.kwh)]! < 5000 && sim.playersU[F(b.id, P.kwh)]! < 5000, 'hanno versato entrambi');
+  sim.players[F(d.id, P.x)] = 40; sim.players[F(d.id, P.z)] = 12; sim.players[F(d.id, P.y)] = 4; sim.playersU[F(d.id, P.floor)] = 1;
+  sim.site[S.grid] = 1;
+  sim.site[S.lit] = 0b1000001;
+  await sleep(150);
+  for (const x of [a, b, c, d]) for (const w of [S.zones, S.lit, S.gates, S.due, S.grid, S.gift, S.giftState, S.ext]) assert.equal(x.sim.site[w], sim.site[w], `sede diversa per ${x.id}, parola ${w}`);
+  assert.ok(SITE_WORDS > 40);
+  const at = ((c.ring.len - 1) % SnapRing.SIZE) * 4 + d.id;
+  assert.equal(c.ring.pY[at], 4, 'chi è di sopra si vede di sopra');
+  sim.players[F(d.id, P.y)] = 0; sim.playersU[F(d.id, P.floor)] = 0; sim.players[F(d.id, P.x)] = sim.players[F(c.id, P.x)]!; sim.players[F(d.id, P.z)] = sim.players[F(c.id, P.z)]!;
+  ok('scala pagata a rate in due, sede e quote uguali per tutti');
 
   // Carla perde la rete e rientra con la chiave.
   sim.playersU[F(c.id, P.kwh)] = 1234;

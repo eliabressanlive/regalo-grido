@@ -46,6 +46,8 @@
   #kwh { font-size: 1.35rem; font-weight: 600; color: #ffd79a; }
   #guadagni { position: absolute; right: 9rem; bottom: 6.4rem; margin: 0; padding: 0; list-style: none; text-align: right; color: #ffd79a; font-weight: 600; }
   #guadagni li { animation: sale .8s ease-out forwards; } @keyframes sale { to { transform: translateY(-1.6rem); opacity: 0; } }
+  #badge { font-size: .85rem; color: #bfe3c9; } #badge:empty { display: none; }
+  #batteria { position: absolute; left: 1.5rem; bottom: 9.4rem; padding: .1rem .5rem; font-size: .9rem; color: #0f1a12; background: #8fdba6; border-radius: 3px; text-shadow: none; } #batteria.tempesta { background: var(--ambra); }
   #fiato { position: absolute; right: 1.5rem; bottom: 1rem; width: 8rem; height: 3px; background: #ffffff26; } #fiato i { display: block; height: 100%; width: 100%; background: #cfe6f7; transform-origin: right; transform: scaleX(var(--fiato, 1)); }
   #centro { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: var(--mirino, 1); }
   #centro b { position: absolute; width: 8px; height: 2px; margin: -1px -4px; background: #f3f8fc; box-shadow: 0 0 2px #000; }
@@ -77,7 +79,8 @@
   <div id="gelo"></div>
   <div id="ondata"><small>ondata</small><span id="numero">–</span></div>
   <div id="stanza"></div>
-  <div id="arma"><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span></div>
+  <div id="batteria" hidden></div>
+  <div id="arma"><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span></div>
   <ul id="guadagni"></ul>
   <div id="fiato"><i></i></div>
   <div id="centro"><b></b><b></b><b></b><b></b></div>
@@ -106,7 +109,7 @@
   <dl>
     <dt>WASD, Maiusc</dt><dd>muoviti, scatta</dd>
     <dt>Mouse</dt><dd>sinistro spara, destro mira</dd>
-    <dt>F</dt><dd>tieni premuto per riparare o rialzare un collega, premi per comprare</dd>
+    <dt>F</dt><dd>tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere</dd>
     <dt>R, V, Q</dt><dd>ricarica, colpo di torcia, cambia arma</dd>
     <dt>Esc, F3</dt><dd>pausa, misure</dd>
   </dl>

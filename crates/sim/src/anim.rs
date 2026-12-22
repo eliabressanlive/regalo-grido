@@ -21,9 +21,12 @@ pub struct Anim {
     /// Corpi più vicini alla camera, per le sagome sul vetro: x, z, altezza, apertura delle braccia.
     pub sil: [[f32; 4]; SHADOWS],
     pub sil_n: u32,
+    /// Quota di ciascuna sagoma.
+    pub sil_y: [f32; SHADOWS],
     /// Compagni da disegnare, scritti da JavaScript.
     pub px: [f32; MAX_PLAYERS],
     pub pz: [f32; MAX_PLAYERS],
+    pub py: [f32; MAX_PLAYERS],
     pub pyaw: [f32; MAX_PLAYERS],
     pub ppitch: [f32; MAX_PLAYERS],
     /// 0 nascosto, 1 in piedi, 2 a terra.
@@ -78,17 +81,17 @@ fn noise(a: usize, b: u32) -> f32 {
     (h >> 16) as f32 / 65536.0
 }
 
-pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
+pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
     let an = &mut w.anim;
     let (mut n, mut lights) = (0, 0);
-    let mut near = [(f32::MAX, [0.0f32; 4]); SHADOWS];
+    let mut near = [(f32::MAX, [0.0f32; 4], 0.0f32); SHADOWS];
     for b in 0..BODIES {
         let foe = b < MAX_ENEMIES;
-        let (x, z, yaw, state, key) = if foe {
-            (w.view.x[b], w.view.z[b], w.view.yaw[b], w.view.state[b], w.view.state[b] | w.view.generation[b] << 8)
+        let (x, base, z, yaw, state, key) = if foe {
+            (w.view.x[b], w.view.y[b], w.view.z[b], w.view.yaw[b], w.view.state[b], w.view.state[b] | w.view.generation[b] << 8)
         } else {
             let i = b - MAX_ENEMIES;
-            (an.px[i], an.pz[i], an.pyaw[i], if an.pshow[i] != 0 { st::CHASE } else { st::FREE }, an.pshow[i])
+            (an.px[i], an.py[i], an.pz[i], an.pyaw[i], if an.pshow[i] != 0 { st::CHASE } else { st::FREE }, an.pshow[i])
         };
         if an.seen[b] != key {
             // Un altro nemico nello stesso posto: niente falcata fantasma da un capo all'altro.
@@ -115,7 +118,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
         let fallen = !foe && state != st::FREE && an.pshow[b - MAX_ENEMIES] == 2;
         let bob = (an.stride[b] * 2.0).cos().abs() * 0.03 * pace.min(4.0);
         let (s, c) = yaw.sin_cos();
-        let mut rig = Rig { mats: &mut an.mats, colors: &mut an.colors, n, x, y: if fallen { -0.66 } else { hop + bob }, z, s, c, size };
+        let mut rig = Rig { mats: &mut an.mats, colors: &mut an.colors, n, x, y: base + if fallen { -0.66 } else { hop + bob }, z, s, c, size };
 
         let stride = (0.25 + pace * 0.13).min(0.95) * (pace / 0.6).min(1.0);
         let run = ((pace - 2.0) / 3.0).clamp(0.0, 1.0);
@@ -134,6 +137,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
                     let pull = (t * 5.2 + b as f32).sin();
                     (-0.2 - 0.12 * pull, 1.9 + 0.45 * pull, 1.9 - 0.45 * pull, 0.2, 0.1)
                 }
+                st::DROP => (0.15, 2.7, 2.6, 0.2, -0.2),
                 st::CLIMB => (-0.9, 1.7, 1.5, 0.3, 0.5),
                 st::WINDUP => {
                     let k = (t / 0.34).min(1.0);
@@ -191,7 +195,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
                 let k = if eye { 0.016 } else { 0.045 } * size;
                 an.light_mats[lights] = [
                     k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0,
-                    x + (c * lx + s * lz) * size, hop + bob + ly * size, z + (c * lz - s * lx) * size, 1.0,
+                    x + (c * lx + s * lz) * size, base + hop + bob + ly * size, z + (c * lz - s * lx) * size, 1.0,
                 ];
                 an.light_colors[lights] = if eye { [0.5, 0.95, 1.3] } else if l < lit { HUES[(l + b) % 4] } else { [0.0; 3] };
                 lights += 1;
@@ -200,9 +204,9 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
 
         // Sul vetro contano soprattutto quelli ancora fuori: hanno la precedenza, i compagni no.
         let weight = if !foe { 3.0 } else if state <= st::CLIMB { 0.2 } else { 1.0 };
-        let d = ((x - cam_x).powi(2) + (z - cam_z).powi(2)) * weight;
+        let d = ((x - cam_x).powi(2) + (z - cam_z).powi(2) + (base - cam_y).powi(2) * 4.0) * weight;
         if d > 0.05 && d < near[SHADOWS - 1].0 {
-            near[SHADOWS - 1] = (d, [x, z, if fallen { 1.05 } else { hop + 1.74 * size }, if arm_l > 1.6 { 1.0 } else { 0.0 }]);
+            near[SHADOWS - 1] = (d, [x, z, if fallen { 1.05 } else { hop + 1.74 * size }, if arm_l > 1.6 { 1.0 } else { 0.0 }], base);
             let mut k = SHADOWS - 1;
             while k > 0 && near[k].0 < near[k - 1].0 {
                 near.swap(k, k - 1);
@@ -213,7 +217,8 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
     an.parts = n as u32;
     an.lights = lights as u32;
     an.sil_n = near.iter().filter(|s| s.0 < f32::MAX).count() as u32;
-    for (o, s) in an.sil.iter_mut().zip(&near) {
-        *o = s.1;
+    for (k, s) in near.iter().enumerate() {
+        an.sil[k] = s.1;
+        an.sil_y[k] = s.2;
     }
 }

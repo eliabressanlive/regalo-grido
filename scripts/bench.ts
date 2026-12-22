@@ -1,4 +1,4 @@
-// Scena peggiore di M1: quattro giocatori, 32 Brinati vivi, atrio, 1080p. Fallisce se supera i budget.
+// Scena peggiore: quattro giocatori, 32 Brinati vivi, tutta la sede aperta con tre zone accese, 1080p. Fallisce se supera i budget.
 // Uso: node scripts/bench.ts [secondi]. Da eseguire da solo: altri programmi pesanti falsano le misure.
 import assert from 'node:assert/strict';
 import { PerformanceObserver } from 'node:perf_hooks';
@@ -10,7 +10,7 @@ import { CHROME, LAN_IP, Page, sleep } from './browser.ts';
 const SECONDS = Number(process.argv[2] ?? 40);
 const PORT = 18_040;
 setPriority(constants.priority.PRIORITY_ABOVE_NORMAL); // come packages/server/main.ts
-const server = await startServer({ port: PORT, udpPort: PORT + 1, bot: 3, prova: { ondata: 22 } });
+const server = await startServer({ port: PORT, udpPort: PORT + 1, bot: 3, prova: { ondata: 22, aperta: process.argv[3] !== 'partenza' } });
 const page = await new Page().open(CHROME!, 1920, 1080);
 let failed = false;
 const serverGc: number[] = [];

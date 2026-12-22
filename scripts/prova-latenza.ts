@@ -53,7 +53,7 @@ try {
   const after = await e.js('prova.stato()');
 
   const row = (s: any) => ({
-    trasporto: s.trasporto, 'latenza ms': +s.rtt.toFixed(0), 'persi %': +((s.missed / (s.got + s.missed)) * 100).toFixed(1),
+    trasporto: s.trasporto, 'nota WebRTC': s.notaRtc || '-', 'latenza ms': +s.rtt.toFixed(0), 'persi %': +((s.missed / (s.got + s.missed)) * 100).toFixed(1),
     'frame p95': s.frame.p95, 'js p95': s.frame.js95, correzioni: s.correzioni, 'peggiore cm': +(s.peggiore * 100).toFixed(1),
     'mostrati dopo ms': +(s.ritardoTick * 1000 / 60).toFixed(0), 'in ritardo %': +((s.inRitardo / s.frame.n) * 100).toFixed(2), 'colpi visti': s.visti, confermati: s.confermati,
   });

@@ -19,7 +19,30 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
   const a = low(0.5), b = low(0.09), c = high(0.35), d = low(0.18), e = low(0.05), g = high(0.5), h = low(0.12), i = low(0.03), j = high(0.6), k = low(0.02), l = low(0.25), m = high(0.3), n = low(0.3);
   const grains = Array.from({ length: 26 }, (_, q) => [((q * 37) % 100) / 340, 1700 + ((q * 911) % 4200), 0.012 + ((q * 13) % 9) / 300] as const);
   const bells = Array.from({ length: 34 }, (_, q) => [0.25 + q * 0.085 + ((q * 7) % 5) / 90, 3300 + ((q * 577) % 2100)] as const);
+  // Carillon del pacco: dodici battute in tre tempi, scritte per questo gioco. Semitoni sopra il La.
+  const tune = [[0, 12], [0.5, 19], [1, 15], [1.5, 14], [2.25, 10], [2.5, 12], [3, 7], [3.75, 8], [4.25, 15], [4.5, 11], [5, 12]] as const;
+  const [o, p, q, u, v, w, x, y] = [low(0.35), low(0.06), high(0.45), low(0.14), low(0.4), low(0.07), high(0.2), low(0.02)];
+  const shards = Array.from({ length: 40 }, (_, k) => [((k * 53) % 100) / 160, 2400 + ((k * 769) % 5200), 0.01 + ((k * 11) % 7) / 260] as const);
+  const saw = (z: number) => (z % 1) - 0.5;
   return {
+    abete: [0.55, (t, r) => o(r()) * env(t, 0, 0.03) * 1.1 + Math.sin(TAU * (88 * t + 12 * (1 - Math.exp(-t * 45)))) * env(t, 0, 0.09) * 0.9 + p(r()) * env(t, 0.02, 0.16) * 1.6],
+    sonaglio: [0.2, (t, r) => q(r()) * env(t, 0, 0.012) * 0.6 + Math.sin(TAU * (150 * t + 6 * (1 - Math.exp(-t * 70)))) * env(t, 0, 0.03) * 0.7 + (ring(t, 0.004, 3950, 0.04) + ring(t, 0.012, 5230, 0.03)) * 0.2],
+    trifase: [0.26, (t, r) => o(r()) * env(t, 0, 0.018) * 0.8 + saw(t * 100) * env(t, 0, 0.04) * 0.5 + Math.sin(TAU * 200 * t) * env(t, 0, 0.05) * 0.5],
+    rivettatrice: [0.26, (t, r) => ring(t, 0, 420, 0.025) * 0.8 + ring(t, 0.002, 1270, 0.03) * 0.35 + w(r()) * env(t, 0, 0.03) * 3 + x(r()) * env(t, 0.05, 0.05) * 0.18],
+    puntale: [0.5, (t, r) => ring(t, 0, 172, 0.07) * 0.7 + ring(t, 0.004, 344, 0.05) * 0.3 + v(r()) * env(t, 0.01, 0.09) * 0.4 + ring(t, 0.02, 2640, 0.16) * 0.12],
+    mezzogiorno: [0.17, (t, r) => (Math.sin(TAU * 330 * t) * 0.25 + Math.sin(TAU * 497 * t) * 0.18 + u(r()) * 0.7) * Math.sin(Math.PI * Math.min(1, t / 0.17))],
+    carillon: [6.2, (t) => tune.reduce((m, [at, n]) => { const hz = 880 * 2 ** ((n - 12) / 12); return m + ring(t, at, hz, 0.5) * 0.16 + ring(t, at, hz * 3.01, 0.12) * 0.05; }, 0)],
+    cede: [1.6, (t, r) => w(r()) * (env(t, 0, 0.18) + env(t, 0.28, 0.12) * 0.8 + env(t, 0.55, 0.25)) * 3.4 + ring(t, 0, 96, 0.12) * 0.6 + ring(t, 0.3, 74, 0.16) * 0.6 + q(r()) * env(t, 0.55, 0.12) * 0.25],
+    vetro: [1.1, (t, r) => shards.reduce((m, [at, hz, dc]) => m + ring(t, at, hz, dc) * 0.13, 0) + q(r()) * env(t, 0, 0.05) * 0.8 + w(r()) * env(t, 0, 0.08) * 2],
+    corrente: [1.3, (t, r) => ring(t, 0, 240, 0.03) * 0.7 + v(r()) * env(t, 0, 0.012) * 0.6 + (Math.sin(TAU * 100 * t) + Math.sin(TAU * 200 * t) * 0.5) * 0.22 * Math.min(1, t * 4) * env(t, 0.3, 0.4)],
+    spegni: [0.9, (t, r) => ring(t, 0, 180, 0.04) * 0.7 + v(r()) * env(t, 0, 0.012) * 0.5 + Math.sin(TAU * (100 * t - 40 * t * t)) * env(t, 0, 0.3) * 0.3],
+    sirena: [3.6, (t, r) => Math.sin(TAU * (310 * t - (90 / 3.4) * Math.cos(1.7 * Math.PI * t) / Math.PI)) * Math.sin(Math.PI * t / 3.6) * 0.34 + y(r()) * Math.sin(Math.PI * t / 3.6) * 2.4],
+    estintore: [1.5, (t, r) => x(r()) * Math.min(1, t * 20) * (t < 0.9 ? 1 : env(t, 0.9, 0.18)) * 0.42],
+    scarica: [1.2, (t, r) => saw(t * 100) * (0.5 + 0.5 * Math.sin(TAU * 13 * t)) * env(t, 0, 0.5) * 0.7 + q(r()) * env(t, 0, 0.3) * 0.4 * (Math.sin(TAU * 31 * t) > 0 ? 1 : 0.2)],
+    tapparella: [0.8, (t, r) => (((t * 26) % 1) < 0.2 ? 1 : 0.15) * v(r()) * (t < 0.6 ? 0.7 : 0) + ring(t, 0.6, 88, 0.08) * 0.9],
+    timbro: [0.6, (t, r) => ring(t, 0, 140, 0.04) * 0.8 + w(r()) * env(t, 0, 0.03) * 2.4 + ring(t, 0.16, 988, 0.16) * 0.22 + ring(t, 0.26, 1319, 0.2) * 0.2],
+    sorpresa: [1.7, (t, r) => [0, 3, 7, 10, 14, 19].reduce((m, n, k) => m + ring(t, 0.15 + k * 0.2, 523 * 2 ** (n / 12), 0.22) * 0.2, 0) + o(r()) * Math.min(1, t) * (t < 1.4 ? 0.12 : 0)],
+    scricchiolio: [0.9, (t, r) => q(r()) * (Math.sin(TAU * 17 * t * (1 + t)) > 0.6 ? 0.5 : 0.04) * Math.min(1, t * 3) * env(t, 0.6, 0.12)],
     fusibile: [0.34, (t, r) => a(r()) * env(t, 0, 0.022) * 0.9 + Math.sin(TAU * (130 * t + 14 * (1 - Math.exp(-t * 60)))) * env(t, 0, 0.05) * 0.8 + c(r()) * env(t, 0.012, 0.09) * 0.22],
     schiaccianoci: [0.7, (t, r) => b(r()) * env(t, 0, 0.09) * 4.2 + Math.sin(TAU * (48 * t + 9 * (1 - Math.exp(-t * 30)))) * env(t, 0, 0.13) + ring(t, 0.03, 620, 0.03) * 0.3 + d(r()) * env(t, 0.03, 0.2) * 0.5],
     corpo: [0.12, (t, r) => g(r()) * env(t, 0, 0.012) * 0.7 + ring(t, 0, 1350, 0.02) * 0.4 + h(r()) * env(t, 0, 0.03) * 1.2],
@@ -61,6 +84,8 @@ export class Sound {
   #plain: Voice[] = [];
   #x = 0;
   #z = 0;
+  /** Quota dei piedi di chi ascolta. */
+  #y = 0;
   #volume = 0.8;
   readonly #sim: Sim;
   constructor(sim: Sim) { this.#sim = sim; }
@@ -99,16 +124,17 @@ export class Sound {
 
   set volume(v: number) { this.#volume = v; if (this.#ctx) this.#out.gain.value = v; }
 
-  listen(x: number, z: number, yaw: number): void {
+  listen(x: number, y: number, z: number, yaw: number): void {
+    this.#y = y;
     this.#x = x;
     this.#z = z;
     const l = this.#ctx?.listener;
     if (!l) return;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     if (l.positionX) {
-      l.positionX.value = x; l.positionY.value = 1.65; l.positionZ.value = z;
+      l.positionX.value = x; l.positionY.value = y + 1.65; l.positionZ.value = z;
       l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz;
-    } else { l.setPosition(x, 1.65, z); l.setOrientation(fx, 0, fz, 0, 1, 0); }
+    } else { l.setPosition(x, y + 1.65, z); l.setOrientation(fx, 0, fz, 0, 1, 0); }
   }
 
   /** Suono senza posizione: è mio, o riguarda tutti. */
@@ -118,14 +144,14 @@ export class Sound {
 
   /** `important`: pericoli vicini. Hanno le voci HRTF e quattro posti che gli altri non possono occupare. */
   at(name: string, x: number, y: number, z: number, vol = 1, rate = 1, important = false): void {
-    const d = Math.hypot(x - this.#x, z - this.#z);
+    const feet = y > 3.9 ? 4 : 0, d = Math.hypot(x - this.#x, (feet - this.#y) * 1.5, z - this.#z);
     if (!this.#ctx || d > 26) return;
     let pick: Voice | null = null;
     for (let i = important ? 0 : HRTF; i < this.#placed.length - (important ? 0 : 4); i++) if (!this.#placed[i]!.busy) { pick = this.#placed[i]!; break; }
     if (!pick) return;
     const pan = pick.pan!;
     pan.positionX.value = x; pan.positionY.value = y; pan.positionZ.value = z;
-    const muffled = d > 0.5 && !this.#sim.x.sight(this.#x, this.#z, x, z); // c'è un vetro in mezzo
+    const muffled = d > 0.5 && !this.#sim.x.sight(this.#x, this.#y, this.#z, x, feet, z); // c'è un vetro o un solaio in mezzo
     pick.muffle.frequency.value = muffled ? 620 : 20_000;
     this.#go(pick, name, muffled ? vol * 0.7 : vol, rate);
   }

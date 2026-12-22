@@ -23,11 +23,11 @@ pub fn map(m: &Map, o: [f32; 3], d: [f32; 3], max: f32) -> f32 {
 }
 
 /// Passaggio libero tra due punti per un corpo di raggio `r`, guardando solo la pianta.
-pub fn clear(m: &Map, ax: f32, az: f32, bx: f32, bz: f32, r: f32) -> bool {
+pub fn clear(m: &Map, ax: f32, az: f32, bx: f32, bz: f32, y: f32, r: f32) -> bool {
     let (dx, dz) = (bx - ax, bz - az);
     let (ix, iz) = (1.0 / dx, 1.0 / dz);
     !m.boxes[..m.n_move as usize].iter().any(|b| {
-        if b.y1 > 1.5 {
+        if b.flags & MOVE == 0 || b.y1 > y + 1.5 || b.y2 < y + 0.3 {
             return false;
         }
         let (x1, x2) = ((b.x1 - r - ax) * ix, (b.x2 + r - ax) * ix);
@@ -51,17 +51,21 @@ pub fn enemy(v: &View, e: usize, o: [f32; 3], d: [f32; 3]) -> Option<(f32, bool)
     let (s, c) = v.yaw[e].sin_cos();
     // Chi scavalca è chinato; gli altri camminano con la testa un po' avanti.
     let drop = if v.state[e] == st::CLIMB { 0.25 } else { 0.0 };
-    let (hx, hy, hz) = (ex - s * 0.13, HEAD_Y - drop - o[1], ez - c * 0.13);
+    let (hx, hy, hz) = (ex - s * 0.13, v.y[e] + HEAD_Y - drop - o[1], ez - c * 0.13);
     let t = hx * d[0] + hy * d[1] + hz * d[2];
     let miss = hx * hx + hy * hy + hz * hz - t * t;
     let head = (t > 0.0 && miss < HEAD_R * HEAD_R).then(|| t - (HEAD_R * HEAD_R - miss).sqrt());
 
-    let flat = d[0] * d[0] + d[2] * d[2];
-    let tc = (ex * d[0] + ez * d[2]) / flat.max(1e-6);
+    // Cilindro esatto: con i tiri molto inclinati conta dove si entra, non solo il centro.
+    let flat = (d[0] * d[0] + d[2] * d[2]).max(1e-6);
+    let tc = (ex * d[0] + ez * d[2]) / flat;
     let off = (ex - d[0] * tc).powi(2) + (ez - d[2] * tc).powi(2);
-    let y = o[1] + d[1] * tc;
-    let body = (tc > 0.0 && off < BODY_R * BODY_R && y > 0.0 && y < 1.46 - drop)
-        .then(|| (tc - ((BODY_R * BODY_R - off) / flat).sqrt()).max(0.0));
+    let body = (off < BODY_R * BODY_R).then(|| {
+        let half = ((BODY_R * BODY_R - off) / flat).sqrt();
+        let (low, high) = ((v.y[e] - o[1]) / d[1], (v.y[e] + 1.46 - drop - o[1]) / d[1]);
+        ((tc - half).max(low.min(high)), (tc + half).min(low.max(high)))
+    });
+    let body = body.filter(|(near, far)| near <= far && *far > 0.0).map(|(near, _)| near.max(0.0));
     match (head, body) {
         (Some(h), Some(b)) if h <= b => Some((h, true)),
         (_, Some(b)) => Some((b, false)),

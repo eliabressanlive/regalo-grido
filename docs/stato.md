@@ -1,5 +1,27 @@
 # Stato
 
+## M3, economia e mappa completa: pronta da giocare
+
+| Criterio | Esito |
+|---|---|
+| Tutta la sede giocabile, due piani, scala pagata a rate | Sì: 34 stanze, 17 varchi, 7 zone |
+| Nessuno esce dall'edificio | Sì: 1.000.000 di passi su 8 combinazioni di zone aperte |
+| Pacco in una stanza a caso su 20 | Sì: su 10.000 partite ogni stanza esce tra il 4,8% e il 5,2% delle volte |
+| Un gruppo nuovo cade tra l'ondata 5 e la 8 | Con i bot: 5 da soli o in due, 6 in quattro |
+| Nessuna fonte di kWh oltre il 70% nelle ondate 1–6 | Sì, la più alta è la precisione, 46–56% |
+| Prima porta pagabile tra la fine della prima e della seconda ondata | Sì |
+| Primo piano aperto tra l'ondata 4 e la 7 | In quattro sempre e in due quasi sempre, all'ondata 4. **Da soli di rado**: 4 partite su 30, e 0 su 7 nell'ultima serie |
+| La sagoma si vede prima che la barricata ceda, 9 volte su 10 | Sul vetro c'è da almeno 1 s in 71 casi su 72. Che chi gioca la noti è da giudicare |
+| In cerchio con 20 nemici senza incastrarsi | Nessun incastro in 4 minuti simulati. Che il giro sia bello da fare è **da giudicare giocando** |
+
+**Regole scelte qui**
+
+- **Folata e Zampognaro** sono nella tabella dei nemici del prompt, ma non nell'elenco di M3: arrivano con M4.
+- **Stanze con una sola uscita:** T9, T20 e T23, già previste, più T6, T7, T15 e P5. Quando i pannelli di vetro cedono (ondate 6–12) restano T6, T7, T9 e T20.
+- **Lucernari:** di sopra non ci sono barricate. I Brinati cadono ad almeno 8 m da chi gioca e il primo arriva addosso dopo circa 5 s.
+- Il salto dal ballatoio è a senso unico, per chi gioca e per i Brinati.
+- I bot non comprano mai i badge: il loro equilibrio non è provato.
+
 ## M2, la cooperativa: pronta da giocare
 
 | Criterio | Esito |
@@ -38,7 +60,6 @@ Servono a scoprire regole rotte, non a dire se il gioco è divertente.
 
 - **Due varchi non presenti nella piantina:** tra Commerciale FE e Atrio, e tra le due sale clienti. Senza, la zona di partenza non ha un percorso ad anello.
 - **Corridoio ovest** diviso in due: la metà vicina all'atrio è nella zona di partenza, l'altra dietro uno sbarramento.
-- **I pannelli delle porte interne** verso le zone chiuse non si comprano ancora: arrivano in M3.
 
 ## Non verificato
 

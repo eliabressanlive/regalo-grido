@@ -9,16 +9,25 @@ mod enemy;
 mod nav;
 mod player;
 mod ray;
+mod site;
 
 use std::cell::UnsafeCell;
 use std::mem::offset_of;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const MAX_ENEMIES: usize = 32;
-pub const MAX_BOXES: usize = 512;
+pub const MAX_BOXES: usize = 768;
 pub const MAX_OPENINGS: usize = 32;
 pub const MAX_RACKS: usize = 8;
 pub const MAX_WEAPONS: usize = 9;
+pub const MAX_ZONES: usize = 8;
+pub const MAX_ROOMS: usize = 40;
+pub const MAX_GATES: usize = 32;
+pub const MAX_POINTS: usize = 32;
+pub const MAX_GIFTS: usize = 20;
+pub const MAX_CLOUDS: usize = 4;
+/// Altezza di un piano.
+pub const FLOOR: f32 = 4.0;
 pub const MAX_EVENTS: usize = 256;
 pub const MAX_SHOTS: usize = 16;
 pub const HISTORY: usize = 32;
@@ -66,6 +75,8 @@ pub mod st {
     pub const CHASE: u32 = 4;
     pub const WINDUP: u32 = 5;
     pub const RECOVER: u32 = 6;
+    /// Cade da un lucernario.
+    pub const DROP: u32 = 7;
 }
 
 /// Eventi per suoni, effetti e conferme. `a` e `b` dipendono dal tipo.
@@ -85,6 +96,19 @@ pub mod ev {
     pub const DENY: u32 = 13; // a giocatore: mancano kWh
     pub const DOWN: u32 = 14; // a giocatore, b: 1 se si rialza da solo
     pub const UP: u32 = 15; // a giocatore, b: chi lo ha rialzato, o 255
+    pub const OPEN: u32 = 16; // a zona, b giocatore
+    pub const PAID: u32 = 17; // a giocatore, b kWh che mancano alla scala
+    pub const GLASS: u32 = 18; // a varco: il pannello crepato cede
+    pub const POWER: u32 = 19; // a zona, b: bit 0 accesa, poi chi, o 255
+    pub const GRID: u32 = 20; // a giocatore: quadro generale attivato
+    pub const STORM: u32 = 21; // a: 0 preavviso, 1 comincia, 2 finisce
+    pub const GIFT: u32 = 22; // a giocatore: apre il pacco
+    pub const TAKE: u32 = 23; // a giocatore, b arma
+    pub const BADGE: u32 = 24; // a giocatore, b badge
+    pub const TRAP: u32 = 25; // a trappola, b giocatore
+    pub const EXT: u32 = 26; // a estintore, b giocatore
+    pub const SKY: u32 = 27; // a ingresso: un lucernario cede
+    pub const REFUSE: u32 = 28; // a giocatore, b motivo (site::why)
 }
 
 #[repr(C)]
@@ -146,6 +170,31 @@ pub struct Cfg {
     pub solo_lives: f32,
     pub solo_secs: f32,
     pub k_aid: f32,
+    // sede
+    pub instalment: f32,
+    pub per_head: f32,
+    pub k_gift: f32,
+    pub gift_open: f32,
+    pub gift_wait: f32,
+    pub lit_max: f32,
+    pub lit_storm: f32,
+    pub switch_wait: f32,
+    pub storm_every: f32,
+    pub storm_late: f32,
+    pub lit_pull: f32,
+    pub far: f32,
+    pub k_trap: f32,
+    pub trap_wait: f32,
+    pub trap_secs: [f32; 3],
+    pub cloud_secs: f32,
+    pub cloud_slow: f32,
+    pub cloud_r: f32,
+    pub ext_every: f32,
+    pub k_badge: [f32; 4],
+    pub aid_fast: f32,
+    pub reload_fast: f32,
+    pub fix_fast: f32,
+    pub tough: f32,
 }
 
 #[repr(C)]
@@ -167,6 +216,21 @@ pub struct Weapon {
     pub cost: f32,
     pub ammo_cost: f32,
     pub kick: f32,
+    /// Colpi per ogni pressione, e tempo tra l'uno e l'altro.
+    pub burst: f32,
+    pub burst_gap: f32,
+    /// Nemici attraversati da un colpo.
+    pub pierce: f32,
+    /// Secondi per cui chi è colpito resta inchiodato.
+    pub pin: f32,
+    /// Mezza apertura del cono in radianti: se c'è, colpisce tutti quelli dentro.
+    pub cone: f32,
+    /// Secondi di rallentamento.
+    pub slow: f32,
+    /// Colpi recuperati al secondo in una zona accesa.
+    pub solar: f32,
+    /// Peso nel pacco di Natale.
+    pub gift: f32,
 }
 
 pub const MOVE: u32 = 1;
@@ -182,7 +246,76 @@ pub struct MBox {
     pub z2: f32,
     pub y1: f32,
     pub y2: f32,
+    /// Quelli in vigore adesso: zero se il varco è aperto.
     pub flags: u32,
+    pub full: u32,
+    /// Varco (più uno) o posto del pacco (più `site::GIFT_TAG`) a cui appartiene.
+    pub tag: u32,
+}
+
+/// Una stanza: serve a sapere in che zona ci si trova.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub x1: f32,
+    pub z1: f32,
+    pub x2: f32,
+    pub z2: f32,
+    pub floor: u32,
+    pub zone: u32,
+}
+
+/// Passaggio che si apre: con i kWh, a un'ondata fissa, o quando le due zone sono aperte.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Gate {
+    pub x1: f32,
+    pub z1: f32,
+    pub x2: f32,
+    pub z2: f32,
+    pub floor: u32,
+    pub za: u32,
+    pub zb: u32,
+    pub wave: u32,
+    /// Zona che si compra da qui, più uno.
+    pub buy: u32,
+    pub shutter: u32,
+}
+
+/// Quadri, timbratrici, trappole, estintori.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Point {
+    pub x: f32,
+    pub z: f32,
+    pub floor: u32,
+    pub kind: u32,
+    pub arg: u32,
+    pub room: u32,
+}
+
+/// Posto possibile del pacco; `n` verso la stanza.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct GiftSpot {
+    pub x: f32,
+    pub z: f32,
+    pub nx: f32,
+    pub nz: f32,
+    pub floor: u32,
+    pub zone: u32,
+}
+
+/// Due rampe affiancate con pianerottolo. Oltre `mid` si sta sulla rampa bassa.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Stairs {
+    pub x1: f32,
+    pub z1: f32,
+    pub x2: f32,
+    pub z2: f32,
+    pub mid: f32,
+    pub top: f32,
 }
 
 #[repr(C)]
@@ -195,6 +328,9 @@ pub struct Opening {
     pub nz: f32,
     pub half: f32,
     pub active: u32,
+    pub zone: u32,
+    /// Lucernario: si entra dall'alto e non si ripara.
+    pub sky: u32,
 }
 
 #[repr(C)]
@@ -202,6 +338,7 @@ pub struct Opening {
 pub struct Rack {
     pub x: f32,
     pub z: f32,
+    pub floor: u32,
     pub weapon: u32,
 }
 
@@ -212,9 +349,23 @@ pub struct Map {
     pub n_move: u32,
     pub n_open: u32,
     pub n_racks: u32,
+    pub n_rooms: u32,
+    pub n_gates: u32,
+    pub n_points: u32,
+    pub n_gifts: u32,
     pub boxes: [MBox; MAX_BOXES],
     pub open: [Opening; MAX_OPENINGS],
     pub racks: [Rack; MAX_RACKS],
+    pub rooms: [Room; MAX_ROOMS],
+    pub gates: [Gate; MAX_GATES],
+    pub points: [Point; MAX_POINTS],
+    pub gifts: [GiftSpot; MAX_GIFTS],
+    pub zone_cost: [f32; MAX_ZONES],
+    pub stairs: Stairs,
+    /// Vuoto sull'atrio: chi ci entra dal piano di sopra cade di sotto.
+    pub hole: [f32; 4],
+    /// Salto dal ballatoio: da dove e dove si arriva.
+    pub jump: [f32; 4],
     pub spawn: [[f32; 2]; MAX_PLAYERS],
 }
 
@@ -274,6 +425,50 @@ pub struct Player {
     /// Rialzi automatici rimasti, per chi gioca da solo.
     pub lives: u32,
     pub auto: u32,
+    /// Quota dei piedi, velocità di caduta e piano.
+    pub y: f32,
+    pub vy: f32,
+    pub floor: u32,
+    /// Colpi della raffica ancora da sparare.
+    pub burst: u32,
+    /// Frazione di colpo già ricaricata dal sole.
+    pub charge: f32,
+    /// In ordine di acquisto: quando si cade si perde l'ultimo.
+    pub badges: [u32; 3],
+}
+
+/// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Site {
+    /// Zone aperte, zone accese, varchi aperti: un bit ciascuno.
+    pub zones: u32,
+    pub lit: u32,
+    pub gates: u32,
+    /// Già versati per la scala, e quanto manca.
+    pub paid: u32,
+    pub due: u32,
+    /// Quadro generale attivato.
+    pub grid: u32,
+    /// 0 no, 1 in arrivo, 2 in corso.
+    pub storm: u32,
+    pub storm_t: f32,
+    /// Estintori carichi.
+    pub ext: u32,
+    /// Posto del pacco; 0 chiuso, 1 si apre, 2 aperto per chi ha pagato, 3 avanza un'arma per gli altri.
+    pub gift: u32,
+    pub gift_state: u32,
+    pub gift_t: f32,
+    pub gift_by: u32,
+    pub gift_w: [u32; 2],
+    /// Secondi rimasti e attesa prima di poterle riusare.
+    pub trap_t: [f32; 3],
+    pub trap_wait: [f32; 3],
+    pub switch_t: [f32; MAX_ZONES],
+    /// Ordine di accensione: si spegne la più vecchia.
+    pub lit_at: [u32; MAX_ZONES],
+    /// x, z, piano, secondi rimasti.
+    pub clouds: [[f32; 4]; MAX_CLOUDS],
 }
 
 #[repr(C)]
@@ -316,6 +511,10 @@ pub struct Enemies {
     pub check_x: [f32; MAX_ENEMIES],
     pub check_z: [f32; MAX_ENEMIES],
     pub check_t: [f32; MAX_ENEMIES],
+    pub y: [f32; MAX_ENEMIES],
+    pub vy: [f32; MAX_ENEMIES],
+    pub floor: [u32; MAX_ENEMIES],
+    pub slow: [f32; MAX_ENEMIES],
 }
 
 /// Nemici come li vede chi agisce: riavvolti sul server, interpolati sul client.
@@ -323,6 +522,7 @@ pub struct Enemies {
 #[derive(Clone, Copy)]
 pub struct View {
     pub x: [f32; MAX_ENEMIES],
+    pub y: [f32; MAX_ENEMIES],
     pub z: [f32; MAX_ENEMIES],
     pub yaw: [f32; MAX_ENEMIES],
     pub hp: [f32; MAX_ENEMIES],
@@ -385,6 +585,9 @@ pub struct World {
     pub view: View,
     pub hist: [View; HISTORY],
     pub panels: [u32; MAX_OPENINGS],
+    /// Pannelli montati da un Manutentore, più duri da strappare.
+    pub tough: [u32; MAX_OPENINGS],
+    pub site: Site,
     pub m: Match,
     pub shots: [Shot; MAX_SHOTS],
     pub shot_n: u32,
@@ -434,7 +637,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 47] = [
+    const O: [usize; 61] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -481,6 +684,20 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, anim.pcolor),
         offset_of!(World, nav.blocked),
         offset_of!(World, nav.field),
+        offset_of!(World, map.rooms),
+        offset_of!(World, map.gates),
+        offset_of!(World, map.points),
+        offset_of!(World, map.gifts),
+        offset_of!(World, map.zone_cost),
+        offset_of!(World, map.stairs),
+        offset_of!(World, map.hole),
+        offset_of!(World, map.jump),
+        offset_of!(World, site),
+        offset_of!(World, en.y),
+        offset_of!(World, view.y),
+        offset_of!(World, anim.py),
+        offset_of!(World, anim.sil_y),
+        offset_of!(World, en.slow),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)
@@ -491,7 +708,35 @@ pub extern "C" fn offset(field: u32) -> usize {
 pub extern "C" fn map_ready() {
     let w = world();
     w.nav.build(&w.map);
+    w.site.gift = u32::MAX;
+    site::reset(w);
     w.panels = [PANELS; MAX_OPENINGS];
+}
+/// Per la visita: tutto aperto e acceso.
+#[unsafe(no_mangle)]
+pub extern "C" fn open_everything() {
+    site::open_everything(world());
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn open_zones(zones: u32, lit: u32) {
+    site::open_zones(world(), zones, lit);
+}
+/// Sul client, dopo aver copiato lo stato della sede: apre e chiude i volumi di conseguenza.
+#[unsafe(no_mangle)]
+pub extern "C" fn sync_site(gates: u32, gift: u32) {
+    site::sync(world(), gates, gift);
+}
+/// Cosa userebbe il giocatore premendo «usa»: tipo nei 16 bit alti, indice in quelli bassi.
+#[unsafe(no_mangle)]
+pub extern "C" fn use_target(i: usize) -> u32 {
+    let w = world();
+    let (kind, k) = site::target(w, &w.players[i.min(MAX_PLAYERS - 1)]);
+    kind << 16 | k as u32
+}
+/// Quota del suolo in un punto di un piano.
+#[unsafe(no_mangle)]
+pub extern "C" fn ground(x: f32, z: f32, floor: u32) -> f32 {
+    site::ground(&world().map, x, z, floor)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn join(i: usize) {
@@ -539,22 +784,22 @@ pub extern "C" fn jump_to_wave(n: u32) {
     enemy::begin_wave(world(), n.max(1));
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn animate(dt: f32, cam_x: f32, cam_z: f32) {
-    anim::animate(world(), dt, cam_x, cam_z);
+pub extern "C" fn animate(dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
+    anim::animate(world(), dt, cam_x, cam_y, cam_z);
 }
 /// Il punto è raggiungibile a piedi dalla partenza?
 #[unsafe(no_mangle)]
-pub extern "C" fn walkable(x: f32, z: f32) -> u32 {
+pub extern "C" fn walkable(x: f32, z: f32, floor: u32) -> u32 {
     let w = world();
     let s = w.map.spawn[0];
-    w.nav.reachable(s, [x, z]) as u32
+    w.nav.reachable(s, [x, z], floor) as u32
 }
 /// Dagli occhi in A si vede il busto in B? Serve ai giocatori automatici delle prove.
 #[unsafe(no_mangle)]
-pub extern "C" fn sight(ax: f32, az: f32, bx: f32, bz: f32) -> u32 {
-    let (dx, dy, dz) = (bx - ax, 1.2 - EYE, bz - az);
+pub extern "C" fn sight(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32) -> u32 {
+    let (dx, dy, dz) = (bx - ax, by - ay + 1.2 - EYE, bz - az);
     let l = (dx * dx + dy * dy + dz * dz).sqrt().max(0.01);
-    (ray::map(&world().map, [ax, EYE, az], [dx / l, dy / l, dz / l], l) >= l) as u32
+    (ray::map(&world().map, [ax, ay + EYE, az], [dx / l, dy / l, dz / l], l) >= l) as u32
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn state_hash() -> u32 {
@@ -563,7 +808,7 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits()].iter().for_each(|v| mix(*v));
     }
     for e in 0..MAX_ENEMIES {
         mix(w.en.x[e].to_bits());
@@ -572,6 +817,7 @@ pub extern "C" fn state_hash() -> u32 {
         mix(w.en.state[e]);
     }
     mix(w.m.wave);
+    [w.site.zones, w.site.lit, w.site.gates, w.site.gift].iter().for_each(|v| mix(*v));
     h
 }
 
@@ -591,13 +837,18 @@ pub(crate) mod tests {
             slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
             start_kwh: 400.0, k_hit: 8.0, k_kill: 50.0, k_head: 90.0, k_panel: 8.0, k_panel_max: 80.0, fix_secs: 0.7,
             down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
+            instalment: 250.0, per_head: 500.0, k_gift: 900.0, gift_open: 1.5, gift_wait: 10.0, lit_max: 3.0, lit_storm: 2.0, switch_wait: 20.0,
+            storm_every: 4.0, storm_late: 8.0, lit_pull: 2.0, far: 30.0, k_trap: 800.0, trap_wait: 45.0, trap_secs: [15.0, 6.0, 20.0],
+            cloud_secs: 6.0, cloud_slow: 0.5, cloud_r: 3.0, ext_every: 4.0, k_badge: [2000.0, 1800.0, 1500.0, 1500.0],
+            aid_fast: 0.5, reload_fast: 0.6, fix_fast: 0.5, tough: 2.0,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
             reload: 1.3, auto: 0.0, range: 60.0, knock: 0.0, cost: 0.0, ammo_cost: 150.0, kick: 0.0,
+            burst: 1.0, burst_gap: 0.0, pierce: 1.0, pin: 0.0, cone: 0.0, slow: 0.0, solar: 0.0, gift: 1.0,
         };
         w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, ..w.weapons[1] };
-        let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET };
+        let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET, full: MOVE | BULLET, tag: 0 };
         let boxes = [
             solid(9.9, 9.9, 13.9, 10.1, 4.0),
             solid(16.1, 9.9, 20.1, 10.1, 4.0),
@@ -606,17 +857,21 @@ pub(crate) mod tests {
             solid(9.9, 10.0, 10.1, 20.0, 4.0),
             solid(19.9, 10.0, 20.1, 20.0, 4.0),
             solid(12.0, 14.0, 13.5, 15.5, 0.76),
-            MBox { x1: 13.9, z1: 9.9, x2: 16.1, z2: 10.1, y1: 0.95, y2: 2.35, flags: MOVE | PLAYER_ONLY },
+            MBox { x1: 13.9, z1: 9.9, x2: 16.1, z2: 10.1, y1: 0.95, y2: 2.35, flags: MOVE | PLAYER_ONLY, full: MOVE | PLAYER_ONLY, tag: 0 },
         ];
         w.map.boxes[..boxes.len()].copy_from_slice(&boxes);
         w.map.n_boxes = boxes.len() as u32;
         w.map.n_move = boxes.len() as u32;
-        w.map.open[0] = Opening { x: 15.0, z: 10.0, nx: 0.0, nz: 1.0, half: 1.1, active: 1 };
+        w.map.open[0] = Opening { x: 15.0, z: 10.0, nx: 0.0, nz: 1.0, half: 1.1, active: 1, zone: 0, sky: 0 };
         w.map.n_open = 1;
-        w.map.racks[0] = Rack { x: 10.2, z: 18.0, weapon: 2 };
+        w.map.racks[0] = Rack { x: 10.2, z: 18.0, floor: 0, weapon: 2 };
         w.map.n_racks = 1;
+        w.map.rooms[0] = Room { x1: 10.0, z1: 10.0, x2: 20.0, z2: 20.0, floor: 0, zone: 0 };
+        w.map.n_rooms = 1;
         w.map.spawn = [[15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0]];
         w.nav.build(&w.map);
+        w.site.gift = u32::MAX;
+        site::reset(&mut w);
         w.m.authority = 1;
         w
     }

@@ -3,7 +3,7 @@
 use crate::*;
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
-const SWAP_SECS: f32 = 0.45;
+pub const SWAP_SECS: f32 = 0.45;
 /// Un clic arrivato poco prima che l'arma sia pronta vale lo stesso.
 const CLICK_MEMORY: f32 = 0.12;
 /// Riavvolgimento massimo: 200 ms.
@@ -33,6 +33,7 @@ pub fn step(w: &mut World, i: usize) {
     if p.alive == life::UP {
         walk(w, &mut p, b);
     }
+    site::settle(&w.map, p.x, p.z, &mut p.floor, &mut p.y, &mut p.vy);
     act(w, i, &mut p, b, pressed);
     w.players[i] = p;
 }
@@ -67,6 +68,9 @@ fn walk(w: &World, p: &mut Player, b: u32) {
             continue;
         }
         let (dx, dz) = (x - w.view.x[e], z - w.view.z[e]);
+        if (w.view.y[e] - p.y).abs() > site::SAME {
+            continue;
+        }
         let d2 = dx * dx + dz * dz;
         const GAP: f32 = 0.6;
         if d2 < GAP * GAP && d2 > 1e-6 {
@@ -76,7 +80,7 @@ fn walk(w: &World, p: &mut Player, b: u32) {
             z += dz * push;
         }
     }
-    collide(&w.map, &mut x, &mut z, c.radius, true);
+    collide(&w.map, &mut x, &mut z, p.y, c.radius, true);
     // La velocità segue lo spostamento reale, così si scivola lungo i muri.
     p.vx = (x - p.x) / DT;
     p.vz = (z - p.z) / DT;
@@ -94,7 +98,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     let wc = w.weapons[p.weapon[s] as usize];
     let up = p.alive == life::UP;
     // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica.
-    let who = if up && b & btn::USE != 0 { fallen_near(w, i, p.x, p.z).map_or(0, |k| k as u32 + 1) } else { 0 };
+    let who = if up && b & btn::USE != 0 { fallen_near(w, i, p).map_or(0, |k| k as u32 + 1) } else { 0 };
     if who != p.helping {
         p.helping = who;
         p.fix = 0.0;
@@ -114,7 +118,16 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
             p.reserve[s] -= take;
         }
     }
+    // Il sole accumulato torna da solo, ma solo dove c'è corrente.
+    if wc.solar > 0.0 && p.mag[s] < wc.mag as u32 && site::zone_at(&w.map, p.x, p.z, p.floor).is_some_and(|z| w.site.lit >> z & 1 != 0) {
+        p.charge += wc.solar * DT;
+        if p.charge >= 1.0 {
+            p.charge -= 1.0;
+            p.mag[s] += 1;
+        }
+    }
     if pressed & btn::SWAP != 0 && p.weapon[1 - s] != 0 && p.swap <= 0.0 {
+        p.burst = 0;
         p.slot = 1 - p.slot;
         p.swap = SWAP_SECS;
         p.reload = 0.0;
@@ -134,35 +147,39 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         p.queued = CLICK_MEMORY;
     }
     let busy = p.reload > 0.0 || p.swap > 0.0 || p.run_out > 0.0 || p.melee > w.cfg.melee_secs * 0.35 || p.cooldown > 0.0;
-    let trigger = if wc.auto != 0.0 { b & btn::FIRE != 0 } else { p.queued > 0.0 };
+    let trigger = p.burst > 0 || if wc.auto != 0.0 { b & btn::FIRE != 0 } else { p.queued > 0.0 };
     if trigger && !busy && p.mag[s] > 0 {
         p.queued = 0.0;
         fire(w, i, p, &wc);
     }
+    if p.mag[s] == 0 {
+        p.burst = 0;
+    }
     let empty = p.mag[s] == 0 && p.cooldown == 0.0;
     if (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
-        p.reload = wc.reload;
+        p.reload = wc.reload * if site::has(p, site::badge::OVERTIME) { w.cfg.reload_fast } else { 1.0 };
+        p.burst = 0;
     }
 
     if !up {
         return;
     }
     if pressed & btn::USE != 0 {
-        buy(w, i, p);
+        site::activate(w, i, p);
     }
     fix(w, i, p, b & btn::USE != 0);
 }
 
 fn eye(p: &Player) -> f32 {
-    if p.alive == life::DOWN { EYE_DOWN } else { EYE }
+    p.y + if p.alive == life::DOWN { EYE_DOWN } else { EYE }
 }
 
 /// Il compagno a terra più vicino, se è a portata di mano. Il client conosce la sua posizione dagli snapshot.
-fn fallen_near(w: &World, me: usize, x: f32, z: f32) -> Option<usize> {
+fn fallen_near(w: &World, me: usize, p: &Player) -> Option<usize> {
     let mut best = (USE_RANGE, None);
     for (k, q) in w.players.iter().enumerate() {
-        let d = (q.x - x).hypot(q.z - z);
-        if k != me && q.alive == life::DOWN && d < best.0 {
+        let d = (q.x - p.x).hypot(q.z - p.z);
+        if k != me && (q.y - p.y).abs() < site::SAME && q.alive == life::DOWN && d < best.0 {
             best = (d, Some(k));
         }
     }
@@ -170,7 +187,7 @@ fn fallen_near(w: &World, me: usize, x: f32, z: f32) -> Option<usize> {
 }
 
 fn aid(w: &mut World, i: usize, p: &mut Player, who: usize) {
-    p.fix += DT;
+    p.fix += DT / if site::has(p, site::badge::SAFETY) { w.cfg.aid_fast } else { 1.0 };
     if w.m.authority == 0 {
         return;
     }
@@ -204,7 +221,8 @@ fn scatter(player: usize, shot: u32, k: u32) -> f32 {
 
 fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     p.mag[p.slot as usize] -= 1;
-    p.cooldown = wc.gap;
+    p.burst = if p.burst > 0 { p.burst - 1 } else { (wc.burst as u32).saturating_sub(1) };
+    p.cooldown = if p.burst > 0 { wc.burst_gap } else { wc.gap };
     p.shots += 1;
     let (f, r, u) = facing(p);
     let o = [p.x, eye(p), p.z];
@@ -215,7 +233,24 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
 
     let mut damage = [0.0f32; MAX_ENEMIES];
     let mut heads = 0u32;
-    for k in 0..(wc.pellets as u32).min(MAX_SHOTS as u32) {
+    if wc.cone > 0.0 {
+        for e in 0..MAX_ENEMIES {
+            if w.view.state[e] == st::FREE {
+                continue;
+            }
+            let v = [w.view.x[e] - o[0], w.view.y[e] + 1.1 - o[1], w.view.z[e] - o[2]];
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.1);
+            let d = v.map(|a| a / l);
+            if l < wc.range && (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) > wc.cone.cos() && ray::map(&w.map, o, d, l) >= l {
+                damage[e] = wc.damage;
+                if (w.shot_n as usize) < MAX_SHOTS {
+                    w.shots[w.shot_n as usize] = Shot { x: w.view.x[e], y: w.view.y[e] + 1.1, z: w.view.z[e], kind: 2, enemy: e as u32 };
+                    w.shot_n += 1;
+                }
+            }
+        }
+    }
+    for k in 0..if wc.cone > 0.0 { 0 } else { u32::MAX }.min(wc.pellets as u32).min(MAX_SHOTS as u32) {
         let radius = spread * scatter(i, p.shots, k * 2).sqrt();
         let (sa, ca) = (scatter(i, p.shots, k * 2 + 1) * TAU).sin_cos();
         let mut d = [0.0f32; 3];
@@ -226,20 +261,31 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         d = d.map(|v| v / l);
 
         let wall = ray::map(&w.map, o, d, wc.range);
-        let (mut t, mut kind, mut who) = (wall, (wall < wc.range) as u32, 0);
-        for e in 0..MAX_ENEMIES {
-            if let Some((te, head)) = ray::enemy(&w.view, e, o, d)
-                && te < t
-            {
-                (t, kind, who) = (te, 2 + head as u32, e);
+        // Dal più vicino al più lontano: chi perfora continua, gli altri si fermano al primo.
+        let (mut past, mut through, mut open) = (0.0f32, wc.damage, true);
+        for _ in 0..(wc.pierce as u32).max(1) {
+            let mut next = (wall, 0, 0);
+            for e in 0..MAX_ENEMIES {
+                if let Some((te, head)) = ray::enemy(&w.view, e, o, d)
+                    && te < next.0
+                    && te > past
+                {
+                    next = (te, 2 + head as u32, e);
+                }
             }
-        }
-        if kind >= 2 {
-            damage[who] += wc.damage * if kind == 3 { wc.head } else { 1.0 };
+            let (t, kind, who) = next;
+            if kind == 0 {
+                break;
+            }
+            (past, open) = (t, wc.pierce > 1.0);
+            damage[who] += through * if kind == 3 { wc.head } else { 1.0 };
             heads |= ((kind == 3) as u32) << who;
+            through *= 0.85;
+            mark(w, o, d, t, kind, who);
         }
-        w.shots[k as usize] = Shot { x: o[0] + d[0] * t, y: o[1] + d[1] * t, z: o[2] + d[2] * t, kind, enemy: who as u32 };
-        w.shot_n = k + 1;
+        if open {
+            mark(w, o, d, wall, (wall < wc.range) as u32, 0);
+        }
     }
     if w.m.authority == 0 {
         return;
@@ -250,9 +296,19 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     for (e, dmg) in damage.into_iter().enumerate() {
         if dmg > 0.0 {
             any |= hurt_enemy(w, i, p, e, dmg, heads >> e & 1 != 0, wc.knock);
+            w.en.stagger[e] = w.en.stagger[e].max(wc.pin);
+            w.en.slow[e] = w.en.slow[e].max(wc.slow);
         }
     }
     w.stats[i].hits += any as u32;
+}
+
+fn mark(w: &mut World, o: [f32; 3], d: [f32; 3], t: f32, kind: u32, enemy: usize) {
+    let n = w.shot_n as usize;
+    if n < MAX_SHOTS {
+        w.shots[n] = Shot { x: o[0] + d[0] * t, y: o[1] + d[1] * t, z: o[2] + d[2] * t, kind, enemy: enemy as u32 };
+        w.shot_n += 1;
+    }
 }
 
 fn melee(w: &mut World, i: usize, p: &mut Player) {
@@ -264,11 +320,11 @@ fn melee(w: &mut World, i: usize, p: &mut Player) {
     for e in 0..MAX_ENEMIES {
         let (dx, dz) = (w.view.x[e] - p.x, w.view.z[e] - p.z);
         let d = dx.hypot(dz);
-        if w.view.state[e] != st::FREE && d < best.0 && (dx * f[0] + dz * f[2]) > d * 0.5 {
+        if w.view.state[e] != st::FREE && (w.view.y[e] - p.y).abs() < site::SAME && d < best.0 && (dx * f[0] + dz * f[2]) > d * 0.5 {
             best = (d, Some(e));
         }
     }
-    w.event(ev::MELEE, i as u32, best.1.is_some() as u32, p.x, 1.3, p.z);
+    w.event(ev::MELEE, i as u32, best.1.is_some() as u32, p.x, p.y + 1.3, p.z);
     if let Some(e) = best.1 {
         hurt_enemy(w, i, p, e, w.cfg.melee_dmg, false, 3.5);
     }
@@ -305,59 +361,30 @@ fn hurt_enemy(w: &mut World, i: usize, p: &mut Player, e: usize, dmg: f32, head:
         }
     }
     p.kwh += gain;
-    let (x, z) = (w.en.x[e], w.en.z[e]);
-    w.event(ev::HIT, i as u32, head as u32 | (killed as u32) << 1 | gain << 8 | (e as u32) << 24, x, if head { ray::HEAD_Y } else { 1.1 }, z);
+    let (x, y, z) = (w.en.x[e], w.en.y[e], w.en.z[e]);
+    w.event(ev::HIT, i as u32, head as u32 | (killed as u32) << 1 | gain << 8 | (e as u32) << 24, x, y + if head { ray::HEAD_Y } else { 1.1 }, z);
     if killed {
         w.en.state[e] = st::FREE;
     }
     true
 }
 
-fn buy(w: &mut World, i: usize, p: &mut Player) {
-    let Some(r) = w.map.racks[..w.map.n_racks as usize].iter().find(|r| (r.x - p.x).hypot(r.z - p.z) < USE_RANGE) else { return };
-    let id = r.weapon;
-    let wc = w.weapons[id as usize];
-    let owned = p.weapon.iter().position(|x| *x == id);
-    let cost = if owned.is_some() { wc.ammo_cost } else { wc.cost } as u32;
-    if owned.is_some_and(|s| p.reserve[s] >= wc.reserve as u32) {
-        return;
-    }
-    if p.kwh < cost {
-        w.event(ev::DENY, i as u32, cost, p.x, 1.2, p.z);
-        return;
-    }
-    p.kwh -= cost;
-    w.stats[i].spent += cost;
-    match owned {
-        Some(s) => p.reserve[s] = wc.reserve as u32,
-        None => {
-            let s = if p.weapon[1] == 0 { 1 } else { p.slot as usize };
-            p.weapon[s] = id;
-            p.mag[s] = wc.mag as u32;
-            p.reserve[s] = wc.reserve as u32;
-            p.slot = s as u32;
-            p.swap = SWAP_SECS;
-            p.reload = 0.0;
-        }
-    }
-    w.event(ev::BUY, i as u32, id, p.x, 1.2, p.z);
-}
-
 /// Ingresso da riparare alla portata di chi sta in (x, z).
-pub fn broken_near(w: &World, x: f32, z: f32) -> Option<usize> {
+pub fn broken_near(w: &World, p: &Player) -> Option<usize> {
     (0..w.map.n_open as usize).find(|o| {
         let g = &w.map.open[*o];
-        g.active != 0 && w.panels[*o] < PANELS && (g.x + g.nx * 0.5 - x).hypot(g.z + g.nz * 0.5 - z) < USE_RANGE
+        g.active != 0 && g.sky == 0 && p.floor == 0 && w.panels[*o] < PANELS && (g.x + g.nx * 0.5 - p.x).hypot(g.z + g.nz * 0.5 - p.z) < USE_RANGE
     })
 }
 
 fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
-    let target = if holding && p.reload == 0.0 { broken_near(w, p.x, p.z) } else { None };
+    let target = if holding && p.reload == 0.0 { broken_near(w, p) } else { None };
     let Some(o) = target else {
         p.fix = 0.0;
         return;
     };
-    p.fix += DT;
+    let keeper = site::has(p, site::badge::KEEPER);
+    p.fix += DT / if keeper { w.cfg.fix_fast } else { 1.0 };
     if p.fix < w.cfg.fix_secs {
         return;
     }
@@ -366,6 +393,7 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
         return;
     }
     w.panels[o] += 1;
+    w.tough[o] += keeper as u32;
     w.stats[i].panels += 1;
     let pay = (w.cfg.k_panel as u32).min((w.cfg.k_panel_max as u32).saturating_sub(p.fixed));
     p.fixed += pay;
@@ -391,16 +419,17 @@ fn rewind(w: &mut World, view: u32) {
     for e in 0..MAX_ENEMIES {
         if ha.state[e] != st::FREE && hb.state[e] != st::FREE && ha.generation[e] == hb.generation[e] {
             w.view.x[e] += (hb.x[e] - ha.x[e]) * f;
+            w.view.y[e] += (hb.y[e] - ha.y[e]) * f;
             w.view.z[e] += (hb.z[e] - ha.z[e]) * f;
         }
     }
 }
 
 /// Spinge un cerchio fuori dai volumi. Due passate: la seconda sistema gli angoli.
-pub fn collide(m: &Map, x: &mut f32, z: &mut f32, r: f32, player: bool) {
+pub fn collide(m: &Map, x: &mut f32, z: &mut f32, y: f32, r: f32, player: bool) {
     for _ in 0..2 {
         for b in &m.boxes[..m.n_move as usize] {
-            if b.y1 > 1.5 || (!player && b.flags & PLAYER_ONLY != 0) {
+            if b.flags & MOVE == 0 || b.y1 > y + 1.5 || b.y2 < y + 0.3 || (!player && b.flags & PLAYER_ONLY != 0) {
                 continue;
             }
             let (nx, nz) = (x.clamp(b.x1, b.x2), z.clamp(b.z1, b.z2));

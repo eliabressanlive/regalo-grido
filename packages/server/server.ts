@@ -49,8 +49,8 @@ interface Client {
   outView: DataView;
 }
 
-/** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, entrambe le armi, nessun danno. */
-export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number }; posto?: number }
+/** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, due armi, nessun danno; `aperta`: tutta la sede, con tre zone accese. */
+export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number; aperta?: boolean; arma?: string }; posto?: number }
 
 export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_MS }: ServerOptions) {
   const cfg = loadConfig();
@@ -270,9 +270,10 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     partita++;
     sim.x.start_match((Math.random() * 0xffffffff) >>> 0);
     if (prova) {
+      if (prova.aperta) sim.x.open_zones((1 << cfg.mappa.zone.length) - 1, 0b1000101);
       sim.x.jump_to_wave(prova.ondata);
-      const { caricatore, riserva } = cfg.armi[1]!;
-      for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU.set([2, sim.playersU[i * PLAYER_WORDS + P.mag]!, caricatore, sim.playersU[i * PLAYER_WORDS + P.reserve]!, riserva], i * PLAYER_WORDS + P.weapon + 1);
+      const id = prova.arma ? cfg.armi.findIndex((a) => a.id === prova.arma) + 1 : 2, { caricatore, riserva } = cfg.armi[id - 1]!;
+      for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU.set([id, sim.playersU[i * PLAYER_WORDS + P.mag]!, caricatore, sim.playersU[i * PLAYER_WORDS + P.reserve]!, riserva], i * PLAYER_WORDS + P.weapon + 1);
     }
     for (const c of clients) if (c) sendJson(c.ws, { t: 'via' });
   }
