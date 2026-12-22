@@ -1,9 +1,9 @@
 # Risorse
 
-Le armi, la mappa, i Brinati e la grafica sono disegni originali di questo progetto. Da fuori arrivano solo superfici, mani,
-riprese sonore ed effetti, tutti **CC0** (uso libero, anche aziendale, senza obbligo di citazione). Nessun modello di arma vera.
+Le armi, la mappa, i Brinati, gli addobbi e la grafica sono disegni originali di questo progetto. Da fuori arrivano solo superfici, mani,
+oggetti d'arredo generici, riprese sonore ed effetti, tutti **CC0** (uso libero, anche aziendale, senza obbligo di citazione). Nessun modello di arma vera.
 
-`node scripts/risorse.ts <cartella dei materiali scaricati>` li riduce nei file di `assets/` (2,8 MB). Gli originali, 229 MB, non sono nel repository.
+`node scripts/risorse.ts <cartella dei materiali scaricati>` riduce quelli delle armi, `node scripts/risorse-stanze.ts <cartella>` quelli delle stanze. Gli originali, circa 380 MB, non sono nel repository.
 
 | File in `assets/` | Contiene | Origine, tutta CC0 |
 |---|---|---|
@@ -13,12 +13,18 @@ riprese sonore ed effetti, tutti **CC0** (uso libero, anche aziendale, senza obb
 | `effetti.webp` | Vampate, fumo, scintille | OpenGameArt: [Particle Pack](https://opengameart.org/content/particle-pack-80-sprites) (Kenney) |
 | `suoni.bin` | Spari registrati dal vivo | OpenGameArt: [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) (Ben Jaszczak e altri) |
 | | Ricariche e scatti | OpenGameArt: [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) (SpringySpringo), [Handgun reload](https://opengameart.org/content/handgun-reload-sound-effect) e [Shotgun reload](https://opengameart.org/content/shotgun-reload-sound-effects) (zer0_sol), [Equipment clicks III](https://opengameart.org/content/equipment-clicks-iii) (LFA) |
+| `stanze-0.webp`, `stanze-1.webp` | Pavimenti, soffitti, cemento, ghiaccio, cartone, sporco | ambientCG: [Carpet012](https://ambientcg.com/a/Carpet012), [Carpet004](https://ambientcg.com/a/Carpet004), [Terrazzo005](https://ambientcg.com/a/Terrazzo005), [Tiles133D](https://ambientcg.com/a/Tiles133D), [OfficeCeiling001](https://ambientcg.com/a/OfficeCeiling001), [Concrete034](https://ambientcg.com/a/Concrete034), [DiamondPlate008C](https://ambientcg.com/a/DiamondPlate008C), [Ice003](https://ambientcg.com/a/Ice003), [SurfaceImperfections012](https://ambientcg.com/a/SurfaceImperfections012), [Smear002](https://ambientcg.com/a/Smear002), [Cardboard004](https://ambientcg.com/a/Cardboard004), [Fabric028](https://ambientcg.com/a/Fabric028), [PaintedMetal004](https://ambientcg.com/a/PaintedMetal004), [Metal027](https://ambientcg.com/a/Metal027) |
+| | Pavimenti, corteccia, neve, tessuti, ruggine, noce | Poly Haven: [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001), [worn_concrete_floor](https://polyhaven.com/a/worn_concrete_floor), [worn_tile_floor](https://polyhaven.com/a/worn_tile_floor), [herringbone_parquet](https://polyhaven.com/a/herringbone_parquet), [old_linoleum_flooring_01](https://polyhaven.com/a/old_linoleum_flooring_01), [rubber_tiles](https://polyhaven.com/a/rubber_tiles), [laminate_floor_02](https://polyhaven.com/a/laminate_floor_02), [pine_bark](https://polyhaven.com/a/pine_bark), [snow_02](https://polyhaven.com/a/snow_02), [velour_velvet](https://polyhaven.com/a/velour_velvet), [quatrefoil_jacquard_fabric](https://polyhaven.com/a/quatrefoil_jacquard_fabric), [rusty_painted_metal](https://polyhaven.com/a/rusty_painted_metal), [black_walnut_veneer_01](https://polyhaven.com/a/black_walnut_veneer_01) |
+| `oggetti.bin`, `oggetti.webp` | 23 oggetti, alleggeriti | Poly Haven: [SchoolChair_01](https://polyhaven.com/a/SchoolChair_01) (Ethan Place), [modern_arm_chair_01](https://polyhaven.com/a/modern_arm_chair_01) (Vibrant Nordic), [sofa_02](https://polyhaven.com/a/sofa_02) (Kirill Sannikov), [worn_metal_rack](https://polyhaven.com/a/worn_metal_rack) (Luca B), [WetFloorSign_01](https://polyhaven.com/a/WetFloorSign_01) (Fran Calvente), [vintage_microwave](https://polyhaven.com/a/vintage_microwave) (Adam Nekola), [trashbag](https://polyhaven.com/a/trashbag) (Benny Weimer), [garden_gnome](https://polyhaven.com/a/garden_gnome) (Bhargav Kubal), [boombox](https://polyhaven.com/a/boombox) (Thomas Paul Mouilleron), [vintage_suitcase](https://polyhaven.com/a/vintage_suitcase) (Maximilian Schuster), [hand_truck](https://polyhaven.com/a/hand_truck) (Mutanzom3D), [wooden_crate_02](https://polyhaven.com/a/wooden_crate_02) (James Ray Cock, Jurita Burger), [metal_toolbox](https://polyhaven.com/a/metal_toolbox) (Mateusz Sadek), [retro_multimeter](https://polyhaven.com/a/retro_multimeter) (elli moeller), [projector_screen](https://polyhaven.com/a/projector_screen) (PeterM), [Rockingchair_01](https://polyhaven.com/a/Rockingchair_01) (Jorge Camacho), [cardboard_box_01](https://polyhaven.com/a/cardboard_box_01) (Rahul Chaudhary), [korean_fire_extinguisher_01](https://polyhaven.com/a/korean_fire_extinguisher_01) (UM JOORIN), [industrial_storage_cart](https://polyhaven.com/a/industrial_storage_cart) (Jule Bielitz), [wooden_ladder](https://polyhaven.com/a/wooden_ladder) (Miroslav Turura), [rubber_boots](https://polyhaven.com/a/rubber_boots) (L), [Television_01](https://polyhaven.com/a/Television_01) (Gabriel Radić), [tea_set_01](https://polyhaven.com/a/tea_set_01) (James Ray Cock, Rico Cilliers, Jurita Burger) |
 
 | Fatto dal codice | Dove |
 |---|---|
 | Forme delle otto armi, bossoli, torcia | `scripts/forme.ts` |
 | Rinculo, ricariche e movimento delle mani | `packages/client/arma.ts` |
-| Stanze, albero, Brinati, luminarie | `packages/client/scene.ts` |
+| Struttura della sede, vetri, varchi, neve | `scripts/stanze.ts`, luce e materiali in `packages/client/stanze.ts` |
+| Arredi e oggetti unici delle 34 stanze | `scripts/ambienti.ts`, `scripts/arredi.ts`, `scripts/pezzi.ts` |
+| Quadri, cartelli, scritte, brina, rami (`ritagli.webp`) | `scripts/disegni.ts` |
+| Brinati, compagni, lucine | `packages/client/scene.ts` |
 | Gli altri suoni, e il timbro mescolato sotto ogni sparo | `packages/client/audio.ts`. Nessun brano esistente |
 
 Caratteri: quelli del sistema operativo. Librerie: three (MIT), ws (MIT), node-datachannel (MPL-2.0), qrcode-terminal (Apache-2.0).

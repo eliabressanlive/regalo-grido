@@ -2,6 +2,29 @@
 
 Macchina: Intel Core 7 350, grafica integrata Intel, 32 GB, Windows 11. Chrome 159, Edge 159.
 
+## Stanze rifatte, 22/12/2026: stessa scena, 40 s, due misure
+
+`node scripts/bench.ts 40`, con il portatile a batteria e altri programmi aperti: a corrente i tempi sono più bassi.
+
+| Voce | Misura (seconda) | Limite | Esito |
+|---|---|---|---|
+| Frame p50 / p95 / p99 / massimo | 16,7 / 16,9 / 17,2 / 18,0 ms (17,7) | p95 16,6 / p99 20 ms | Sì: 16,7 è il minimo dello schermo a 60 Hz |
+| Frame oltre 30 ms | 0 e 0 | nessuno | Sì |
+| JavaScript per frame, p95 | 4,4 ms (3,6) | 5 ms | Sì, con meno margine |
+| Chiamate di disegno / triangoli | 59 / 282.910 (65 / 273.430) | 150 / 300.000 | Sì. Prima erano 52 / 82.972 |
+| Pausa di memoria più lunga | 1,9 ms (2,0) | 4 ms | Sì, prima sforava |
+| Tick del server p99 | 4,0 ms (3,6) | 4 ms | Al limite. Lo stesso giorno, stessa scena: 1,25 ms. Il server non è cambiato, il portatile era a batteria |
+| Traffico per giocatore | 18,7 KB/s | 40 KB/s | Sì |
+| Avvio | 2,4 s (2,3) | 5 s | Sì. Prima 0,9 s |
+| Da scaricare la prima volta | circa 15 MB | 25 MB | Sì |
+
+**Scheda grafica** (`node scripts/gpu.ts`, 1080p, senza nemici): in media 8,6 ms per frame, nel punto peggiore 13,8 su 16,7. Con le armi rifatte erano 6,3 e 10,9.
+La prima versione delle stanze arrivava a 16,0 e raddoppiava dei frame. Tagliato senza differenze visibili: luci spente saltate, rumore letto da una trama,
+riflessi di fronte approssimati, stanze vicine disegnate per prime, dettagli sotto i 22 cm tolti oltre 6 m e quelli sotto i 65 cm oltre 11 m.
+Il margine è poco: su una scheda più debole il gioco abbassa la risoluzione da solo.
+
+**Rete peggiorata** (80 ms, 3% persi): 62 colpi confermati su 66 in due prove, rientro in 1,18 s.
+
 ## Armi rifatte, 22/12/2026: stessa scena di M3, 60 s
 
 `node scripts/bench.ts 60`, seconda di due misure. Tra parentesi la prima, dove è diversa.

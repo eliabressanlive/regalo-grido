@@ -1,5 +1,21 @@
 # Stato
 
+## Stanze rifatte: superfici, luce e un segno per ognuna
+
+| Cosa | Com'è adesso |
+|---|---|
+| Identità | Ognuna delle 34 stanze ha un oggetto che c'è solo lì: elenco in `scripts/ambienti.ts` |
+| Superfici | 26 materiali fotografici CC0 con rilievo e lucentezza. Spigoli smussati ovunque |
+| Vetri | Brina, colature, aloni e la luce della stanza accanto. Le sagome dei Brinati sono più nette di prima |
+| Luce | Neon che sfarfallano, una luce d'accento per stanza, riflessi su pavimenti bagnati, buio negli angoli e ai bordi dello sguardo |
+| Varchi | Pannelli, bancali e abete caduto al posto dei blocchi |
+
+- **Diciannove arredi nuovi sono ostacoli veri** (`arredi.altri` in `config/mappa.json`): mappa, percorsi e partite con i bot sono stati riprovati.
+- **I modelli dei Brinati non sono stati toccati**, come richiesto. Anche i compagni sono ancora a blocchi.
+- La costruzione si ferma se un arredo intralcia porte, varchi, rastrelliere o pacco, se un ostacolo è invisibile o se qualcosa di esterno entra in una stanza.
+- Con le animazioni ridotte nel sistema operativo i neon non sfarfallano.
+- Per ritoccare la grafica: `node scripts/client.ts` ricostruisce in pochi secondi, `node scripts/foto.ts dist/foto ambienti T3,P6` fotografa le stanze.
+
 ## Armi rifatte: aspetto, movimento e suono
 
 | Cosa | Com'è adesso |
@@ -86,6 +102,7 @@ Servono a scoprire regole rotte, non a dire se il gioco è divertente.
 - **Un secondo PC fisico.** Tutte le prove girano sullo stesso computer, quindi non passano da firewall, switch o Wi-Fi.
   Come farlo: `npm start`, aprire da un altro PC l'indirizzo stampato, premere F3 e leggere la riga `rete`.
 - **I suoni all'orecchio.** Sono validi e non saturano, ma nessuno li ha ancora ascoltati. Vale anche per gli spari registrati e per le ricariche.
+- **Le stanze giocando.** Le ho guardate in fotografia: se sono troppo buie, o se qualche arredo dà fastidio durante un'ondata, si capisce solo in partita.
 - **La sensazione delle armi.** Rinculo, tempi delle ricariche e scosse sono stati guardati in fotografia, non giocati.
 - **Quattro persone vere.** Le prove usano due browser e due bot, oppure quattro client senza grafica.
 - **La difficoltà in gruppo.** I bot cadono quasi sempre tutti insieme e si rialzano di rado (0,4 volte a partita in quattro): non dicono se 30 s e 3,5 s sono i tempi giusti.

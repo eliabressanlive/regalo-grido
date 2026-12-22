@@ -182,7 +182,29 @@
         [29.6, 12.3, 30.2, 15.7],
         [32.9, 12.3, 33.5, 15.7]
       ]
-    }
+    },
+    "nota": "altri: metri veri, già scalati; x e z sono il centro, l lungo x, p lungo z, h altezza",
+    "altri": [
+      { "stanza": "T1", "che": "server", "x": 7.08, "z": 3, "l": 0.7, "p": 4.8, "h": 2.1 },
+      { "stanza": "T2", "che": "banco", "x": 14.6, "z": 3.2, "l": 0.7, "p": 3, "h": 0.95 },
+      { "stanza": "T3", "che": "camino", "x": 15.36, "z": 3.6, "l": 0.55, "p": 2, "h": 1.3 },
+      { "stanza": "T3", "che": "divano", "x": 22.22, "z": 3.7, "l": 0.85, "p": 1.85, "h": 0.75 },
+      { "stanza": "T4", "che": "archivio", "x": 25.7, "z": 8.33, "l": 3.2, "p": 0.4, "h": 2.1 },
+      { "stanza": "T6", "che": "renna", "x": 44.9, "z": 3, "l": 0.8, "p": 1.6, "h": 1.9 },
+      { "stanza": "T7", "che": "slitta", "x": 46.25, "z": 8.7, "l": 1.1, "p": 2.2, "h": 1 },
+      { "stanza": "T7", "che": "bancale", "x": 52.5, "z": 1.2, "l": 0.9, "p": 1.3, "h": 1.5 },
+      { "stanza": "T10", "che": "pupazzo", "x": 8.25, "z": 20.45, "l": 0.9, "p": 0.9, "h": 1.7 },
+      { "stanza": "T14", "che": "fondale", "x": 37.55, "z": 19.2, "l": 0.35, "p": 2.6, "h": 2.2 },
+      { "stanza": "T20", "che": "lavandini", "x": 46.42, "z": 23.2, "l": 0.45, "p": 2.2, "h": 0.9 },
+      { "stanza": "T20", "che": "gabinetti", "x": 48.7, "z": 21.68, "l": 2.6, "p": 0.65, "h": 1.2 },
+      { "stanza": "T23", "che": "orinatoi", "x": 45.5, "z": 23.4, "l": 0.35, "p": 1.8, "h": 1.3 },
+      { "stanza": "T21", "che": "trono", "x": 54.15, "z": 30.45, "l": 1.1, "p": 1.1, "h": 1.9 },
+      { "stanza": "T22", "che": "acquario", "x": 50.2, "z": 25.62, "l": 1.9, "p": 0.55, "h": 1.5 },
+      { "stanza": "T25", "che": "caldaia", "x": 56.3, "z": 24.75, "l": 1.4, "p": 0.8, "h": 2.1 },
+      { "stanza": "P2", "che": "batterie", "x": 60.5, "z": 14.6, "l": 0.6, "p": 1.8, "h": 1.9 },
+      { "stanza": "P6", "che": "cucina", "x": 43.1, "z": 0.42, "l": 3.4, "p": 0.65, "h": 0.95 },
+      { "stanza": "P7", "che": "palline", "x": 45.05, "z": 20.55, "l": 1.1, "p": 1.1, "h": 1.2 }
+    ]
   },
   "rastrelliere": [
     { "arma": "schiaccianoci", "stanza": "T4", "lato": "O", "c": 3.4 },

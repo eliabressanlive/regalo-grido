@@ -7,6 +7,7 @@ import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Net } from './net.ts';
 import { View } from './scene.ts';
+import { loadSite } from './stanze.ts';
 import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
 
 const STEP = 1000 / TICK_HZ;
@@ -21,15 +22,16 @@ const params = new URLSearchParams(location.search);
 const visita = params.has('visita');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const [wasm, config, art, clips] = await Promise.all([
+const [wasm, config, art, clips, site] = await Promise.all([
   fetch('/sim.wasm').then((r) => r.arrayBuffer()),
   fetch('/config.json').then((r) => r.json()) as Promise<Config & { squadra: { id: string; nome: string; colore: string }[] }>,
   loadArt(),
   fetch('/suoni.bin').then((r) => r.arrayBuffer()),
+  loadSite(),
 ]);
 const sim = await Sim.load(wasm, config, visita);
 const canvas = $<HTMLCanvasElement>('vista');
-const view = new View(canvas, sim, config, calm, art);
+const view = new View(canvas, sim, config, calm, art, site);
 const hands = new Hands(config.armi.map((a) => a.id), calm, art);
 if (visita) sim.x.sync_site(sim.site[S.gates]!, 0xffffffff); // il pacco va trovato giocando
 const sound = new Sound(sim, clips);
@@ -861,7 +863,7 @@ Object.assign(window, {
     guarda: (y: number, p = 0) => { yaw = y; pitch = p; },
     vai: (x: number, z: number, floor = 0) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; pu[base + P.floor] = floor; pu[base + P.air] = 0; pf[base + P.vy] = 0; pf[base + P.y] = prevY = sim.x.ground(x, z, floor); },
     stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2, r.floor]; },
-    azzera: () => { allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
+    azzera: () => { maxCalls = maxTris = 0; allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
     impronta: async (n: number) => replayHash(await Sim.load(wasm, config), n),
   },
 });

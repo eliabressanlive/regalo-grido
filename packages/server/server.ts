@@ -67,12 +67,11 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     ['/client.js', ['text/javascript; charset=utf-8', readFileSync(path(ROOT, 'dist', 'client.js'))]],
     ['/sim.wasm', ['application/wasm', wasm]],
     ['/config.json', ['application/json', Buffer.from(JSON.stringify(cfg))]],
-    ['/superfici.webp', ['image/webp', readFileSync(path(ROOT, 'dist', 'superfici.webp'))]],
-    ['/effetti.webp', ['image/webp', readFileSync(path(ROOT, 'dist', 'effetti.webp'))]],
   ]);
   // Il resto si comprime una volta sola, all'avvio.
-  const packed = new Set(['/client.js', '/sim.wasm', '/armi.bin', '/suoni.bin']);
-  for (const f of ['armi.bin', 'suoni.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
+  const packed = new Set(['/client.js', '/sim.wasm', '/armi.bin', '/suoni.bin', '/stanze.bin']);
+  for (const f of ['superfici', 'effetti', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
+  for (const f of ['armi.bin', 'suoni.bin', 'stanze.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
   for (const f of packed) files.get(f)![1] = gzipSync(files.get(f)![1], { level: 6 });
 
   const clients: (Client | null)[] = Array(MAX_PLAYERS).fill(null);

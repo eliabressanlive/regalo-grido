@@ -4,7 +4,9 @@ import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from '
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { build } from 'esbuild';
+import { buildMap } from '../packages/sim/mappa.ts';
 import { forge, FORMS, glove } from './forme.ts';
+import { buildRooms } from './stanze.ts';
 
 process.chdir(join(import.meta.dirname, '..'));
 mkdirSync('dist', { recursive: true });
@@ -21,7 +23,7 @@ await build({
   bundle: true, minify: true, format: 'esm', target: 'es2023', legalComments: 'eof',
 });
 copyFileSync('packages/client/index.html', 'dist/index.html');
-for (const f of ['superfici.webp', 'effetti.webp', 'suoni.bin']) copyFileSync(`assets/${f}`, `dist/${f}`);
+for (const f of ['superfici.webp', 'effetti.webp', 'suoni.bin', 'stanze-0.webp', 'stanze-1.webp', 'oggetti.webp', 'ritagli.webp']) copyFileSync(`assets/${f}`, `dist/${f}`);
 
 // Armi e mani in un file solo: intestazione JSON, poi per ognuna posizioni, normali, tinta e materiale.
 const raw = readFileSync('assets/mani.bin'), cut = (at: number, n: number) => new Int16Array(raw.buffer.slice(raw.byteOffset + at, raw.byteOffset + at + n * 2));
@@ -40,5 +42,10 @@ size.writeUInt32LE(head.length + pad.length);
 const bytes = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 writeFileSync('dist/armi.bin', Buffer.concat([size, head, pad, ...guns.flatMap(({ pack: p }) => [p.position, p.normal, p.tint, p.kind].map(bytes)), ...hands.flatMap(({ pack: p }) => [p.position, p.normal, p.tint, p.kind, p.position2, p.normal2].map(bytes))]));
 
+// La sede: muri, stanze, varchi e mappa del suolo, dalla stessa mappa che usa il gioco.
+const { bytes: site, report } = buildRooms(buildMap(JSON.parse(readFileSync('config/mappa.json', 'utf8'))));
+if (report.length) throw new Error(`arredi fuori posto:\n${report.join('\n')}`);
+writeFileSync('dist/stanze.bin', site);
+
 const kb = (f: string) => `${(statSync(f).size / 1024).toFixed(1)} KB`;
-console.log(`sim.wasm ${kb('dist/sim.wasm')}, client.js ${kb('dist/client.js')}, armi.bin ${kb('dist/armi.bin')}`);
+console.log(`sim.wasm ${kb('dist/sim.wasm')}, client.js ${kb('dist/client.js')}, armi.bin ${kb('dist/armi.bin')}, stanze.bin ${kb('dist/stanze.bin')}`);

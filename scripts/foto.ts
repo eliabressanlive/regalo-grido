@@ -1,5 +1,5 @@
 // Fotografa il gioco: serve a controllare a occhio stanze, sagome, armi e schermate.
-// Uso: node scripts/foto.ts <cartella> <stanze|piani|sede|arsenale|sopra|sagome|schermate|armi|squadra>
+// Uso: node scripts/foto.ts <cartella> <stanze|piani|sede|arsenale|sopra|sagome|schermate|armi|squadra|ambienti|punti> [T1,P6,…] [numero, per lanciarne più d'uno insieme]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServer } from '../packages/server/server.ts';
@@ -7,7 +7,7 @@ import { LIFE, M, P, PHASE, PLAYER_WORDS, S } from '../packages/sim/sim.ts';
 import { CHROME, Page, sleep } from './browser.ts';
 
 const out = process.argv[2] ?? 'dist/foto', what = process.argv[3] ?? 'stanze';
-const PORT = 18_050 + ['stanze', 'sagome', 'schermate', 'armi', 'squadra', 'piani', 'sede', 'arsenale', 'sopra'].indexOf(what) * 5;
+const PORT = 18_050 + ['stanze', 'sagome', 'schermate', 'armi', 'squadra', 'piani', 'sede', 'arsenale', 'sopra', 'ambienti', 'punti'].indexOf(what) * 5 + Number(process.argv[5] ?? 0) * 100;
 mkdirSync(out, { recursive: true });
 const server = await startServer({ port: PORT, udpPort: PORT + 1, ...(what === 'sagome' || what === 'armi' || what === 'squadra' ? { bot: 3, prova: { ondata: 9 } } : what === 'arsenale' ? { prova: { ondata: 6 } } : what === 'sopra' ? { bot: 3, prova: { ondata: 12, aperta: true, arma: 'mezzogiorno' } } : {}) });
 const page = await new Page().open(CHROME!);
@@ -16,7 +16,35 @@ const shot = (name: string) => page.shot(join(out, `${name}.jpg`));
 const quiet = 'document.querySelector("#pausa").hidden = true';
 
 try {
-  if (what === 'stanze') {
+  if (what === 'punti') { // inquadrature a scelta: nome:x,z,piano,direzione,inclinazione;…
+    await page.enter(url('visita'));
+    await page.js(quiet);
+    for (const q of process.argv[4]!.split(';')) {
+      const [name, at] = q.split(':') as [string, string], [x, z, floor, yaw, pitch] = at.split(',');
+      await page.js(`prova.vai(${x}, ${z}, ${floor}); prova.guarda(${yaw}, ${pitch});`);
+      await sleep(400);
+      await shot(name);
+    }
+  } else if (what === 'ambienti') { // ogni stanza da due angoli opposti, a luci accese
+    await page.enter(url('visita'));
+    await page.js(quiet);
+    const only = process.argv[4]?.split(',');
+    for (const r of server.sim.map.rooms) {
+      if (r.over >= 0 || (only && !only.includes(r.id))) continue;
+      const cx = (r.x1 + r.x2) / 2, cz = (r.z1 + r.z2) / 2;
+      const free = [0.6, 1, 1.5, 2].flatMap((e) => [[r.x1 + e, r.z2 - e], [r.x2 - e, r.z1 + e], [r.x1 + e, r.z1 + e], [r.x2 - e, r.z2 - e]] as [number, number][])
+        .filter(([x, z]) => x > r.x1 && x < r.x2 && z > r.z1 && z < r.z2 && !server.sim.map.boxes.some((b) => b.flags & 1 && b.kind !== 'pacco' && b.y1 < r.y + 1.7 && b.y2 > r.y + 0.3 && x > b.x1 - 0.45 && x < b.x2 + 0.45 && z > b.z1 - 0.45 && z < b.z2 + 0.45));
+      const [first] = free, far = free.toSorted((p, q) => Math.hypot(q[0] - first![0], q[1] - first![1]) - Math.hypot(p[0] - first![0], p[1] - first![1]))[0];
+      for (const [k, [x, z]] of [['a', first!], ['b', far!]] as const) {
+        await page.js(`prova.vai(${x}, ${z}, ${r.floor}); prova.guarda(${Math.atan2(x - cx, z - cz)}, -0.06);`);
+        await sleep(150);
+        await page.js('prova.azzera()');
+        await sleep(250);
+        await shot(`${r.id}-${k}`);
+      }
+      console.log(r.id, await page.js('`${prova.stato().disegno} disegni, ${prova.stato().triangoli} triangoli`'));
+    }
+  } else if (what === 'stanze') {
     await page.enter(url('visita'));
     await page.js(quiet);
     for (const [name, room, yaw, dx, dz, pitch] of [
@@ -96,10 +124,11 @@ try {
   } else if (what === 'sagome') {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(400);
-    await page.js(`${quiet}; prova.guarda(Math.PI); prova.guida(2)`);
-    await sleep(500);
-    await page.js('prova.guida(0)');
-    for (let k = 1; k <= 5; k++) { await sleep(900); await shot(`sagome-${k}`); }
+    const { sim } = server, w = (await page.js('prova.stato().id')) * PLAYER_WORDS, o = sim.map.openings.filter((q) => !q.sky && sim.map.rooms[q.room]!.id === (process.argv[4] ?? 'T4'))[0]!;
+    sim.match[M.god] = 1;
+    sim.players[w + P.x] = o.x + o.nx * 3.4 + o.nz * 1.2; sim.players[w + P.z] = o.z + o.nz * 3.4 + o.nx * 1.2;
+    await page.js(`${quiet}; prova.guarda(${Math.atan2(o.nx * 3.4 + o.nz * 1.2, o.nz * 3.4 + o.nx * 1.2)})`);
+    for (let k = 1; k <= 8; k++) { await sleep(1500); await shot(`sagome-${k}`); }
   } else if (what === 'squadra') {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(500);

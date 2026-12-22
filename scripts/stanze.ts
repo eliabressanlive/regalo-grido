@@ -1,0 +1,321 @@
+// Costruisce tutto ciò che nella sede sta fermo: struttura, 34 stanze, varchi, pacco, lucine e mappa del suolo.
+// Il risultato è dist/stanze.bin, che il client carica e disegna senza altri calcoli.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { Color, Vector3 } from 'three';
+import { buildMap, DOOR_H, FLOOR_H, POINT, SILL_H, type Box, type Gate, type GameMap } from '../packages/sim/mappa.ts';
+import { ROOMS } from './ambienti.ts';
+import { cable, carton, DARK, GOLD, GREEN, GREY, HUES, PARTY, RED, STEEL, wreath } from './arredi.ts';
+import { ball, bar, Bucket, cone, cyl, droop, K, lathe, pick, plate, range, ring, rnd, shadeStage, Stage, tube, type P3 } from './pezzi.ts';
+
+const lin = (css: string) => new Color(css).toArray() as P3;
+/** L'albero pende: scostamento dalla base a una certa altezza. Uguale in packages/client/scene.ts. */
+const lean = (y: number): [number, number] => { const k = Math.max(0, y - 1) ** 2 * 0.026; return [k, k * 0.4]; };
+type Rect = [number, number, number, number];
+const minus = (list: Rect[], h: Rect): Rect[] => list.flatMap(([x1, z1, x2, z2]): Rect[] => {
+  const [a, b, c, d] = [Math.max(x1, h[0]), Math.max(z1, h[1]), Math.min(x2, h[2]), Math.min(z2, h[3])];
+  if (a >= c || b >= d) return [[x1, z1, x2, z2]];
+  return ([[x1, z1, x2, b], [x1, d, x2, z2], [x1, b, a, d], [c, b, x2, d]] as Rect[]).filter((q) => q[2] - q[0] > 0.01 && q[3] - q[1] > 0.01);
+});
+
+export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: string[] } {
+  const OUT = map.rooms.length, report: string[] = [], [sx1, sz1, sx2, sz2, mid, landing] = map.stairs, well: Rect = [sx1, sz1, sx2, sz2];
+  const stages = range(OUT + 1).map((i) => new Stage(i)), below = map.rooms.findIndex((r) => r.id === 'T19'), above = map.rooms.findIndex((r) => r.id === 'P1');
+  const inRoom = (x: number, z: number, floor: number) => { const i = map.rooms.findIndex((r) => r.floor === floor && x > r.x1 && x < r.x2 && z > r.z1 && z < r.z2); return i < 0 ? OUT : i; };
+  const voidOver = (i: number) => map.rooms.find((r) => r.over === i), styleOf = (i: number) => ROOMS[map.rooms[i]!.id]!, floorOf = (y: number) => (y > FLOOR_H - 0.3 ? 1 : 0);
+  const shell = (i: number, f: (s: Stage) => void, back: number | null = null) => { const s = stages[i]!; s.shell = true; s.back = back; f(s); s.shell = false; s.back = null; };
+  /** Le due facce di qualcosa che sta su una linea di muro: per ognuna, la sua stanza e +z verso l'interno. */
+  const sides = (v: boolean, c: number, s: number, y: number, f: (st: Stage, room: number, back: number) => void, out = false) => {
+    for (const k of [-1, 1]) {
+      const fl = floorOf(y), room = v ? inRoom(c + k * 0.1, s, fl) : inRoom(s, c + k * 0.1, fl), back = v ? inRoom(c - k * 0.1, s, fl) : inRoom(s, c - k * 0.1, fl);
+      if (room === OUT && !out) continue;
+      shell(room, (st) => st.at(v ? c : s, y, v ? s : c, v ? (k > 0 ? Math.PI / 2 : -Math.PI / 2) : k > 0 ? 0 : Math.PI, () => f(st, room, back)), back);
+    }
+  };
+  const FRAME = '#4b545b';
+
+  // ---- Pavimenti, soffitti, neon ----
+  const lamps = map.rooms.map((r, i) => {
+    const hall = r.over >= 0 ? map.rooms[r.over]! : r, tall = r.over >= 0 || voidOver(i) !== undefined, w = hall.x2 - hall.x1, d = hall.z2 - hall.z1, long = Math.max(w, d), run = tall ? 1.5 : Math.max(0, long / 2 - 1.7);
+    return { x: (hall.x1 + hall.x2) / 2, z: (hall.z1 + hall.z2) / 2, y: tall ? 5.55 : r.y + r.h - 0.42, hx: w >= d ? run : 0, hz: w >= d ? 0 : run, tall };
+  });
+  map.rooms.forEach((r, i) => {
+    const st = styleOf(i), up = voidOver(i), top = r.floor === 0 ? r.h - 0.15 : r.y + r.h, all: Rect[] = [[r.x1, r.z1, r.x2, r.z2]], over = r.over >= 0;
+    shell(i, (s) => {
+      const flat = (rects: Rect[], y: number, up: boolean) => { for (const [x1, z1, x2, z2] of rects) {
+        const w = x2 - x1, d = z2 - z1, ceil = st.soffitto ?? (r.floor === 0 ? 'pannelli' : 'cemento');
+        if (up) s.add(bar(w, 0.02, d), st.suolo, st.tinta ?? '#ffffff', (x1 + x2) / 2, y - 0.01, (z1 + z2) / 2, { k: K.suolo });
+        else s.add(bar(w, 0.02, d), ceil, ceil === 'pannelli' ? '#6d7478' : '#4e5459', (x1 + x2) / 2, y + 0.01, (z1 + z2) / 2);
+      } };
+      if (!over) flat(r.floor === 1 ? minus(all, well) : all, r.y, true);
+      flat(up ? minus(all, [up.x1, up.z1, up.x2, up.z2]) : r.floor === 0 && i === below ? minus(all, well) : all, top, false);
+      const wide = r.x2 - r.x1, deep = r.z2 - r.z1;
+      if ((st.soffitto === 'cemento' || r.floor === 1) && st.soffitto !== 'pannelli' && !up) { // travi a vista
+        const across = wide >= deep, n = Math.max(1, Math.round(Math.max(wide, deep) / 2.6)), L = across ? deep : wide;
+        for (const k of range(n)) { const t = ((k + 0.5) / n) * Math.max(wide, deep), x = across ? r.x1 + t : (r.x1 + r.x2) / 2, z = across ? (r.z1 + r.z2) / 2 : r.z1 + t; if (map.openings.some((o) => o.sky && o.room === i && Math.abs(across ? o.x - x : o.z - z) < 0.95)) continue; s.at(x, top, z, across ? Math.PI / 2 : 0, () => { s.box(L - 0.1, 0.02, 0.16, 0, -0.26, 0, 'ruggine', '#5a4a42', { r: 0.006 }).box(L - 0.1, 0.25, 0.025, 0, -0.25, 0, 'ruggine', '#4f423b', { r: 0 }).box(L - 0.1, 0.02, 0.16, 0, -0.02, 0, 'ruggine', '#5a4a42', { r: 0 }); }); }
+        for (const k of [0.3, 0.42]) s.at((r.x1 + r.x2) / 2, top - 0.34, (r.z1 + r.z2) / 2, across ? 0 : Math.PI / 2, () => { const L2 = across ? wide : deep, W = across ? deep : wide; s.add(cyl(0.03, 0.03, L2 - 0.1, 7, true), 'acciaio', '#59636a', 0, 0, W * k, { rz: Math.PI / 2 }); });
+      }
+      for (const _ of range(st.buchi ?? 0)) { // pannelli caduti: un vano nero, cavi e il pannello che pende
+        const x = r.x1 + 1.2 + Math.floor(rnd(0, Math.max(1, (wide - 2) / 0.6))) * 0.6, z = r.z1 + 1.2 + Math.floor(rnd(0, Math.max(1, (deep - 2) / 0.6))) * 0.6, two = rnd() < 0.5; if (up && x > up.x1 && z > up.z1) continue;
+        s.add(bar(two ? 1.17 : 0.58, 0.004, 0.58), 'liscio', '#050607', x, top - 0.002, z); for (const k of [-1, 1]) s.box(two ? 1.2 : 0.6, 0.012, 0.022, x, top - 0.014, z + k * 0.295, 'vernice', '#8b9296', { r: 0 }).box(0.022, 0.012, 0.6, x + k * (two ? 0.59 : 0.295), top - 0.014, z, 'vernice', '#8b9296', { r: 0 });
+        s.at(x - (two ? 0.56 : 0.28), top - 0.02, z, 0, () => s.box(0.57, 0.018, 0.57, 0.28, -0.012, 0, 'pannelli', '#7b8185', { r: 0.003 }), 1, { rz: -rnd(0.7, 1.35) });
+        for (const q of range(3)) { const a = rnd(-0.2, 0.25), b = rnd(-0.2, 0.2), l = rnd(0.3, 1.1); cable(s, [[x + a, top, z + b], [x + a + 0.05, top - l * 0.6, z + b - 0.04], [x + a + rnd(-0.1, 0.14), top - l, z + b + rnd(-0.1, 0.1)]], pick([DARK, DARK, '#8f2219', '#2f5d8a']), 0.009 + q * 0.002); }
+      }
+      if (over) { // bordo del solaio attorno al vuoto
+        const cx = (r.x1 + r.x2) / 2, cz = (r.z1 + r.z2) / 2; for (const [x, z, L, ry] of [[r.x1, cz, deep, Math.PI / 2], [r.x2, cz, deep, -Math.PI / 2], [cx, r.z1, wide, 0], [cx, r.z2, wide, Math.PI]] as const) s.at(x, FLOOR_H - 0.17, z, ry, () => s.box(L, 0.17, 0.02, 0, 0, 0.01, 'cemento', '#5d6368', { r: 0 }).box(L, 0.035, 0.05, 0, 0.0, 0.025, 'acciaio', '#6b757c', { r: 0.006 }).box(L, 0.035, 0.05, 0, 0.14, 0.025, 'acciaio', '#6b757c', { r: 0.006 }));
+      }
+      // Neon: corpo in lamiera, tubo, griglia. Quelli che tremano pendono da un lato.
+      const L = lamps[i]!, run = Math.max(L.hx, L.hz), n = L.tall ? 2 : 1 + Math.round((run * 2) / 2.7), alongX = L.hx > 0 || L.hz === 0;
+      if (!up) for (const k of range(n)) {
+        const t = n === 1 ? 0 : -run + (2 * run * k) / (n - 1), x = L.x + (alongX ? t : 0), z = L.z + (alongX ? 0 : t), y = L.tall ? 5.55 : top, broken = (st.tremola ?? 0) > 0.5 && k % 2 === 0;
+        if (map.openings.some((o) => o.sky && o.room === i && Math.hypot(o.x - x, o.z - z) < 1.5) || (i === below && x > sx1 - 0.7)) continue;
+        if (L.tall) { s.add(cyl(0.008, 0.008, top - y - 0.3, 5, true), 'liscio', DARK, x, (top + y + 0.3) / 2, z).add(lathe([[0.05, 0.36], [0.08, 0.3], [0.3, 0.12], [0.34, 0], [0.33, 0], [0.28, 0.1], [0.05, 0.27]], 20), 'vernice', '#39444b', x, y, z).add(lathe([[0.27, 0.07], [0.2, 0.03], [0, 0.02]], 16), 'liscio', '#fff2dc', x, y, z, { k: K.neon, e: 3.2 }); continue; }
+        s.at(x, y, z, alongX ? 0 : Math.PI / 2, () => {
+          s.at(broken ? -0.62 : 0, 0, 0, 0, () => { const q = broken ? 0.62 : 0; s.box(1.3, 0.07, 0.24, q, -0.07, 0, 'vernice', '#9aa2a6', { r: 0.014 }).box(1.2, 0.012, 0.15, q, -0.078, 0, 'liscio', '#fff2dc', { r: 0.004, k: K.neon, e: broken ? 1.5 : 2.9 }); for (const m of [-1, 1]) s.box(1.24, 0.035, 0.014, q, -0.1, m * 0.1, 'vernice', '#8b9397', { r: 0.004 }); for (const m of range(6)) s.box(0.006, 0.022, 0.2, q - 0.55 + m * 0.22, -0.1, 0, 'vernice', '#8b9397', { r: 0 }); }, 1, { rz: broken ? -0.2 : 0 });
+          if (broken) cable(s, [[0.6, 0, 0], [0.66, -0.16, 0.02], [0.63, -0.3, 0]], DARK, 0.007);
+        });
+      }
+    });
+  });
+
+  // ---- Muri di vetro, pilastri, ringhiere ----
+  const pillars = new Set<string>();
+  for (const b of map.boxes) {
+    if (b.tag > 0 || b.rooms.length === 0) continue;
+    const v = b.x2 - b.x1 < b.z2 - b.z1, c = v ? (b.x1 + b.x2) / 2 : (b.z1 + b.z2) / 2, [a, z] = v ? [b.z1, b.z2] : [b.x1, b.x2], len = z - a, h = b.y2 - b.y1, m0 = (a + z) / 2, y = b.y1, base = y - FLOOR_H * floorOf(y);
+    if (b.kind === 'vetro') {
+      sides(v, c, m0, y, (s, room) => {
+        s.add(bar(len, h, 0.004), 'liscio', '#ffffff', 0, h / 2, 0.022, { k: K.vetro });
+        if (room === OUT) return;
+        const local = (w: number) => { const k = v ? (inRoom(c + 0.1, m0, floorOf(y)) === room ? -1 : 1) : inRoom(m0, c + 0.1, floorOf(y)) === room ? 1 : -1; return (w - m0) * k; };
+        for (let q = Math.ceil((a + 0.12) / 1.5); q * 1.5 < z - 0.12; q++) s.box(0.055, h, 0.05, local(q * 1.5), 0, 0.045, 'vernice', FRAME, { r: 0.012, muro: true });
+        const low = base < 0.1, trans = 2.72 - base;
+        if (trans > 0.2 && trans < h - 0.1) s.box(len, 0.05, 0.046, 0, trans - 0.025, 0.043, 'vernice', FRAME, { r: 0.01, muro: true });
+        s.box(len, low ? 0.13 : 0.07, low ? 0.062 : 0.056, 0, 0, low ? 0.051 : 0.048, 'vernice', low ? '#363e44' : FRAME, { r: 0.012, muro: true }).box(len, 0.08, 0.056, 0, h - 0.08, 0.048, 'vernice', FRAME, { r: 0.01, muro: true });
+      }, true);
+    } else if (b.kind === 'telaio' && Math.abs(b.x2 - b.x1 - 0.32) < 0.01 && Math.abs(b.z2 - b.z1 - 0.32) < 0.01) {
+      const x = (b.x1 + b.x2) / 2, z0 = (b.z1 + b.z2) / 2, fl = floorOf(y), key = `${x.toFixed(2)},${z0.toFixed(2)},${fl}`;
+      if (pillars.has(key)) continue; pillars.add(key);
+      const col = pick(['#6e7478', '#686e72', '#74797c']), one = (x1: number, z1: number, x2: number, z2: number, i: number) => shell(i, (s) => { s.box(x2 - x1, FLOOR_H, z2 - z1, (x1 + x2) / 2, y, (z1 + z2) / 2, 'cementorotto', col, { r: 0.022 }); });
+      const q = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, k]) => inRoom(x + i! * 0.08, z0 + k! * 0.08, fl)), R = 0.16;
+      const quad = (k: number, i: number) => one(x + (k % 2 ? 0 : -R), z0 + (k > 1 ? 0 : -R), x + (k % 2 ? R : 0), z0 + (k > 1 ? R : 0), i);
+      for (const [p, s2, r1] of [[0, 1, [-R, -R, R, 0]], [2, 3, [-R, 0, R, R]]] as const) {
+        if (q[p] === q[s2]) { if (q[p] !== OUT) one(x + r1[0], z0 + r1[1], x + r1[2], z0 + r1[3], q[p]!); } else for (const k of [p, s2]) if (q[k] !== OUT) quad(k, q[k]!);
+      }
+      for (const i of new Set(q)) if (i !== OUT && base < 0.1) { // zoccolo e un giro di festone su qualche pilastro
+        const r = map.rooms[i]!, ox = x < (r.x1 + r.x2) / 2 ? 1 : -1, oz = z0 < (r.z1 + r.z2) / 2 ? 1 : -1; if (styleOf(i).lucine && rnd() < 0.3) stages[i]!.garland(range(7).map((k): P3 => { const t = k / 6, w = k % 2; return [x + ox * (w ? 0.2 : 0.03), y + 0.5 + t * 2.5, z0 + oz * (w ? 0.03 : 0.2)]; }), { hues: styleOf(i).lucine!, h: 0.2, every: 0.34 });
+      }
+    } else if (b.kind === 'ringhiera') {
+      const gap = 0.2, own = [inRoom(v ? c + gap : m0, v ? m0 : c + gap, 1), inRoom(v ? c - gap : m0, v ? m0 : c - gap, 1)].find((i) => i !== OUT && map.rooms[i]!.over < 0) ?? above, n = Math.max(1, Math.round(len / 1.25));
+      shell(own, (s) => s.at(v ? c : m0, y, v ? m0 : c, v ? Math.PI / 2 : 0, () => {
+        s.add(cyl(0.032, 0.032, len, 12), 'noce', '#5a3d2a', 0, 1.02, 0, { rz: Math.PI / 2 }).box(len, 0.02, 0.05, 0, 0.965, 0, 'vernice', FRAME, { r: 0.005 }); for (const q of [0.2, 0.4, 0.6, 0.8]) s.add(cyl(0.008, 0.008, len, 6, true), 'acciaio', STEEL, 0, q, 0, { rz: Math.PI / 2 });
+        for (const k of range(n + 1)) { const X = Math.max(-len / 2 + 0.03, Math.min(len / 2 - 0.03, -len / 2 + (len * k) / n)); s.box(0.03, 0.97, 0.055, X, 0, 0, 'vernice', FRAME, { r: 0.008 }).box(0.1, 0.014, 0.1, X, 0, 0, 'acciaio', GREY, { r: 0.004 }); }
+        for (const q of range(Math.round(len * 2))) if (rnd() < 0.5) s.add(cone(0.012, rnd(0.06, 0.24), 5), 'ghiaccio', '#a9cbdc', -len / 2 + 0.1 + (q / (len * 2)) * (len - 0.2), 0.9, 0, { rx: Math.PI });
+      }));
+    } else if (b.kind === 'telaio' && b.rooms.includes(below)) { // vano scala: il muro tra le rampe e il fianco chiuso
+      shell(below, (s) => s.box(b.x2 - b.x1, h, b.z2 - b.z1, (b.x1 + b.x2) / 2, y, (b.z1 + b.z2) / 2, 'cemento', '#6b7074', { r: 0.02 }));
+      if (b.rooms.includes(above)) shell(above, (s) => s.box(b.x2 - b.x1 + 0.06, 0.05, b.z2 - b.z1 + 0.06, (b.x1 + b.x2) / 2, b.y2, (b.z1 + b.z2) / 2, 'noce', '#5a3d2a', { r: 0.014 }));
+    }
+  }
+
+  // ---- Porte e aperture ----
+  for (const p of map.portals) {
+    if (p.up) continue;
+    const v = p.x1 === p.x2, c = v ? p.x1 : p.z1, [a, z] = v ? [p.z1, p.z2] : [p.x1, p.x2], r = map.rooms[p.a]!, len = z - a;
+    if (map.boxes.some((b) => b.kind === 'ringhiera' && floorOf(b.y1) === r.floor && (v ? Math.abs((b.x1 + b.x2) / 2 - c) < 0.05 && b.z1 >= a - 0.1 && b.z2 <= z + 0.1 : Math.abs((b.z1 + b.z2) / 2 - c) < 0.05 && b.x1 >= a - 0.1 && b.x2 <= z + 0.1))) continue;
+    const lintel = map.boxes.find((b) => b.kind === 'vetro' && b.y1 > r.y + 2 && (v ? Math.abs((b.x1 + b.x2) / 2 - c) < 0.05 && Math.abs(b.z1 - a) < 0.05 : Math.abs((b.z1 + b.z2) / 2 - c) < 0.05 && Math.abs(b.x1 - a) < 0.05) && floorOf(b.y1) === r.floor), top = (lintel?.y1 ?? r.y + DOOR_H) - r.y;
+    sides(v, c, (a + z) / 2, r.y, (s) => { for (const k of [-1, 1]) s.box(0.075, top, 0.085, k * (len / 2 - 0.0375), 0, 0.0425, 'vernice', '#59636a', { r: 0.014 }); s.box(len, 0.075, 0.085, 0, top - 0.075, 0.0425, 'vernice', '#59636a', { r: 0.014 }).box(len - 0.15, 0.012, 0.075, 0, 0, 0.0375, 'acciaio', GREY, { r: 0.004 }); });
+  }
+  for (const o of map.openings) {
+    const r = map.rooms[o.room]!, st = stages[o.room]!, w = o.half * 2;
+    if (o.sky) { // lucernario sfondato: cielo, vetri rotti, ghiaccioli, neve sotto
+      const y = r.y + FLOOR_H; shell(o.room, (s) => s.at(o.x, y, o.z, 0, () => { s.add(bar(1.4, 0.004, 1.4), 'liscio', '#1c3a66', 0, -0.012, 0, { k: K.sempre, e: 0.6 }); for (const k of [-1, 1]) s.box(1.72, 0.16, 0.14, 0, -0.16, k * 0.79, 'vernice', '#4b545b', { r: 0.02 }).box(0.14, 0.16, 1.44, k * 0.79, -0.16, 0, 'vernice', '#4b545b', { r: 0.02 }); s.box(1.44, 0.03, 0.03, 0.05, -0.06, 0.1, 'vernice', '#4b545b', { r: 0.006, rz: -0.12 }); for (const k of range(9)) { const q = k % 4, t = rnd(-0.6, 0.6), L = rnd(0.12, 0.42); s.at(q < 2 ? (q ? 0.7 : -0.7) : t, -0.03, q < 2 ? t : q === 2 ? 0.7 : -0.7, q < 2 ? (q ? Math.PI : 0) : q === 2 ? Math.PI / 2 : -Math.PI / 2, () => s.add(plate([[0, -0.12], [L, rnd(-0.08, 0.08)], [0, 0.13]], 0.006, 0), 'lucido', '#8fb0bf', 0, 0, 0, { rx: Math.PI / 2 })); } s.icicles(-0.75, -0.76, 0.75, -0.76, -0.15, 9, 0.7).icicles(-0.75, 0.76, 0.75, 0.76, -0.15, 9, 0.5); }));
+      st.snow(1.5, 0.16, 1.3, o.x + 0.1, r.y, o.z); continue;
+    }
+    st.at(o.x, r.y, o.z, o.nx ? (o.nx > 0 ? Math.PI / 2 : -Math.PI / 2) : o.nz > 0 ? 0 : Math.PI, () => shell(o.room, (s) => {
+      const low = o.porta ? 0 : SILL_H, H = DOOR_H - low; for (const k of [-1, 1]) s.box(0.09, H, 0.24, k * (o.half - 0.045), low, 0, 'vernice', '#424b52', { r: 0.018 }); s.box(w, 0.09, 0.24, 0, DOOR_H - 0.09, 0, 'vernice', '#424b52', { r: 0.018 });
+      if (!o.porta) { s.box(w, SILL_H - 0.05, 0.22, 0, 0, 0, 'cementorotto', '#6a7074', { r: 0.02 }).box(w + 0.1, 0.05, 0.34, 0, SILL_H - 0.05, 0.02, 'cemento', '#7c8286', { r: 0.014 }).snow(w * 0.96, 0.13, 0.36, 0, SILL_H - 0.01, -0.04); for (const k of range(10)) { const side = k % 3, L = rnd(0.1, 0.38); s.at(side === 2 ? rnd(-0.7, 0.7) : (side ? 1 : -1) * (o.half - 0.09), side === 2 ? DOOR_H - 0.09 : low + rnd(0.15, H - 0.2), -0.02, 0, () => s.add(plate([[-0.1, 0], [rnd(-0.05, 0.05), L], [0.11, 0]], 0.006, 0), 'lucido', '#93b4c2', 0, 0, 0, { rz: side === 2 ? Math.PI : side ? Math.PI / 2 : -Math.PI / 2 })); } } else s.box(w - 0.1, 0.014, 0.24, 0, 0, 0, 'acciaio', GREY, { r: 0.004 });
+      s.icicles(-o.half + 0.1, 0.1, o.half - 0.1, 0.1, DOOR_H - 0.09, 11, 0.34);
+    }));
+    st.at(o.x, r.y, o.z, o.nx ? (o.nx > 0 ? Math.PI / 2 : -Math.PI / 2) : o.nz > 0 ? 0 : Math.PI, () => { st.snow(w * 1.1, o.porta ? 0.1 : 0.17, 0.95, 0.1, 0, 0.36); st.garland(droop([-o.half - 0.15, DOOR_H + 0.12, 0.09], [o.half + 0.15, DOOR_H + 0.12, 0.09], 0.12), { hues: styleOf(o.room).lucine ?? [0, 5], h: 0.22, every: 0.26 }); });
+  }
+
+  // ---- Scala ----
+  shell(below, (s) => {
+    const N = 12, w = (landing - sx1) / N, h = FLOOR_H / 2 / N, d1 = sz2 - mid, d2 = mid - sz1;
+    for (const k of range(N)) for (const [y, zc, d, face] of [[h * (k + 0.5), (mid + sz2) / 2, d1, -1], [FLOOR_H - h * (k + 0.5), (sz1 + mid) / 2, d2, 1]] as const) {
+      const x = sx1 + (k + 0.5) * w; s.box(w + 0.03, 0.04, d, x, y - 0.04, zc, 'bugnato', '#767f85', { r: 0.008 }).box(0.035, 0.044, d, x + face * (w / 2 - 0.004), y - 0.042, zc, 'vernice', '#b08a2c', { r: 0.008 }).box(0.012, h, d, x + face * (w / 2 - 0.02), y - h, zc, 'vernice', '#343c42', { r: 0 });
+      if ((k * 7) % 5 < 2) s.snow(rnd(0.16, 0.24), 0.05, rnd(0.4, 1), x, y, zc + rnd(-0.4, 0.4));
+    }
+    s.box(sx2 - landing + 0.03, 0.06, sz2 - sz1, (landing + sx2) / 2, FLOOR_H / 2 - 0.06, (sz1 + sz2) / 2, 'bugnato', '#767f85', { r: 0.01 });
+    for (const [y1, y2, z] of [[0.95, 2.95, sz2 - 0.12], [4.95, 2.95, sz1 + 0.12]] as const) { s.add(tube([[sx1 + 0.05, y1, z], [landing, y2, z]], 0.024, 8, 1), 'noce', '#5a3d2a', 0, 0, 0); for (const k of range(4)) { const t = (k + 0.4) / 4; s.add(cyl(0.012, 0.012, 0.12, 6), 'acciaio', GREY, sx1 + (landing - sx1) * t, y1 + (y2 - y1) * t - 0.02, z + (z > mid ? 0.05 : -0.05), { rx: Math.PI / 2 }); } }
+  });
+  stages[below]!.garland(range(9).map((k): P3 => [sx1 + 0.1 + ((landing - sx1) * k) / 8, 1.02 + (2 * k) / 8 - (k % 2) * 0.1, sz2 - 0.14]), { hues: [4, 5] });
+
+  // ---- Lucine attorno alla stanza ----
+  map.rooms.forEach((r, i) => {
+    const hues = styleOf(i).lucine; if (r.over >= 0 || !hues) return;
+    const y = r.y + 3.38, s = stages[i]!, e = 0.13;
+    for (const [x1, z1, x2, z2] of [[r.x1 + e, r.z1 + e, r.x2 - e, r.z1 + e], [r.x1 + e, r.z2 - e, r.x2 - e, r.z2 - e], [r.x1 + e, r.z1 + e, r.x1 + e, r.z2 - e], [r.x2 - e, r.z1 + e, r.x2 - e, r.z2 - e]] as const) {
+      const len = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(len / 2.3)); if (rnd() < 0.16) continue; // qualche lato è caduto
+      for (const k of range(n)) { const t = k / n, u = (k + 1) / n; s.lights(droop([x1 + (x2 - x1) * t, y + rnd(-0.05, 0.05), z1 + (z2 - z1) * t], [x1 + (x2 - x1) * u, y + rnd(-0.05, 0.05), z1 + (z2 - z1) * u], rnd(0.12, 0.34), 5), hues, 0.36, 0.031); }
+    }
+  });
+
+  // ---- Le stanze ----
+  map.rooms.forEach((r, i) => {
+    const s = stages[i]!, mine = map.boxes.filter((b) => b.rooms[0] === i && b.rooms.length === 1), top = r.floor === 0 ? FLOOR_H - 0.15 : FLOOR_H;
+    s.at(0, r.y, 0, 0, () => styleOf(i).arreda({
+      s, r, map, top, lean, desks: mine.filter((b) => b.kind === 'scrivania'), cabinets: mine.filter((b) => b.kind === 'armadio'),
+      new: (che) => { const b = mine.find((q) => q.che === che); if (!b) throw new Error(`${r.id}: manca l'arredo ${che}`); return b; },
+    }));
+  });
+
+  const placed = stages.map((s) => s.volumes.length); // da qui in poi: roba appesa apposta alle pareti
+  // ---- Rastrelliere e dispositivi ----
+  const wall = (q: { x: number; z: number; nx: number; nz: number; room: number; floor: number }, f: (s: Stage) => void) => { const s = stages[q.room]!; s.at(q.x - q.nx * 0.02, q.floor * FLOOR_H, q.z - q.nz * 0.02, Math.atan2(q.nx, q.nz), () => f(s)); };
+  for (const r of map.racks) wall(r, (s) => {
+    s.box(1.56, 0.86, 0.045, 0, 0.92, 0.0225, 'vernice', '#23483a', { r: 0.014 }); for (const k of [-1, 1]) s.box(1.62, 0.05, 0.07, 0, 0.895 + (k > 0 ? 0.86 : 0), 0.035, 'noce', '#4a3020', { r: 0.012 }).box(0.05, 0.9, 0.07, k * 0.795, 0.9, 0.035, 'noce', '#4a3020', { r: 0.012, t: true }).box(0.05, 0.05, 0.1, k * 0.34, 1.27, 0.08, 'acciaio', STEEL, { r: 0.01 });
+    s.garland(droop([-0.82, 1.84, 0.08], [0.82, 1.84, 0.08], 0.08), { hues: [5, 0], h: 0.17, every: 0.2 });
+  });
+  for (const q of map.points) wall(q, (s) => {
+    if (q.kind === POINT.generale) { s.box(1.66, 2.1, 0.3, 0, 0.05, 0.15, 'vernice', '#4a575f', { r: 0.02 }); for (const k of [-1, 1]) { s.box(0.74, 1.86, 0.03, k * 0.39, 0.16, 0.31, 'vernice', '#56646d', { r: 0.012 }); for (const m of range(5)) s.box(0.5, 0.012, 0.02, k * 0.39, 0.3 + m * 0.045, 0.325, 'vernice', '#39444b', { r: 0.004, o: 0 }); s.box(0.03, 0.18, 0.04, k * 0.1, 1.0, 0.335, 'acciaio', STEEL, { r: 0.008 }); } s.card('pericolo', 0.34, 0.34, -0.42, 1.62, 0.33).card('cruscotto', 0.4, 0.42, 0.42, 1.55, 0.33, { k: K.acceso, e: 1.1 }).box(0.16, 0.34, 0.1, 0, 0.98, 0.36, 'vernice', '#a2241a', { r: 0.02 }).box(0.05, 0.3, 0.05, 0, 1.12, 0.43, 'acciaio', STEEL, { r: 0.015, rx: 0.5 }); for (const k of range(4)) s.add(cyl(0.035, 0.035, 1.9, 9, true), 'acciaio', GREY, -0.6 + k * 0.4, 3.1, 0.12); }
+    else if (q.kind === POINT.quadro) { s.box(0.48, 0.65, 0.1, 0, 1, 0.05, 'vernice', '#8a949a', { r: 0.016 }).box(0.34, 0.3, 0.02, 0, 1.2, 0.105, 'lucido', '#141c22', { r: 0.006 }); for (const k of range(4)) s.box(0.05, 0.11, 0.03, -0.12 + k * 0.08, 1.26, 0.12, 'vernice', '#c8ced1', { r: 0.006 }); s.add(cyl(0.045, 0.05, 0.05, 14), 'vernice', '#c79a35', 0, 1.09, 0.12, { rx: Math.PI / 2 }).add(cyl(0.02, 0.02, 2.2, 8, true), 'acciaio', GREY, 0.12, 2.75, 0.05); }
+    else if (q.kind === POINT.timbratrice) { const c = ['#2a5278', '#7a4028', '#3f6a3c', '#5c4076'][q.arg - 1]!; s.box(0.6, 1.45, 0.28, 0, 0, 0.15, 'vernice', c, { r: 0.05 }).box(0.44, 0.34, 0.03, 0, 0.98, 0.295, 'lucido', '#10161a', { r: 0.012 }).card('cruscotto', 0.36, 0.28, 0, 1.15, 0.314, { k: K.acceso, e: 1.2 }).box(0.3, 0.05, 0.05, 0, 0.78, 0.3, 'acciaio', STEEL, { r: 0.012 }).box(0.24, 0.012, 0.03, 0, 0.8, 0.325, 'liscio', '#040506', { r: 0 }).card('targhetta', 0.4, 0.1, 0, 0.6, 0.294); s.at(0.36, 1.5, 0.16, 0.3, () => s.card('fiocco2', 0.2, 0.2, 0, 0, 0)); }
+    else if (q.kind === POINT.trappola) { s.box(0.42, 0.5, 0.1, 0, 1.03, 0.05, 'vernice', '#b8923c', { r: 0.02 }).card('striscia', 0.4, 0.07, 0, 1.47, 0.103).card('pericolo', 0.16, 0.16, 0, 1.12, 0.103).box(0.12, 0.05, 0.05, 0, 1.24, 0.12, 'acciaio', GREY, { r: 0.01 }).box(0.035, 0.2, 0.035, 0, 1.24, 0.17, 'vernice', '#a2241a', { r: 0.012, rx: 0.35 }).add(ball(0.035, 10), 'lucido', '#a2241a', 0, 1.42, 0.21); cable(s, [[0.1, 1.5, 0.05], [0.14, 2.3, 0.04], [0.1, 3.7, 0.05]], DARK, 0.014); }
+    else { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); }
+  });
+
+  // ---- Varchi ----
+  const gates = map.gates.map((g) => {
+    const s = new Stage(g.rooms[0]), v = g.x1 === g.x2, side = (room: number, f: () => void) => { s.room = room; f(); };
+    const across = (x: number, z: number) => (v ? x - g.x : z - g.z), [neg, pos] = g.rooms;
+    const box = map.boxes.find((b) => b.tag > 0 && map.gates[b.tag - 1] === g && b.kind !== 'pacco')!;
+    if (box.kind !== 'ostacolo') s.who = (p, n) => { const k = across(p.x + n.x * 0.15, p.z + n.z * 0.15) > 0; return { solid: s.solid, room: k ? pos : neg, back: k ? neg : pos }; }; else s.room = below;
+    s.at(box.kind === 'ostacolo' ? (box.x1 + box.x2) / 2 : g.x, box.y1, box.kind === 'ostacolo' ? (box.z1 + box.z2) / 2 : g.z, v ? Math.PI / 2 : 0, () => gate(s, g, box, side, v));
+    s.who = null;
+    // Le lucine di un varco se ne vanno con lui: sono piccole sfere accese, non luci fisse.
+    for (let k = 0; k < s.bulbs.length; k += 6) { s.room = g.rooms[0]; s.add(ball(0.02, 6), 'liscio', `#${new Color(...HUES[s.bulbs[k + 5]!]!).getHexString()}`, s.bulbs[k]!, s.bulbs[k + 1]!, s.bulbs[k + 2]!, { k: K.sempre, e: 2 }); }
+    return s;
+  });
+  function gate(s: Stage, g: Gate, b: Box, side: (room: number, f: () => void) => void, v: boolean): void {
+    const L = v ? b.z2 - b.z1 : b.x2 - b.x1, H = b.y2 - b.y1, both = (f: (k: number) => void) => { for (const k of [1, -1]) side(k > 0 ? g.rooms[1] : g.rooms[0], () => s.at(0, 0, 0, k > 0 ? 0 : Math.PI, () => f(k))); };
+    if (b.kind === 'crepa') { s.add(bar(L, H, 0.05), 'liscio', '#ffffff', 0, H / 2, 0, { k: K.vetro }); both((k) => { s.card('crepe', 1.35, 1.35, -0.1 * k, 1.45, 0.03).card('crepe', 0.8, 0.8, 0.25 * k, 0.8, 0.032, { rz: 1.2 }).card('mani', 0.42, 0.42, 0.3 * k, 1.5, 0.034); }); return; }
+    if (b.kind === 'porta') {
+      s.box(L - 0.02, H - 0.02, 0.05, 0, 0.005, 0, 'vernice', '#34505f', { r: 0.01 });
+      both(() => { s.box(L - 0.3, 0.72, 0.012, 0, 0.16, 0.029, 'vernice', '#3f5e6e', { r: 0.005 }).box(L - 0.3, 0.86, 0.012, 0, 1.12, 0.029, 'vernice', '#3f5e6e', { r: 0.005 }).add(cyl(0.013, 0.013, 0.42, 8), 'acciaio', STEEL, L / 2 - 0.16, 1.08, 0.075).box(0.03, 0.03, 0.06, L / 2 - 0.16, 1.24, 0.05, 'acciaio', STEEL, { r: 0.006 }).box(0.03, 0.03, 0.06, L / 2 - 0.16, 0.9, 0.05, 'acciaio', STEEL, { r: 0.006 }).box(0.34, 0.05, 0.03, 0, 2.12, 0.035, 'vernice', DARK, { r: 0.008 }).box(0.24, 0.016, 0.012, 0, 2.137, 0.05, 'liscio', '#ff2a14', { r: 0.002, k: K.sempre, e: 1.6 }); wreath(s, 0, 1.55, 0.03, 0.26); s.snow(L * 0.9, 0.06, 0.16, 0, 0, 0.08); });
+      return;
+    }
+    if (b.kind === 'ostacolo') { // archivi, un tavolo di traverso e i regali di chi era già sceso
+      s.box(0.5, 1.32, 0.62, -0.12, 0, -0.55, 'vernice', '#56646d', { r: 0.014 }).box(0.5, 1.32, 0.62, -0.05, 0, 0.12, 'vernice', '#4c5a52', { r: 0.014, ry: 0.12 }); for (const [z, y] of [[-0.55, 0], [0.12, 0]] as const) for (const k of range(4)) s.box(0.02, 0.29, 0.56, -0.375 + (z > 0 ? 0.06 : 0), y + 0.04 + k * 0.32, z, 'vernice', '#66747d', { r: 0.006 }).box(0.02, 0.02, 0.16, -0.39 + (z > 0 ? 0.06 : 0), y + 0.22 + k * 0.32, z, 'acciaio', STEEL, { r: 0.004 });
+      s.box(0.05, 1.5, b.z2 - b.z1 - 0.1, -0.36, 0.95, 0.12, 'noce', '#6b4a30', { r: 0.014, rx: 0.12, rz: -0.12 }).box(0.62, 0.7, 0.6, 0.02, 0, 0.62, 'cartone', '#8a6a44', { r: 0.012 }).box(0.8, 2.5, b.z2 - b.z1 - 0.06, 0.16, 0, 0, 'liscio', '#0a0c0e', { r: 0.02 }); for (const k of [-1, 1]) s.box(0.05, 0.05, 0.6, -0.3, 1.5 + k * 0.5, 0.1, 'noce', '#5a3d2a', { r: 0.01, rx: 0.12 });
+      s.gift(0.46, 0.36, 0.46, -0.16, 1.32, -0.55, { c: RED, carta: 1, ry: 0.2 }).gift(0.36, 0.3, 0.36, -0.16, 1.7, -0.52, { c: GREEN, ry: 0.6 }); carton(s, 0.5, 0.34, 0.5, 0, 2.0, 0.3, 0.3); s.put('SchoolChair_01', -0.2, 1.32, 0.35, 2.2, 0.9, { rz: 0.5 }); s.garland([[-0.4, 2.3, -0.8], [-0.45, 1.8, -0.2], [-0.4, 1.2, 0.3], [-0.42, 0.7, 0.8]], { hues: PARTY }); s.snow(0.5, 0.1, 1.5, -0.2, 0, 0); return;
+    }
+    s.box(L, H, 0.1, 0, 0, 0, 'cementoliso', '#14191d', { r: 0 });
+    if (g.buy % 3 === 2) both((k) => { // bancali in piedi, inchiodati di traverso
+      for (const q of [-0.42, 0, 0.42]) s.box(0.1, H - 0.1, 0.08, q * (L - 0.2), 0.02, 0.09, 'noce', '#5c4630', { r: 0.008, t: true }); for (const m of range(9)) { const y = 0.05 + (m * (H - 0.16)) / 9; if (m === 5 && k > 0) continue; s.box(L - 0.06, ((H - 0.16) / 9) * 0.72, 0.024, rnd(-0.015, 0.015), y, 0.142, 'noce', m % 3 ? '#80623f' : '#927248', { r: 0.006, rz: rnd(-0.012, 0.012) }); } s.box(L * 1.02, 0.15, 0.03, 0, H * 0.52, 0.17, 'noce', '#9a7a4c', { r: 0.006, rz: 0.32 }); for (const m of [-1, 1]) for (const q of [-0.4, 0.4]) s.add(cyl(0.008, 0.008, 0.02, 6), 'acciaio', STEEL, q * L, H * 0.56 + q * L * 0.32 + m * 0.03, 0.19, { rx: Math.PI / 2 }); s.card('nota', 0.5, 0.125, -0.2, 1.35, 0.19, { rz: -0.08 }); s.garland(droop([-L / 2 + 0.05, H - 0.15, 0.19], [L / 2 - 0.05, H - 0.4, 0.19], 0.3), { hues: PARTY });
+    });
+    else if (g.buy % 3 === 0) both((k) => { // moduli fotovoltaici accatastati
+      const n = Math.max(1, Math.round(L / 1.05)), w = L / n; for (const m of range(n)) s.at(-L / 2 + (m + 0.5) * w, 0.02, 0.1, 0, () => { const h = H - 0.14 - ((m + (k > 0 ? 1 : 0)) % 2) * 0.13; s.box(w - 0.03, h, 0.04, 0, 0, 0.02, 'acciaio', '#a4aeb4', { r: 0.008 }).card('modulo', w - 0.09, h - 0.06, 0, h / 2, 0.042); if ((m + k) % 2 === 0) s.card('crepe', w * 0.7, w * 0.7, 0.05, h * 0.6, 0.044); s.snow(w - 0.05, 0.05, 0.08, 0, h, 0.02); }, 1, { rz: ((m % 2) - 0.5) * 0.035 }); cable(s, droop([-L / 2, 1.5, 0.17], [L / 2, 1.35, 0.17], 0.12), '#b09a68', 0.014); s.snow(L * 0.9, 0.12, 0.3, 0, 0, 0.2); });
+    else both((k) => { // un secondo abete, caduto di traverso
+      s.at(-L / 2 + 0.05, 0.35, 0.12, 0, () => { s.add(tube([[-0.05, -0.05, 0], [L * 0.5, 0.5, 0.02], [L, 1.05, 0]], 0.07, 8), 'corteccia', '#4a3426', 0, 0, 0); }); for (const m of range(34)) { const t = rnd(), y = 0.1 + rnd(0, H - 0.3), len = rnd(0.5, 0.95); s.at(-L / 2 + 0.12 + t * (L - 0.24), y, 0.1 + rnd(0, 0.09), 0, () => s.card('ramo', len, len * 0.6, 0, 0, 0, { rz: rnd(-1.1, 1.1) + (m % 2 ? Math.PI : 0), rx: rnd(-0.35, 0.35), c: rnd() < 0.3 ? '#b8c6c0' : '#d8e0dc' })); } for (const m of range(11)) { const X = rnd(-L / 2 + 0.15, L / 2 - 0.15), y = rnd(0.25, H - 0.25); if (m % 2) s.bauble(X, y, 0.24, rnd(0.05, 0.08), pick([RED, GOLD, '#b0b8bd'])); else s.box(0.05, 0.05, 0.05, X, y, 0.23, 'liscio', pick(['#ff2a14', '#ffa020', '#20d050']), { r: 0.02, k: K.sempre, e: 1.6 }); } s.snow(L * 0.95, 0.12, 0.3, 0, 0, 0.2); void k;
+    });
+  }
+  const shutters = map.gates.map((g) => {
+    if (!g.shutter) return null;
+    const s = new Stage(g.rooms[0]), v = g.x1 === g.x2, L = v ? g.z2 - g.z1 : g.x2 - g.x1, [neg, pos] = g.rooms; s.who = (p, n) => { const k = (v ? p.x + n.x * 0.1 - g.x : p.z + n.z * 0.1 - g.z) > 0; return { solid: s.solid, room: k ? pos : neg, back: k ? neg : pos }; };
+    s.at(g.x, g.floor * FLOOR_H, g.z, v ? Math.PI / 2 : 0, () => { for (const k of range(19)) s.box(L - 0.02, DOOR_H / 19 - 0.006, 0.05, 0, (k * DOOR_H) / 19, 0, 'acciaio', k % 5 === 2 ? '#7c868c' : '#8c969c', { r: 0.018 }); s.box(L, 0.07, 0.08, 0, 0, 0, 'vernice', '#b08a2c', { r: 0.014 }).box(L - 0.02, DOOR_H, 0.016, 0, 0, 0, 'liscio', '#15191c', { r: 0 }); });
+    s.who = null; return s;
+  });
+
+  // ---- Il pacco: centrato, davanti verso +z. La stanza la decide il client. ----
+  const gift = new Stage(255), lid = new Stage(255), PAPER = '#7a140e', RIB = '#c9a24a';
+  gift.box(1.06, 0.54, 0.58, 0, 0, 0, 'damasco', PAPER, { r: 0.014 }).box(0.15, 0.545, 0.6, 0, 0, 0, 'velluto', RIB, { r: 0.006 }).box(1.075, 0.545, 0.13, 0, 0, 0, 'velluto', RIB, { r: 0.006 }).snow(1.5, 0.07, 1.0, 0, 0, 0);
+  lid.box(1.12, 0.13, 0.64, 0, 0, 0, 'damasco', PAPER, { r: 0.016 }).box(0.155, 0.137, 0.655, 0, 0, 0, 'velluto', RIB, { r: 0.006 }).box(1.135, 0.137, 0.135, 0, 0, 0, 'velluto', RIB, { r: 0.006 }); for (const k of [-1, 1]) { lid.add(ring(0.11, 0.03, 16, 6), 'velluto', RIB, k * 0.12, 0.2, 0, { ry: k * 0.45, rz: k * 0.35 }); lid.box(0.09, 0.012, 0.26, k * 0.14, 0.135, 0.12, 'velluto', RIB, { r: 0.004, ry: k * 0.6 }); } lid.add(ball(0.045, 10), 'velluto', RIB, 0, 0.17, 0).snow(0.5, 0.04, 0.3, -0.3, 0.13, 0.05);
+
+  // ---- Fuori: neve e abeti neri, si intravedono dalle finestre rotte ----
+  shell(OUT, (s) => {
+    for (const x of [-5, 65]) for (const z of [-10, 50]) s.add(bar(70, 0.02, 60), 'neve', '#5f7488', x, -0.05, z, { k: K.naturale });
+    for (const k of range(60)) { const a = (k / 60) * 6.283, q = 1 + rnd(0, 0.35), x = 30 + Math.cos(a) * 38 * q, z = 16 + Math.sin(a) * 24 * q, h = rnd(4, 9), wide = (h * 0.8) / 3.4 + 0.2;
+      if (Math.min(...map.rooms.map((r) => Math.hypot(Math.max(r.x1 - x, 0, x - r.x2), Math.max(r.z1 - z, 0, z - r.z2)))) < wide + 1.5) continue; // mai contro le pareti, tanto meno dentro
+      for (const m of range(4)) s.add(cone((h * 0.2 * (4 - m)) / 3.4 + 0.2, h * 0.36, 7), m % 2 ? 'neve' : 'tessuto', m % 2 ? '#4a5a68' : '#0d1a16', x, h * (0.22 + m * 0.21), z); }
+  });
+
+  // ---- Ombre di contatto ----
+  map.rooms.forEach((r, i) => shadeStage(stages[i]!, r.y)); gates.forEach((s, i) => shadeStage(s, map.gates[i]!.floor * FLOOR_H)); shadeStage(gift, 0); shadeStage(lid, -9);
+
+  // ---- Mappa del suolo: 16 punti per metro, piano terra sopra e primo piano sotto ----
+  const G = 1024, PX = 16, ground = new Uint8Array(G * G * 3);
+  const h2 = (x: number, y: number) => { const q = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return q - Math.floor(q); };
+  const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), w = g * g * (3 - 2 * g); return (h2(i, j) * (1 - u) + h2(i + 1, j) * u) * (1 - w) + (h2(i, j + 1) * (1 - u) + h2(i + 1, j + 1) * u) * w; };
+  map.rooms.forEach((r, i) => {
+    if (r.over >= 0) return;
+    const st = styleOf(i), near = stages[i]!.volumes.filter((v) => v[6]! > 0 && v[1]! - r.y < 0.75 && v[4]! - r.y > 0.03), ways = map.openings.filter((o) => o.room === i), R = 0.55;
+    for (let pz = Math.floor(r.z1 * PX); pz < Math.min(512, r.z2 * PX + 1); pz++) for (let px = Math.floor(r.x1 * PX); px < Math.min(G, r.x2 * PX + 1); px++) {
+      const x = (px + 0.5) / PX, z = (pz + 0.5) / PX; let occ = 0, snow = (st.neve ?? 0) * 0.62 * noise(x * 0.8 + i, z * 0.8), wet = (st.bagnato ?? 0.12) * (0.35 + 0.9 * noise(x * 0.55 + 9, z * 0.55 + i));
+      for (const v of near) { const dx = Math.max(v[0]! - x, 0, x - v[3]!), dz = Math.max(v[2]! - z, 0, z - v[5]!); if (dx > R || dz > R) continue; const gap = Math.max(0, v[1]! - r.y), d = Math.hypot(dx, dz) + gap * 0.35, q = Math.max(0, 1 - d / R); occ += q * q * v[6]! * (1 - gap / 0.8) * Math.min(1, 0.3 + (v[4]! - v[1]!) * 1.2) * (gap > 0.4 ? 0.5 : 1); }
+      for (const o of ways) { const dx = x - o.x, dz = z - o.z, along = Math.abs(o.nx ? dz : dx), deep = Math.abs(o.nx ? dx : dz), q = o.sky ? Math.hypot(dx, dz) / 1.5 : Math.hypot(Math.max(0, along - o.half * 0.8) / 0.9, deep / 1.7); snow += Math.max(0, 1 - q) * 1.15; wet += Math.max(0, 1 - q * 0.55) * 0.7; }
+      const at = (px + (pz + r.floor * 512) * G) * 3, q = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 51) * 5;
+      ground[at] = Math.max(ground[at]!, q(1 - 1 / (1 + occ * 1.5))); ground[at + 1] = Math.max(ground[at + 1]!, q(snow)); ground[at + 2] = Math.max(ground[at + 2]!, q(wet));
+    }
+  });
+
+  // ---- Controlli: niente ostacoli invisibili, niente oggetti dove si passa, si compra o nasce il pacco ----
+  for (const b of map.boxes) {
+    if (!['scrivania', 'armadio', 'tronco'].includes(b.kind)) continue;
+    const i = b.rooms[0]!, q = [1e9, 1e9, -1e9, -1e9]; for (const v of stages[i]!.volumes) { const x = (v[0]! + v[3]!) / 2, z = (v[2]! + v[5]!) / 2; if (x > b.x1 && x < b.x2 && z > b.z1 && z < b.z2 && v[1]! < b.y2) { q[0] = Math.min(q[0]!, v[0]!); q[1] = Math.min(q[1]!, v[2]!); q[2] = Math.max(q[2]!, v[3]!); q[3] = Math.max(q[3]!, v[5]!); } }
+    if ((q[2]! - q[0]!) * (q[3]! - q[1]!) < 0.6 * (b.x2 - b.x1) * (b.z2 - b.z1) || q[2]! < q[0]!) report.push(`${map.rooms[i]!.id}: ostacolo invisibile ${b.che ?? b.kind} ${b.x1.toFixed(1)},${b.z1.toFixed(1)}`);
+  }
+  const clear: { room: number; what: string; r: Rect; y: number }[] = [
+    ...map.boxes.filter((b) => b.kind === 'pacco').map((b) => ({ room: b.rooms[0]!, what: 'pacco', r: [b.x1, b.z1, b.x2, b.z2] as Rect, y: 0.7 })),
+    { room: map.rooms.findIndex((r) => r.id === 'P9'), what: 'salto', r: [map.jump[0], map.jump[1], map.jump[0] + 1, map.jump[1] + 0.6], y: 1.9 },
+    ...map.portals.filter((p) => !p.up && map.rooms[p.a]!.over < 0 && map.rooms[p.b]!.over < 0).flatMap((p) => [p.a, p.b].map((room) => ({ room, what: 'varco', r: [Math.min(p.x1, p.x2) - (p.x1 === p.x2 ? 0.7 : -0.1), Math.min(p.z1, p.z2) - (p.z1 === p.z2 ? 0.7 : -0.1), Math.max(p.x1, p.x2) + (p.x1 === p.x2 ? 0.7 : -0.1), Math.max(p.z1, p.z2) + (p.z1 === p.z2 ? 0.7 : -0.1)] as Rect, y: 1.9 }))),
+    ...[...map.racks, ...map.points].map((q) => ({ room: q.room, what: 'punto', r: [q.x + Math.min(0.35 * q.nx, 0.6 * q.nx) - Math.abs(q.nz) * 0.4, q.z + Math.min(0.35 * q.nz, 0.6 * q.nz) - Math.abs(q.nx) * 0.4, q.x + Math.max(0.35 * q.nx, 0.6 * q.nx) + Math.abs(q.nz) * 0.4, q.z + Math.max(0.35 * q.nz, 0.6 * q.nz) + Math.abs(q.nx) * 0.4] as Rect, y: 1.7 })),
+  ];
+  const outside = stages[OUT]!.solid.pos, entered = new Set<string>();
+  for (let i = 0; i < outside.length; i += 3) { const [x, y, z] = [outside[i]!, outside[i + 1]!, outside[i + 2]!]; if (y > 0.6) for (const r of map.rooms) if (r.over < 0 && x > r.x1 + 0.3 && x < r.x2 - 0.3 && z > r.z1 + 0.3 && z < r.z2 - 0.3 && y < r.y + FLOOR_H && y > r.y) entered.add(r.id); }
+  for (const id of entered) report.push(`${id}: qualcosa di fuori è entrato`);
+  for (const c of clear) for (const v of stages[c.room]!.volumes.slice(0, placed[c.room])) { const fy = map.rooms[c.room]!.y; if (v[6]! > 0.4 && v[3]! > c.r[0] + 0.04 && v[0]! < c.r[2] - 0.04 && v[5]! > c.r[1] + 0.04 && v[2]! < c.r[3] - 0.04 && v[4]! - fy > 0.06 && v[1]! - fy < c.y) report.push(`${map.rooms[c.room]!.id}: qualcosa davanti a ${c.what} (${c.r.map((n) => n.toFixed(1))}) → ${v.slice(0, 6).map((n) => n.toFixed(2))}`); }
+
+  // ---- Scrittura ----
+  const parts: Buffer[] = [], meshes: object[] = []; let at = 0;
+  const put = (a: ArrayBufferView) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), pad = (4 - (b.length % 4)) % 4; parts.push(b, Buffer.alloc(pad)); at += b.length + pad; };
+  let fine = 0, medium = 0;
+  const pack = (nome: string, b: Bucket, cut: boolean, volumes: number[][] = []) => {
+    const n = b.own.length; if (!n) return;
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; b.pos.forEach((p, i) => { lo[i % 3] = Math.min(lo[i % 3]!, p); hi[i % 3] = Math.max(hi[i % 3]!, p); });
+    const c = lo.map((l, i) => (l + hi[i]!) / 2), size = Math.max(...lo.map((l, i) => (hi[i]! - l) / 2), 0.01);
+    // Prima le cose grandi, in fondo i dettagli minuti: da lontano il client si ferma a `far`.
+    const big: number[] = [], mid: number[] = [], small: number[] = [], P = (i: number, k: number) => b.pos[i * 3 + k]!;
+    const A = new Vector3(), B = new Vector3(), D = new Vector3(), thin = (i: number, j: number, k: number) => { // gli smussi della struttura: strisce larghe un centimetro
+      A.fromArray(b.pos, i * 3); B.fromArray(b.pos, j * 3).sub(A); D.fromArray(b.pos, k * 3).sub(A); const long = Math.max(B.length(), D.length(), B.distanceTo(D)); return B.cross(D).length() / long < 0.03;
+    };
+    for (let t = 0; t < b.idx.length; t += 3) {
+      const [i, j, k] = [b.idx[t]!, b.idx[t + 1]!, b.idx[t + 2]!], V = volumes[b.own[i]!];
+      const reach = V ? Math.max(V[3]! - V[0]!, V[4]! - V[1]!, V[5]! - V[2]!) : cut ? Math.max(Math.hypot(P(i, 0) - P(j, 0), P(i, 1) - P(j, 1), P(i, 2) - P(j, 2)), Math.hypot(P(k, 0) - P(j, 0), P(k, 1) - P(j, 1), P(k, 2) - P(j, 2))) : thin(i, j, k) ? 0.5 : 9;
+      (reach < 0.22 ? small : reach < 0.65 ? mid : big).push(i, j, k);
+    }
+    b.idx = [...big, ...mid, ...small];
+    const pos = new Int16Array(n * 4), nor = new Int8Array(n * 4), tint = new Uint8Array(b.tint), kind = new Uint8Array(b.kind), uv = new Int16Array(n * 2), idx = n > 65535 ? new Uint32Array(b.idx) : new Uint16Array(b.idx);
+    for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { pos[i * 4 + k] = Math.round(((b.pos[i * 3 + k]! - c[k]!) / size) * 32767); nor[i * 4 + k] = Math.round(b.nor[i * 4 + k]! * 127); } nor[i * 4 + 3] = Math.round(b.nor[i * 4 + 3]! * 127); const m = cut || b.kind[i * 4 + 1] === K.oggetto ? 2 : 40; for (let k = 0; k < 2; k++) { const q = b.uv[i * 2 + k]! / m; if (Math.abs(q) > 1) throw new Error(`${nome}: trama fuori scala ${b.uv[i * 2 + k]}`); uv[i * 2 + k] = Math.round(q * 32767); } }
+    meshes.push({ nome, n, t: b.idx.length, far: [big.length + mid.length, big.length], c, size, cut }); fine += small.length / 3; medium += mid.length / 3; for (const a of [pos, nor, tint, kind, uv, idx]) put(a);
+  };
+  stages.forEach((s, i) => { pack(`stanza:${i}`, s.solid, false, s.volumes); pack(`stanza:${i}`, s.cut, true); });
+  gates.forEach((s, i) => { pack(`varco:${i}`, s.solid, false); pack(`varco:${i}`, s.cut, true); }); shutters.forEach((s, i) => { if (s) pack(`tapparella:${i}`, s.solid, false); });
+  pack('pacco', gift.solid, false); pack('coperchio', lid.solid, false);
+  const bulbs = new Float32Array(stages.flatMap((s) => s.bulbs));
+  const rooms = new Float32Array((OUT + 1) * 24); map.rooms.forEach((r, i) => { const st = styleOf(i), L = lamps[i]!, a = st.accento; rooms.set([L.x, L.y, L.z, st.forza ?? 0.85, ...lin(st.luce), L.hx, ...(a ? [a[0], a[1] + r.y, a[2], a[3], ...lin(a[4])] : [0, -50, 0, 0, 0, 0, 0]), L.hz, r.x1, r.z1, r.x2, r.z2, r.y, r.over >= 0 ? FLOOR_H * 2 : voidOver(i) ? FLOOR_H * 2 : r.floor ? r.y + r.h : r.h - 0.15, voidOver(i) || r.over >= 0 ? 1 : 0, st.tremola ?? 0], i * 24); });
+  rooms.set([0, -50, 0, 0, 0, 0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -40, -40, 100, 80, 0, 30, 0, 0], OUT * 24);
+  put(bulbs); put(rooms); put(ground);
+  const head = Buffer.from(JSON.stringify({ meshes, bulbs: bulbs.length, rooms: OUT + 1, ground: G, hues: HUES })), pad = Buffer.alloc((4 - (head.length % 4)) % 4, 32), size = Buffer.alloc(4); size.writeUInt32LE(head.length + pad.length);
+  const bytes = Buffer.concat([size, head, pad, ...parts]);
+  if (log) { stages.forEach((s, i) => console.log(`${(map.rooms[i]?.id ?? 'fuori').padEnd(5)} solidi ${String(s.solid.idx.length / 3).padStart(6)}  ritagli ${String(s.cut.idx.length / 3).padStart(5)}  lucine ${s.bulbs.length / 6}`)); gates.forEach((s, i) => console.log(`varco ${i} ${s.solid.idx.length / 3} + ${s.cut.idx.length / 3}`)); console.log(`totale ${(bytes.length / 1e6).toFixed(1)} MB, compresso ${(gzipSync(bytes, { level: 6 }).length / 1e6).toFixed(1)} MB`); }
+  if (log) console.log(`dettagli minuti ${fine}, medi ${medium} triangoli`);
+  return { bytes, report };
+}
+
+if (import.meta.main) { // da solo: scrive il file e stampa quanto pesa ogni stanza
+  const { bytes, report } = buildRooms(buildMap(JSON.parse(readFileSync('config/mappa.json', 'utf8'))), true);
+  writeFileSync('dist/stanze.bin', bytes);
+  for (const r of report) console.log('ATTENZIONE', r);
+}
