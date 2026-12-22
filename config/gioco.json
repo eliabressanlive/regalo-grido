@@ -43,7 +43,9 @@
     "recupero": 0.7,
     "portata": 1.5,
     "tempoPannello": 2.4,
-    "tempoScavalco": 1
+    "tempoScavalco": 1,
+    "folataOndata": 5,
+    "zampognaroOndata": 8
   },
   "economia": {
     "iniziale": 400,

@@ -1,15 +1,15 @@
-// Fotografa il gioco: serve a controllare a occhio stanze, sagome, armi e schermate.
-// Uso: node scripts/foto.ts <cartella> <stanze|piani|sede|arsenale|sopra|sagome|schermate|armi|squadra|ambienti|punti> [T1,P6,…] [numero, per lanciarne più d'uno insieme]
+// Fotografa il gioco: serve a controllare a occhio stanze, sagome, armi, schermate e brinati.
+// Uso: node scripts/foto.ts <cartella> <stanze|piani|sede|arsenale|sopra|sagome|schermate|armi|squadra|ambienti|punti|brinati> [T1,P6,…] [numero, per lanciarne più d'uno insieme]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServer } from '../packages/server/server.ts';
-import { LIFE, M, P, PHASE, PLAYER_WORDS, S } from '../packages/sim/sim.ts';
+import { LIFE, M, P, PHASE, PLAYER_WORDS, S, ST } from '../packages/sim/sim.ts';
 import { CHROME, Page, sleep } from './browser.ts';
 
 const out = process.argv[2] ?? 'dist/foto', what = process.argv[3] ?? 'stanze';
-const PORT = 18_050 + ['stanze', 'sagome', 'schermate', 'armi', 'squadra', 'piani', 'sede', 'arsenale', 'sopra', 'ambienti', 'punti'].indexOf(what) * 5 + Number(process.argv[5] ?? 0) * 100;
+const PORT = 18_050 + ['stanze', 'sagome', 'schermate', 'armi', 'squadra', 'piani', 'sede', 'arsenale', 'sopra', 'ambienti', 'punti', 'brinati'].indexOf(what) * 5 + Number(process.argv[5] ?? 0) * 100;
 mkdirSync(out, { recursive: true });
-const server = await startServer({ port: PORT, udpPort: PORT + 1, ...(what === 'sagome' || what === 'armi' || what === 'squadra' ? { bot: 3, prova: { ondata: 9 } } : what === 'arsenale' ? { prova: { ondata: 6 } } : what === 'sopra' ? { bot: 3, prova: { ondata: 12, aperta: true, arma: 'mezzogiorno' } } : {}) });
+const server = await startServer({ port: PORT, udpPort: PORT + 1, ...(what === 'sagome' || what === 'armi' || what === 'squadra' ? { bot: 3, prova: { ondata: 9 } } : what === 'arsenale' ? { prova: { ondata: 6 } } : what === 'sopra' ? { bot: 3, prova: { ondata: 12, aperta: true, arma: 'mezzogiorno' } } : what === 'brinati' ? { prova: { ondata: 9 } } : {}) });
 const page = await new Page().open(CHROME!);
 const url = (q: string) => `http://127.0.0.1:${PORT}/?${q}`;
 const shot = (name: string) => page.shot(join(out, `${name}.jpg`));
@@ -121,6 +121,55 @@ try {
       sim.site[S.lit] = 0b1000011; const c = sim.map.points.find((q) => q.kind === 4 && q.arg === 0)!;
       await go(c.x + c.nx, c.z + c.nz, 0, Math.atan2(c.nx, c.nz)); await use(); await go(9, 9.7, 0, -Math.PI / 2, 0); await shot('luminarie');
     }
+  } else if (what === 'brinati') {
+    await page.enter(url('nome=Foto&trasporto=ws'));
+    await sleep(500);
+    await page.js(quiet);
+    const { sim } = server, id = await page.js('prova.stato().id'), w = id * PLAYER_WORDS;
+    sim.match[M.god] = 1;
+    // IDLE congela i nemici nelle esatte posizioni/pose durante gli scatti.
+    sim.match[M.phase] = PHASE.IDLE;
+    sim.matchF[M.timer] = 1e6;
+    const atrio = sim.map.rooms.find((r) => r.id === 'T12')!;
+    const cx = (atrio.x1 + atrio.x2) / 2, cz = (atrio.z1 + atrio.z2) / 2;
+    const placePlayer = async (px: number, pz: number, yaw: number, pitch = -0.05) => {
+      sim.players[w + P.x] = px; sim.players[w + P.z] = pz; sim.players[w + P.y] = 0; sim.playersU[w + P.floor] = 0;
+      await page.js(`prova.guarda(${yaw}, ${pitch})`);
+      await sleep(350);
+    };
+    const setEnemy = (e: number, kind: number, x: number, z: number, yaw: number, state: number, buff = 0) => {
+      sim.enemies.state[e] = state;
+      sim.enemies.kind[e] = kind;
+      sim.enemies.gen[e] = (sim.enemies.gen[e]! + 1) & 15;
+      sim.enemies.x[e] = x; sim.enemies.z[e] = z; sim.enemies.y[e] = 0;
+      sim.enemies.yaw[e] = yaw;
+      sim.enemies.hp[e] = 100; sim.enemies.max[e] = 100;
+      sim.enemies.buff[e] = buff;
+    };
+    // Zona libera nell'Atrio, tra l'albero e la vetrata sud (sempre dentro le mura!)
+    const rowZ = cz + 2.55;
+    for (let e = 0; e < 32; e++) sim.enemies.state[e] = ST.FREE;
+    setEnemy(0, 0, cx - 1.25, rowZ, Math.PI, ST.CHASE, 0);
+    setEnemy(1, 1, cx, rowZ, Math.PI, ST.CHASE, 0);
+    setEnemy(2, 2, cx + 1.3, rowZ, Math.PI, ST.CHASE, 0);
+    await placePlayer(cx, rowZ + 2.95, 0, -0.05);
+    await shot('brinati-fronte');
+    // Vista 3/4 destra (rimane dentro T12)
+    await placePlayer(cx + 2.2, rowZ + 2.55, Math.atan2(2.2, 2.55), -0.05);
+    await shot('brinati-3q');
+    // Vista profilo
+    await placePlayer(cx - 2.6, rowZ + 0.15, -Math.PI / 2, -0.05);
+    await shot('brinati-profilo');
+    // Vista in azione: Brinato WINDUP, Folata LUNGE, Zampognaro CHANT con buff agli altri
+    setEnemy(0, 0, cx - 1.25, rowZ, Math.PI, ST.WINDUP, 1);
+    setEnemy(1, 1, cx, rowZ - 0.35, Math.PI, ST.LUNGE, 1);
+    setEnemy(2, 2, cx + 1.3, rowZ, Math.PI, ST.CHANT, 0);
+    await placePlayer(cx, rowZ + 2.95, 0, -0.05);
+    await sleep(300);
+    await shot('brinati-azione');
+    // Primo piano Zampognaro frontale
+    await placePlayer(cx + 1.3, rowZ + 2.3, 0, 0.02);
+    await shot('zampognaro-closeup');
   } else if (what === 'sagome') {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(400);

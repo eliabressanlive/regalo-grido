@@ -16,8 +16,7 @@ const env = (t: number, at: number, decay: number) => (t < at ? 0 : Math.exp(-(t
 const ring = (t: number, at: number, hz: number, decay: number) => (t < at ? 0 : Math.sin(TAU * hz * (t - at)) * Math.exp(-(t - at) / decay));
 
 export function recipes(): Record<string, [secs: number, gen: Gen]> {
-  const a = low(0.5), b = low(0.09), c = high(0.35), d = low(0.18), e = low(0.05), g = high(0.5), h = low(0.12), i = low(0.03), j = high(0.6), k = low(0.02), l = low(0.25), m = high(0.3), n = low(0.3);
-  const grains = Array.from({ length: 26 }, (_, q) => [((q * 37) % 100) / 340, 1700 + ((q * 911) % 4200), 0.012 + ((q * 13) % 9) / 300] as const);
+  const a = low(0.5), b = low(0.09), c = high(0.35), d = low(0.18), g = high(0.5), h = low(0.12), i = low(0.03), j = high(0.6), k = low(0.02), n = low(0.3);
   const bells = Array.from({ length: 34 }, (_, q) => [0.25 + q * 0.085 + ((q * 7) % 5) / 90, 3300 + ((q * 577) % 2100)] as const);
   // Carillon del pacco: dodici battute in tre tempi, scritte per questo gioco. Semitoni sopra il La.
   const tune = [[0, 12], [0.5, 19], [1, 15], [1.5, 14], [2.25, 10], [2.5, 12], [3, 7], [3.75, 8], [4.25, 15], [4.5, 11], [5, 12]] as const;
@@ -42,17 +41,9 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     tapparella: [0.8, (t, r) => (((t * 26) % 1) < 0.2 ? 1 : 0.15) * v(r()) * (t < 0.6 ? 0.7 : 0) + ring(t, 0.6, 88, 0.08) * 0.9],
     timbro: [0.6, (t, r) => ring(t, 0, 140, 0.04) * 0.8 + w(r()) * env(t, 0, 0.03) * 2.4 + ring(t, 0.16, 988, 0.16) * 0.22 + ring(t, 0.26, 1319, 0.2) * 0.2],
     sorpresa: [1.7, (t, r) => [0, 3, 7, 10, 14, 19].reduce((m, n, k) => m + ring(t, 0.15 + k * 0.2, 523 * 2 ** (n / 12), 0.22) * 0.2, 0) + o(r()) * Math.min(1, t) * (t < 1.4 ? 0.12 : 0)],
-    scricchiolio: [0.9, (t, r) => q(r()) * (Math.sin(TAU * 17 * t * (1 + t)) > 0.6 ? 0.5 : 0.04) * Math.min(1, t * 3) * env(t, 0.6, 0.12)],
     fusibile: [0.34, (t, r) => a(r()) * env(t, 0, 0.022) * 0.9 + Math.sin(TAU * (130 * t + 14 * (1 - Math.exp(-t * 60)))) * env(t, 0, 0.05) * 0.8 + c(r()) * env(t, 0.012, 0.09) * 0.22],
     schiaccianoci: [0.7, (t, r) => b(r()) * env(t, 0, 0.09) * 4.2 + Math.sin(TAU * (48 * t + 9 * (1 - Math.exp(-t * 30)))) * env(t, 0, 0.13) + ring(t, 0.03, 620, 0.03) * 0.3 + d(r()) * env(t, 0.03, 0.2) * 0.5],
-    corpo: [0.12, (t, r) => g(r()) * env(t, 0, 0.012) * 0.7 + ring(t, 0, 1350, 0.02) * 0.4 + h(r()) * env(t, 0, 0.03) * 1.2],
-    testa: [0.5, (t) => ring(t, 0, 2140, 0.09) * 0.45 + ring(t, 0, 3180, 0.07) * 0.35 + ring(t, 0.004, 4730, 0.05) * 0.25],
-    uccisione: [0.55, (t, r) => grains.reduce((s, [at, hz, dc]) => s + ring(t, at, hz, dc) * 0.17, 0) + e(r()) * env(t, 0, 0.07) * 2.4],
-    strappo: [0.45, (t, r) => (((t * 87) % 1) - 0.5) * env(t, 0, 0.07) * 0.6 + d(r()) * (env(t, 0, 0.05) + env(t, 0.09, 0.08)) * 1.3],
     monta: [0.4, (t, r) => ring(t, 0, 310, 0.03) * 0.7 + ring(t, 0.13, 350, 0.035) * 0.8 + h(r()) * (env(t, 0, 0.02) + env(t, 0.13, 0.02)) * 1.6 + ring(t, 0.15, 3600, 0.08) * 0.12],
-    passo: [0.16, (t, r) => l(r()) * (env(t, 0, 0.025) + env(t, 0.045, 0.03) * 0.8) * 0.8],
-    gemito: [1.3, (t, r) => { const v = Math.sin(Math.PI * Math.min(1, t / 1.3)); return i(r()) * v * 4.5 + Math.sin(TAU * 74 * t + Math.sin(TAU * 5 * t) * 1.6) * v * 0.3 + (((t * 71) % 1) - 0.5) * v * 0.18; }],
-    avviso: [0.42, (t, r) => m(r()) * Math.min(1, t / 0.32) ** 2 * (t > 0.34 ? env(t, 0.34, 0.02) : 1) * 0.5 + Math.sin(TAU * (190 * t + 260 * t * t)) * Math.min(1, t / 0.3) * (t > 0.34 ? env(t, 0.34, 0.03) : 1) * 0.3],
     ferita: [0.5, (t, r) => k(r()) * env(t, 0, 0.08) * 7 + Math.sin(TAU * 62 * t) * env(t, 0, 0.1) * 0.8 + ring(t, 0, 2900, 0.2) * 0.08],
     torcia: [0.22, (t, r) => n(r()) * Math.sin(Math.PI * Math.min(1, t / 0.2)) * 0.5],
     scatto: [0.09, (t, r) => j(r()) * env(t, 0, 0.006) * 0.6 + ring(t, 0.03, 900, 0.012) * 0.4],
@@ -181,9 +172,9 @@ export class Sound {
   }
 
   /** `important`: pericoli vicini. Hanno le voci HRTF e quattro posti che gli altri non possono occupare. */
-  at(name: string, x: number, y: number, z: number, vol = 1, rate = 1, important = false): void {
+  at(name: string, x: number, y: number, z: number, vol = 1, rate = 1, important = false, maxDist = 26): void {
     const feet = y > 3.9 ? 4 : 0, d = Math.hypot(x - this.#x, (feet - this.#y) * 1.5, z - this.#z);
-    if (!this.#ctx || d > 26) return;
+    if (!this.#ctx || d > maxDist) return;
     let pick: Voice | null = null;
     for (let i = important ? 0 : HRTF; i < this.#placed.length - (important ? 0 : 4); i++) if (!this.#placed[i]!.busy) { pick = this.#placed[i]!; break; }
     if (!pick) return;

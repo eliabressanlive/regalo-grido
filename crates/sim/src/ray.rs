@@ -47,22 +47,27 @@ pub fn enemy(v: &View, e: usize, o: [f32; 3], d: [f32; 3]) -> Option<(f32, bool)
     if v.state[e] == st::FREE {
         return None;
     }
+    let (head_y, head_r, body_r, body_h) = match v.kind[e] {
+        kind::FOLATA => (1.42, 0.16, 0.22, 1.28),
+        kind::ZAMPOGNARO => (1.88, 0.20, 0.34, 1.72),
+        _ => (HEAD_Y, HEAD_R, BODY_R, 1.46),
+    };
     let (ex, ez) = (v.x[e] - o[0], v.z[e] - o[2]);
     let (s, c) = v.yaw[e].sin_cos();
     // Chi scavalca è chinato; gli altri camminano con la testa un po' avanti.
     let drop = if v.state[e] == st::CLIMB { 0.25 } else { 0.0 };
-    let (hx, hy, hz) = (ex - s * 0.13, v.y[e] + HEAD_Y - drop - o[1], ez - c * 0.13);
+    let (hx, hy, hz) = (ex - s * 0.13, v.y[e] + head_y - drop - o[1], ez - c * 0.13);
     let t = hx * d[0] + hy * d[1] + hz * d[2];
     let miss = hx * hx + hy * hy + hz * hz - t * t;
-    let head = (t > 0.0 && miss < HEAD_R * HEAD_R).then(|| t - (HEAD_R * HEAD_R - miss).sqrt());
+    let head = (t > 0.0 && miss < head_r * head_r).then(|| t - (head_r * head_r - miss).sqrt());
 
     // Cilindro esatto: con i tiri molto inclinati conta dove si entra, non solo il centro.
     let flat = (d[0] * d[0] + d[2] * d[2]).max(1e-6);
     let tc = (ex * d[0] + ez * d[2]) / flat;
     let off = (ex - d[0] * tc).powi(2) + (ez - d[2] * tc).powi(2);
-    let body = (off < BODY_R * BODY_R).then(|| {
-        let half = ((BODY_R * BODY_R - off) / flat).sqrt();
-        let (low, high) = ((v.y[e] - o[1]) / d[1], (v.y[e] + 1.46 - drop - o[1]) / d[1]);
+    let body = (off < body_r * body_r).then(|| {
+        let half = ((body_r * body_r - off) / flat).sqrt();
+        let (low, high) = ((v.y[e] - o[1]) / d[1], (v.y[e] + body_h - drop - o[1]) / d[1]);
         ((tc - half).max(low.min(high)), (tc + half).min(low.max(high)))
     });
     let body = body.filter(|(near, far)| near <= far && *far > 0.0).map(|(near, _)| near.max(0.0));

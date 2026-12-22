@@ -307,8 +307,9 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     let mut any = false;
     for (e, dmg) in damage.into_iter().enumerate() {
         if dmg > 0.0 {
-            any |= hurt_enemy(w, i, p, e, dmg, heads >> e & 1 != 0, wc.knock);
-            w.en.stagger[e] = w.en.stagger[e].max(wc.pin);
+            let resist = if w.en.kind[e] == kind::ZAMPOGNARO { 0.45 } else { 1.0 };
+            any |= hurt_enemy(w, i, p, e, dmg, heads >> e & 1 != 0, wc.knock * resist);
+            w.en.stagger[e] = w.en.stagger[e].max(wc.pin * resist);
             w.en.slow[e] = w.en.slow[e].max(wc.slow);
         }
     }
@@ -350,10 +351,11 @@ fn hurt_enemy(w: &mut World, i: usize, p: &mut Player, e: usize, dmg: f32, head:
     let (dx, dz) = (w.en.x[e] - p.x, w.en.z[e] - p.z);
     let l = dx.hypot(dz).max(0.1);
     let falloff = (1.0 - l / 9.0).max(0.2);
+    let resist = if w.en.kind[e] == kind::ZAMPOGNARO { 0.45 } else { 1.0 };
     w.en.vx[e] += dx / l * knock * falloff;
     w.en.vz[e] += dz / l * knock * falloff;
     if knock > 2.0 {
-        w.en.stagger[e] = w.en.stagger[e].max(0.35 * falloff);
+        w.en.stagger[e] = w.en.stagger[e].max(0.35 * falloff * resist);
     }
     w.en.hp[e] -= dmg;
     let killed = w.en.hp[e] <= 0.0;

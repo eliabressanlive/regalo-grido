@@ -10,7 +10,7 @@ export const INPUT_HEAD = 6;
 export const EVENT_BYTES = 12;
 export const PLAYER_BYTES = PLAYER_WORDS * 4;
 const OTHER_BYTES = 15;
-const ENEMY_BYTES = 9;
+const ENEMY_BYTES = 10;
 const SITE_BYTES = 64;
 export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES;
 
@@ -137,6 +137,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint8(o + 6, e.state[k]! | (e.gen[k]! << 4));
     v.setUint8(o + 7, Math.max(1, Math.ceil((e.hp[k]! / e.max[k]!) * 255)));
     v.setUint8(o + 8, Math.floor(e.y[k]! * 30 + 0.5)); // come `remember` nel core
+    v.setUint8(o + 9, (e.kind[k]! & 3) | (e.buff[k]! > 0 ? 4 : 0));
     o += ENEMY_BYTES;
     n++;
   }
@@ -157,6 +158,8 @@ export class SnapRing {
   readonly pPitch = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly eState = new Uint8Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eGen = new Uint8Array(SnapRing.SIZE * MAX_ENEMIES);
+  readonly eKind = new Uint8Array(SnapRing.SIZE * MAX_ENEMIES);
+  readonly eBuff = new Uint8Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eX = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eZ = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eY = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
@@ -209,6 +212,9 @@ export class SnapRing {
       this.eGen[at] = sg >> 4;
       this.eHp[at] = v.getUint8(o + 7) / 255;
       this.eY[at] = v.getUint8(o + 8) / 30;
+      const kb = v.getUint8(o + 9);
+      this.eKind[at] = kb & 3;
+      this.eBuff[at] = (kb >>> 2) & 1;
     }
   }
 }
