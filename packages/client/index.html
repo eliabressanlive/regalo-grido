@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BUIO NATALE</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; color: #e8eef4; background: #0b1622; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; }
+  [hidden] { display: none !important; }
+  #vista { display: block; width: 100vw; height: 100vh; }
+  #ingresso { position: fixed; inset: 0; margin: auto; width: min(22rem, calc(100vw - 2rem)); height: fit-content;
+    display: grid; gap: .9rem; padding: 1.75rem; background: #101f2ef2; border: 1px solid #2d4459; border-radius: 6px; }
+  h1 { margin: 0; font-size: 2rem; line-height: 1.1; letter-spacing: .02em; }
+  #ingresso p { margin: 0; color: #a9bccd; }
+  label { display: grid; gap: .3rem; font-size: .9rem; color: #c6d4e0; }
+  input, select, button { font: inherit; padding: .6rem .7rem; border-radius: 4px; border: 1px solid #3b556d; background: #0b1622; color: inherit; }
+  button { background: #ffb454; border-color: #ffb454; color: #22160a; font-weight: 600; cursor: pointer; }
+  :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
+  #messaggio:empty { display: none; }
+  #invito { position: fixed; inset: auto 0 18%; margin: auto; width: fit-content; padding: .5rem 1rem; background: #101f2ed9; border-radius: 4px; pointer-events: none; }
+  #squadra { position: fixed; top: 1rem; right: 1rem; margin: 0; padding: 0; list-style: none; text-align: right; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #squadra li::after { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-left: .5rem; background: var(--colore); }
+  #misure { position: fixed; top: 1rem; left: 1rem; margin: 0; padding: .6rem .8rem; background: #000a; font: 12px/1.5 ui-monospace, Consolas, monospace; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="vista"></canvas>
+<form id="ingresso">
+  <h1>BUIO NATALE</h1>
+  <p>Prova tecnica: una stanza, quattro cubi.</p>
+  <label>Il tuo nome <input id="nome" maxlength="16" autocomplete="off" autofocus></label>
+  <label>Reparto <select id="ruolo"></select></label>
+  <button>Entra</button>
+  <p id="messaggio" role="status"></p>
+</form>
+<div id="invito" hidden>Clicca per guardarti intorno. WASD per muoverti, Maiusc per scattare, F3 per le misure.</div>
+<ul id="squadra"></ul>
+<pre id="misure" hidden></pre>
+<script type="module" src="/client.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+node_modules/
+target/
+dist/
+# La piantina è un documento aziendale: resta sul PC, fuori dal repository.
+WhatsApp Image*

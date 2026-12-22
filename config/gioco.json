@@ -1,0 +1,10 @@
+{
+  "giocatore": {
+    "camminata": 4.2,
+    "scatto": 6.4,
+    "durataScatto": 4.0,
+    "recuperoScatto": 6.0,
+    "accelerazione": 14.0,
+    "raggio": 0.35
+  }
+}

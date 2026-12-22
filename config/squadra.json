@@ -1,0 +1,6 @@
+[
+  { "id": "installazione", "nome": "Installazione", "colore": "#f28c28" },
+  { "id": "it", "nome": "IT", "colore": "#4aa8ff" },
+  { "id": "commerciale", "nome": "Commerciale", "colore": "#e0464b" },
+  { "id": "supply", "nome": "Supply Chain", "colore": "#4fb477" }
+]
