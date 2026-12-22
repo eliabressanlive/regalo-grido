@@ -2,6 +2,31 @@
 
 Macchina: Intel Core 7 350, grafica integrata Intel, 32 GB, Windows 11. Chrome 159, Edge 159.
 
+## M2, 22/12/2026: rete peggiorata apposta
+
+`node scripts/prova-latenza.ts [ritardo] [jitter] [perdita] [ws]`: Chrome spara, Edge corre, con 2 bot e 20 s di misura.
+Il ritardo è andata e ritorno. La latenza misurata è più alta perché comprende la variazione casuale.
+
+| Voce | 80 ms, 3% | 160 ms, 5% | 80 ms, 3%, solo WebSocket |
+|---|---|---|---|
+| Requisito di M2 | Sì | No, solo misura | No, solo misura |
+| Latenza misurata | 98 ms | 190 ms | 142 ms |
+| Colpi visti e confermati | 76 su 78, in tre prove | 26 su 27 | 33 su 35 |
+| Correzioni, la peggiore | 3, di 2,6 cm | 0 | 19, di 32 cm |
+| Frame senza uno snapshot recente | 0,6% | 0,8% | 10,3% |
+| Rialzo | 3,7 s | 3,8 s | 3,8 s |
+
+**Con il solo WebSocket** ogni pacchetto perso blocca i successivi: i nemici vanno a scatti. Serve solo se WebRTC è bloccato,
+e su una rete locale via cavo le perdite sono rare. Il ritardo di visualizzazione ora si adatta, ma non può superare i 200 ms di compensazione.
+
+**Velocità, 60 s con 32 Brinati a 1080p** (`node scripts/bench.ts 60`, seconda di due misure): frame p99 16,9 ms e massimo 17,4,
+JavaScript p95 1,5 ms, tick p99 0,8 ms, nessun frame lungo. Una pausa di memoria su 37 supera i 4 ms (5,4) senza far saltare frame.
+Nella prima misura c'erano 6 frame oltre 30 ms, il peggiore di 297, e due pause oltre il limite (6,6 ms): in due di quei momenti il JavaScript
+durava meno di 1 ms, e in uno rallentava anche il server. Fa pensare di nuovo a qualcosa di esterno, senza prova.
+
+**Corretto grazie alle prove.** In solitaria, l'onda del rialzo automatico spingeva i Brinati nel vano delle finestre, dove restavano bloccati
+tre secondi: 25 casi in 67 partite, ora zero.
+
 ## M1, 22/12/2026: 4 giocatori (3 bot), 32 Brinati, atrio, 1080p, 10 minuti
 
 `node scripts/bench.ts 600`, Chrome con finestra nascosta e altri programmi aperti sul PC.

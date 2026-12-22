@@ -1,12 +1,13 @@
 // Server autoritativo: esegue lo stesso WASM del client e non si fida di ciò che riceve.
+import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join as path } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
-import { M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, Sim, STATS, TICK_HZ } from '../sim/sim.ts';
+import { M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TICK_HZ } from '../sim/sim.ts';
 import { Bot } from '../sim/bot.ts';
-import { CMD_BYTES, INPUT_HEAD, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type RosterEntry, type ServerJson } from '../proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, MOVED, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type RosterEntry, type ServerJson } from '../proto/proto.ts';
 import { loadConfig, ROOT } from './config.ts';
 
 const STEP_MS = 1000 / TICK_HZ;
@@ -15,9 +16,19 @@ const QUEUE = 32;
 /** Comandi accumulabili dopo un ritardo di rete: oltre, chi ne manda troppi non va più veloce. */
 const BURST = 12;
 const MAX_MSG_PER_S = 400;
+/** Chi perde la rete ritrova posto e stato entro questo tempo. */
+const SEAT_MS = 60_000;
+/** Senza segni di vita per tanto così, il collegamento è perso anche se nessuno l'ha chiuso. */
+const SILENCE_MS = 6000;
+
+/** Posto tenuto a chi ha perso la rete, con il suo stato di quel momento. */
+interface Seat { chiave: string; nome: string; ruolo: string; until: number; partita: number; bytes: Uint8Array; stats: Uint32Array }
 
 interface Client {
   id: number;
+  chiave: string;
+  /** Ultimo segno di vita. */
+  heard: number;
   nome: string;
   ruolo: string;
   ws: WebSocket;
@@ -39,9 +50,9 @@ interface Client {
 }
 
 /** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, entrambe le armi, nessun danno. */
-export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number } }
+export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number }; posto?: number }
 
-export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptions) {
+export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_MS }: ServerOptions) {
   const cfg = loadConfig();
   const { squadra } = cfg;
   const ruoli = new Set(squadra.map((r) => r.id));
@@ -59,6 +70,8 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
 
   const clients: (Client | null)[] = Array(MAX_PLAYERS).fill(null);
   const bots: (Bot | null)[] = Array(MAX_PLAYERS).fill(null);
+  const seats: (Seat | null)[] = Array(MAX_PLAYERS).fill(null);
+  let partita = 0;
   const present = (i: number) => clients[i] !== null || bots[i] !== null;
   // Simulazione e invio misurati a parte: servono a capire da dove viene un tick lento.
   const simMs = new Float32Array(1200), botMs = new Float32Array(1200), netMs = new Float32Array(1200), tickMs = new Float32Array(1200);
@@ -99,12 +112,14 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
     for (let id = 0; id < MAX_PLAYERS; id++) {
       const c = clients[id];
       if (c) giocatori.push({ id, nome: c.nome, ruolo: c.ruolo });
+      else if (seats[id]) giocatori.push({ id, nome: seats[id]!.nome, ruolo: seats[id]!.ruolo, via: true });
       else if (bots[id]) giocatori.push({ id, nome: `Bot ${id}`, ruolo: squadra[id % squadra.length]!.id });
     }
     for (const c of clients) if (c) sendJson(c.ws, { t: 'squadra', giocatori });
   };
 
   function onBinary(c: Client, b: Buffer): void {
+    c.heard = performance.now();
     if (++c.msgs > MAX_MSG_PER_S || b.length < INPUT_HEAD) return;
     const type = b[0];
     if (type === MSG.PING && b.length === 9) {
@@ -162,11 +177,46 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
     try { pc?.close(); } catch { /* già chiuso */ }
   }
 
+  /** Il collegamento è caduto: in partita non c'è più, ma il posto resta suo. */
+  function drop(c: Client, code?: number): void {
+    if (clients[c.id] !== c) return;
+    closeRtc(c);
+    if (code) c.ws.close(code); else c.ws.terminate();
+    clients[c.id] = null;
+    const phase = sim.match[M.phase];
+    if (phase === PHASE.PAUSE || phase === PHASE.WAVE) {
+      seats[c.id] = {
+        chiave: c.chiave, nome: c.nome, ruolo: c.ruolo, until: performance.now() + posto, partita,
+        bytes: sim.playerBytes[c.id]!.slice(), stats: sim.stats.slice(c.id * STATS.length, (c.id + 1) * STATS.length),
+      };
+      sim.x.away(c.id);
+    } else vacate(c.id);
+    roster();
+  }
+
+  /** Il posto torna libero. Se non resta nessuno, nemmeno in attesa, la partita finisce qui. */
+  function vacate(id: number): void {
+    seats[id] = null;
+    if (clients.some(Boolean) || seats.some(Boolean)) { sim.x.away(id); return; }
+    for (let i = 0; i < MAX_PLAYERS; i++) { bots[i] = null; sim.x.leave(i); }
+  }
+
+  /** Rimette al suo posto chi rientra. Se intanto è cominciata un'altra partita, vi entra da capo. */
+  function restore(id: number, seat: Seat): void {
+    seats[id] = null;
+    if (seat.partita !== partita) { sim.x.join(id); return; }
+    sim.playerBytes[id]!.set(seat.bytes);
+    sim.stats.set(seat.stats, id * STATS.length);
+    sim.x.back(id);
+  }
+
   wss.on('connection', (ws) => {
     let me: Client | null = null;
     const hello = setTimeout(() => { if (!me) ws.close(); }, 10_000);
     ws.on('error', () => ws.terminate());
+    ws.on('pong', () => { if (me) me.heard = performance.now(); });
     ws.on('message', (data, isBinary) => {
+      if (me && clients[me.id] !== me) return; // posto già passato ad altri
       const buf = data as Buffer;
       if (isBinary) { if (me) onBinary(me, buf); return; }
       if (me && ++me.msgs > MAX_MSG_PER_S) return;
@@ -175,19 +225,27 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
       if (m === null || typeof m !== 'object') return;
 
       if (m.t === 'ciao' && !me) {
-        const id = clients.findIndex((_, i) => !present(i));
+        const mia = typeof m.chiave === 'string' && m.chiave.length === 32 ? m.chiave : '';
+        // Il vecchio collegamento può sembrare ancora vivo: chi ha la chiave lo sostituisce.
+        const old = mia ? clients.find((c) => c?.chiave === mia) : null;
+        if (old) drop(old, MOVED);
+        const mine = mia ? seats.findIndex((s) => s?.chiave === mia) : -1, seat = mine >= 0 ? seats[mine]! : null;
+        const id = seat ? mine : clients.findIndex((_, i) => !present(i) && !seats[i]);
         if (id < 0) { sendJson(ws, { t: 'pieno' }); ws.close(); return; }
-        const nome = String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16) || `Collega ${id + 1}`;
-        const ruolo = ruoli.has(m.ruolo) ? m.ruolo : squadra[id % squadra.length]!.id;
+        const nome = seat?.nome ?? (String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16) || `Collega ${id + 1}`);
+        const ruolo = seat?.ruolo ?? (ruoli.has(m.ruolo) ? m.ruolo : squadra[id % squadra.length]!.id);
         const out = new Uint8Array(SNAP_MAX);
         me = clients[id] = {
-          id, nome, ruolo, ws, pc: null, dc: null,
+          id, nome, ruolo, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'), heard: performance.now(),
           seqs: new Uint32Array(QUEUE), buttons: new Uint16Array(QUEUE), yaws: new Uint16Array(QUEUE), pitches: new Int16Array(QUEUE), views: new Uint32Array(QUEUE),
           head: 0, len: 0, lastQueued: 0, ack: 0, budget: BURST, msgs: 0, out, outView: new DataView(out.buffer),
         };
-        sendJson(ws, { t: 'benvenuto', id });
-        enter(id);
+        if (seat) restore(id, seat);
+        const yaw = seat ? (sim.playersU[id * PLAYER_WORDS + P.yaw]! / 65536) * TAU : undefined;
+        sendJson(ws, { t: 'benvenuto', id, chiave: me.chiave, yaw });
+        if (!seat) enter(id);
         roster();
+        if (sim.match[M.phase] === PHASE.OVER) finish(me);
         if (m.rtc === true) {
           try { openRtc(me); } catch (e) { console.error('WebRTC non disponibile:', (e as Error).message); closeRtc(me); }
         }
@@ -203,17 +261,13 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
     });
     ws.on('close', () => {
       clearTimeout(hello);
-      if (!me) return;
-      closeRtc(me);
-      clients[me.id] = null;
-      sim.x.leave(me.id);
-      if (clients.every((c) => c === null)) for (let i = 0; i < MAX_PLAYERS; i++) if (bots[i]) { bots[i] = null; sim.x.leave(i); }
-      roster();
+      if (me) drop(me);
     });
   });
 
   function begin(): void {
     announced = false;
+    partita++;
     sim.x.start_match((Math.random() * 0xffffffff) >>> 0);
     if (prova) {
       sim.x.jump_to_wave(prova.ondata);
@@ -227,24 +281,35 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
   function enter(id: number): void {
     sim.x.join(id);
     if (sim.match[M.phase] !== PHASE.IDLE) return;
-    for (let i = 0, n = bot; i < MAX_PLAYERS && n > 0; i++) if (!present(i)) { bots[i] = new Bot(sim, i); sim.x.join(i); n--; }
+    for (let i = 0, n = bot; i < MAX_PLAYERS && n > 0; i++) if (!present(i) && !seats[i]) { bots[i] = new Bot(sim, i); sim.x.join(i); n--; }
     begin();
   }
 
-  function finish(): void {
+  /** Riepilogo per tutti, o solo per chi arriva a partita già finita. */
+  function finish(only?: Client): void {
     announced = true;
     const righe = clients.filter((c) => c !== null).map(({ id, nome }) => {
       const s = (k: (typeof STATS)[number]) => sim.stats[id * STATS.length + STATS.indexOf(k)]!;
       return {
         id, nome, uccisioni: s('uccisioni'), teste: s('teste'), colpi: s('colpi'), centri: s('centri'), pannelli: s('pannelli'),
-        kwh: s('kColpi') + s('kUccisioni') + s('kTeste') + s('kPannelli'),
+        rialzi: s('rialzi'), spesi: s('spesi'),
       };
     });
-    for (const c of clients) if (c) sendJson(c.ws, { t: 'fine', ondata: sim.match[M.wave]!, righe });
+    for (const c of only ? [only] : clients) if (c) sendJson(c.ws, { t: 'fine', ondata: sim.match[M.wave]!, righe });
+  }
+
+  function watch(now: number): void {
+    for (const c of clients) if (c) { if (now - c.heard > SILENCE_MS) drop(c); else if (c.ws.readyState === c.ws.OPEN) c.ws.ping(); }
+    let freed = false;
+    for (let i = 0; i < MAX_PLAYERS; i++) if (seats[i] && now > seats[i]!.until) { vacate(i); freed = true; }
+    if (freed) roster();
   }
 
   function step(): void {
     const t0 = performance.now();
+    if (tick % TICK_HZ === 0) watch(t0);
+    // Nessuno collegato ma qualcuno può rientrare: la partita lo aspetta.
+    if (seats.some(Boolean) && !clients.some(Boolean)) { tick++; return; }
     for (const c of clients) {
       if (!c) continue;
       c.budget = Math.min(c.budget + 1, BURST);
@@ -300,7 +365,7 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
     return {
       tick,
       tickMs: spread(tickMs), simMs: spread(simMs), botMs: spread(botMs), invioMs: spread(netMs), lenti: slow,
-      ondata: sim.match[M.wave]!, vivi: sim.match[M.alive]!,
+      ondata: sim.match[M.wave]!, vivi: sim.match[M.alive]!, fase: sim.match[M.phase]!, attesi: seats.filter(Boolean).length,
       giocatori: clients.filter((c) => c !== null).map((c) => ({
         id: c.id, trasporto: c.dc ? 'WebRTC' : 'WebSocket', ack: c.ack, coda: c.len,
         x: sim.players[c.id * PLAYER_WORDS + P.x]!, z: sim.players[c.id * PLAYER_WORDS + P.z]!,
@@ -313,6 +378,8 @@ export async function startServer({ port, udpPort, bot = 0, prova }: ServerOptio
 
   return {
     stats,
+    /** Solo per le prove: lo stato vero della partita. */
+    sim,
     close(): void {
       clearTimeout(timer);
       for (const c of clients) if (c) { closeRtc(c); c.ws.terminate(); }

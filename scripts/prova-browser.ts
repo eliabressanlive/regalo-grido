@@ -39,6 +39,23 @@ try {
   const prints = [replayHash(await Sim.load(readFileSync('dist/sim.wasm'), cfg), N), ...await Promise.all([c, e].map((p) => p.js(`prova.impronta(${N})`)))];
   console.log('impronte Node, Chrome, Edge dopo una partita simulata:', prints);
 
+  // Pagina ricaricata: stesso posto. Poi la scheda duplicata, che ha la stessa chiave: la prima deve fermarsi.
+  const was = await e.js('prova.stato()');
+  await e.load(url('')); // senza nome nell'indirizzo: deve ricordarselo la scheda
+  const word = await e.js('document.querySelector("#entra").textContent + " " + document.querySelector("#nome").value');
+  await e.js('document.querySelector("#entra").click()');
+  await sleep(1500);
+  const again = await e.js('prova.stato()');
+  const key = await e.js('sessionStorage.getItem("buio-natale-posto")');
+  const twin = new WebSocket(url('').replace('http', 'ws').replace(/\/\?.*/, ''));
+  await new Promise((ok) => { twin.onopen = ok; });
+  twin.send(JSON.stringify({ t: 'ciao', nome: '', ruolo: 'it', rtc: false, chiave: JSON.parse(key).chiave }));
+  await sleep(2500); // più del secondo dopo cui riproverebbe
+  const stopped = await e.js('({ perso: prova.stato().perso, testo: document.querySelector("#perso").textContent })');
+  const twinOpen = twin.readyState === WebSocket.OPEN;
+  twin.close();
+  console.log('ricaricata:', { bottone: word, posto: [was.id, again.id], perso: again.perso }, 'scheda doppia:', stopped.testo);
+
   // WebRTC che non si apre mai: dopo 3 s si deve giocare lo stesso.
   await e.cmd('Page.addScriptToEvaluateOnNewDocument', { source: 'RTCPeerConnection.prototype.setRemoteDescription = () => new Promise(() => {});' });
   await e.enter(url('nome=Bloccato&ruolo=supply'));
@@ -55,6 +72,9 @@ try {
   }
   assert.equal(sc.colpi, 9, 'tenere premuto spara una volta sola');
   assert.ok(walked > 2 && walked < 3.4, `W per 0,7 s: ${walked} m`);
+  assert.equal(word, 'Rientra Edge');
+  assert.ok(again.id === was.id && !again.perso, 'ricaricando si deve ritrovare il posto');
+  assert.ok(twinOpen && stopped.perso && /altra scheda/.test(stopped.testo), 'due schede con la stessa chiave non devono contendersi il posto');
   assert.equal(new Set(prints).size, 1, 'Node e browser devono coincidere');
   assert.equal(fb.trasporto, 'WebSocket');
   assert.ok(fb.got > 35, 'dopo il ripiego gli snapshot devono continuare');

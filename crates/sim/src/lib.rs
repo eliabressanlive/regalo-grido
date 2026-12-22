@@ -25,6 +25,8 @@ pub const HISTORY: usize = 32;
 pub const PANELS: u32 = 5;
 pub const DT: f32 = 1.0 / 60.0;
 pub const EYE: f32 = 1.65;
+/// Occhi di chi è a terra.
+pub const EYE_DOWN: f32 = 0.6;
 
 pub mod btn {
     pub const FWD: u32 = 1;
@@ -45,6 +47,14 @@ pub mod phase {
     pub const PAUSE: u32 = 1;
     pub const WAVE: u32 = 2;
     pub const OVER: u32 = 3;
+}
+
+/// Condizione di un giocatore (`Player::alive`).
+pub mod life {
+    pub const DEAD: u32 = 0;
+    pub const UP: u32 = 1;
+    /// A terra: spara, non si muove, i Brinati lo ignorano.
+    pub const DOWN: u32 = 2;
 }
 
 /// Stati di un nemico.
@@ -73,6 +83,8 @@ pub mod ev {
     pub const BUY: u32 = 11; // a giocatore, b arma
     pub const MELEE: u32 = 12; // a giocatore, b colpito
     pub const DENY: u32 = 13; // a giocatore: mancano kWh
+    pub const DOWN: u32 = 14; // a giocatore, b: 1 se si rialza da solo
+    pub const UP: u32 = 15; // a giocatore, b: chi lo ha rialzato, o 255
 }
 
 #[repr(C)]
@@ -126,6 +138,14 @@ pub struct Cfg {
     pub k_panel: f32,
     pub k_panel_max: f32,
     pub fix_secs: f32,
+    // cooperativa
+    pub down_secs: f32,
+    pub aid_secs: f32,
+    pub aid_hp: f32,
+    pub safe_secs: f32,
+    pub solo_lives: f32,
+    pub solo_secs: f32,
+    pub k_aid: f32,
 }
 
 #[repr(C)]
@@ -242,6 +262,18 @@ pub struct Player {
     pub fixed: u32,
     pub yaw: u32,
     pub pitch: i32,
+    /// Secondi rimasti a terra.
+    pub down: f32,
+    /// Avanzamento del rialzo che sto ricevendo, da 0 a 1; `help_t` lo tiene vivo.
+    pub help: f32,
+    pub help_t: f32,
+    /// Secondi di protezione dopo un rialzo o un rientro.
+    pub safe: f32,
+    /// Chi sto rialzando, più uno. Il tempo trascorso è in `fix`.
+    pub helping: u32,
+    /// Rialzi automatici rimasti, per chi gioca da solo.
+    pub lives: u32,
+    pub auto: u32,
 }
 
 #[repr(C)]
@@ -257,6 +289,9 @@ pub struct Stats {
     pub k_heads: u32,
     pub k_panels: u32,
     pub hurts: u32,
+    pub aids: u32,
+    pub downs: u32,
+    pub spent: u32,
 }
 
 #[repr(C)]
@@ -470,6 +505,20 @@ pub extern "C" fn leave(i: usize) {
         enemy::leave(world(), i);
     }
 }
+/// Ha perso la rete: il posto resta suo, ma in partita non c'è.
+#[unsafe(no_mangle)]
+pub extern "C" fn away(i: usize) {
+    if i < MAX_PLAYERS {
+        enemy::away(world(), i);
+    }
+}
+/// È tornato: JavaScript ha già riscritto il suo stato.
+#[unsafe(no_mangle)]
+pub extern "C" fn back(i: usize) {
+    if i < MAX_PLAYERS {
+        enemy::back(world(), i);
+    }
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn start_match(seed: u32) {
     enemy::start_match(world(), seed);
@@ -514,7 +563,7 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0]].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives].iter().for_each(|v| mix(*v));
     }
     for e in 0..MAX_ENEMIES {
         mix(w.en.x[e].to_bits());
@@ -541,6 +590,7 @@ pub(crate) mod tests {
             first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
             slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
             start_kwh: 400.0, k_hit: 8.0, k_kill: 50.0, k_head: 90.0, k_panel: 8.0, k_panel_max: 80.0, fix_secs: 0.7,
+            down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
@@ -576,8 +626,8 @@ pub(crate) mod tests {
         let mut w = test_world();
         enemy::join(&mut w, 0);
         enemy::start_match(&mut w, 7);
-        let (mut torn, mut hurt, mut over) = (0, 0, false);
-        for _ in 0..60 * 180 {
+        let (mut torn, mut hurt, mut downs, mut ups, mut over) = (0, 0, 0, 0, false);
+        for _ in 0..60 * 300 {
             w.cmd[0].view = w.m.tick * 16;
             player::step(&mut w, 0);
             enemy::tick(&mut w);
@@ -585,6 +635,8 @@ pub(crate) mod tests {
                 match e.kind {
                     ev::TORN => torn += 1,
                     ev::HURT => hurt += 1,
+                    ev::DOWN => downs += 1,
+                    ev::UP => ups += 1,
                     ev::OVER => over = true,
                     _ => {}
                 }
@@ -592,7 +644,8 @@ pub(crate) mod tests {
             w.event_n = 0;
         }
         assert_eq!(torn, 5, "i pannelli si strappano uno a uno");
-        assert_eq!(hurt, 3, "due colpi non uccidono, il terzo sì");
+        assert_eq!((downs, ups), (3, 2), "da soli ci si rialza due volte, la terza è finita");
+        assert_eq!(hurt, 3 + 2 + 2, "da sano cade al terzo colpo, da appena rialzato al secondo");
         assert!(over && w.m.phase == phase::OVER);
     }
 

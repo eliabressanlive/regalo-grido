@@ -1,5 +1,5 @@
 // Messaggi binari ad alta frequenza. Quelli rari (ingresso, squadra, segnalazione) sono JSON su WebSocket.
-import { EVENT_WORDS, M, MAX_ENEMIES, MAX_PLAYERS, P, PLAYER_WORDS, ST, type Sim } from '../sim/sim.ts';
+import { EVENT_WORDS, LIFE, M, MAX_ENEMIES, MAX_PLAYERS, P, PLAYER_WORDS, ST, type Sim } from '../sim/sim.ts';
 
 export const MSG = { INPUT: 1, PING: 2, SNAP: 3, PONG: 4, EVENTS: 5 } as const;
 
@@ -18,11 +18,17 @@ const q = (v: number) => Math.max(0, Math.min(65535, Math.round((v + 20) * 512))
 const uq = (v: number) => v / 512 - 20;
 const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 
-export interface RosterEntry { id: number; nome: string; ruolo: string }
-export interface Summary { ondata: number; righe: { id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number; pannelli: number; kwh: number }[] }
+/** `via`: ha perso la rete, il posto resta suo per un po'. */
+export interface RosterEntry { id: number; nome: string; ruolo: string; via?: boolean }
+/** Chiusura del WebSocket: il posto è passato a un'altra scheda con la stessa chiave, non bisogna riprovare. */
+export const MOVED = 4001;
+/** Condizione di un compagno nello snapshot. */
+export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32 } as const;
+export interface Summary { ondata: number; righe: { id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number; pannelli: number; rialzi: number; spesi: number }[] }
 
 export type ServerJson =
-  | { t: 'benvenuto'; id: number }
+  /** `chiave` fa ritrovare il proprio posto; `yaw` c'è solo per chi rientra. */
+  | { t: 'benvenuto'; id: number; chiave: string; yaw?: number }
   | { t: 'squadra'; giocatori: RosterEntry[] }
   | { t: 'pieno' }
   | ({ t: 'fine' } & Summary)
@@ -31,7 +37,7 @@ export type ServerJson =
   | { t: 'ice'; c: string; mid: string };
 
 export type ClientJson =
-  | { t: 'ciao'; nome: string; ruolo: string; rtc: boolean }
+  | { t: 'ciao'; nome: string; ruolo: string; rtc: boolean; chiave?: string }
   | { t: 'rigioca' }
   | { t: 'sdp'; sdp: string; tipo: string }
   | { t: 'ice'; c: string; mid: string }
@@ -59,9 +65,11 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint16(o + 3, q(f[b + P.z]!), true);
     v.setUint16(o + 5, u[b + P.yaw]!, true);
     v.setInt8(o + 7, (u[b + P.pitch]! | 0) >> 8);
-    v.setUint8(o + 8, u[b + P.alive]! | (f[b + P.aim]! > 0.5 ? 2 : 0) | (u[b + P.running]! ? 4 : 0) | (f[b + P.reload]! > 0 ? 8 : 0));
+    const life = u[b + P.alive]!;
+    v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
+      | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0));
     v.setUint8(o + 9, u[b + P.weapon + slot]!);
-    v.setUint8(o + 10, f[b + P.hp]!);
+    v.setUint8(o + 10, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!)); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
     o += OTHER_BYTES;
     n++;
@@ -91,6 +99,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
 export class SnapRing {
   static readonly SIZE = 16;
   readonly tick = new Uint32Array(SnapRing.SIZE);
+  /** 0 assente, 1 in piedi, 2 a terra. */
   readonly pHas = new Uint8Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly pX = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
   readonly pZ = new Float32Array(SnapRing.SIZE * MAX_PLAYERS);
@@ -122,6 +131,7 @@ export class SnapRing {
     for (let k = 0; k < PLAYER_BYTES; k++) own[k] = v.getUint8(15 + k);
     let o = 15 + PLAYER_BYTES;
     this.pHas.fill(0, s * MAX_PLAYERS, (s + 1) * MAX_PLAYERS);
+    this.mates.flags.fill(0);
     for (let n = v.getUint8(o++); n > 0; n--, o += OTHER_BYTES) {
       const i = v.getUint8(o), at = s * MAX_PLAYERS + i;
       this.pX[at] = uq(v.getUint16(o + 1, true));
@@ -129,7 +139,7 @@ export class SnapRing {
       this.pYaw[at] = (v.getUint16(o + 5, true) / 65536) * Math.PI * 2;
       this.pPitch[at] = (v.getInt8(o + 7) / 256) * Math.PI * 2;
       const flags = this.mates.flags[i] = v.getUint8(o + 8);
-      this.pHas[at] = flags & 1;
+      this.pHas[at] = flags & MATE.DOWN ? 2 : flags & MATE.HERE;
       this.mates.weapon[i] = v.getUint8(o + 9);
       this.mates.hp[i] = v.getUint8(o + 10);
       this.mates.kwh[i] = v.getUint16(o + 11, true);

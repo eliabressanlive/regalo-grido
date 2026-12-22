@@ -2,7 +2,7 @@
 
 Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi, grafica e suoni sono fatti per questo progetto.
 
-Ora è a M1: si gioca nella zona di partenza (Atrio, Legale/Finanza, Commerciale FE), a blocchi grigi. Il resto del piano terra esiste e si può visitare.
+Ora è a M2: si gioca in quattro nella zona di partenza (Atrio, Legale/Finanza, Commerciale FE), a blocchi grigi, ci si rialza a vicenda e chi perde la rete rientra al suo posto. Il resto del piano terra esiste e si può visitare.
 
 ## Giocare
 
@@ -20,13 +20,15 @@ Per cambiare porte: `$env:PORT=8090; $env:UDP_PORT=8091; npm start`.
 |---|---|
 | WASD, Maiusc | Muoversi, scattare |
 | Mouse sinistro, destro | Sparare, mirare |
-| F | Riparare (tenere premuto), comprare |
+| F | Riparare o rialzare un collega (tenere premuto), comprare |
 | R, V, Q o rotella | Ricaricare, colpo di torcia, cambiare arma |
 | Esc, F3 | Pausa e opzioni, misure |
 
 La partita parte quando entra il primo giocatore. Per girare tutto il piano terra senza nemici: `http://<indirizzo>:8080/?visita`.
 
 **Se un collega non riesce a entrare:** consenti Node.js nel firewall di Windows per il tipo di rete in uso, usa l'indirizzo della stessa rete del collega e prova con il cavo. Molte Wi-Fi aziendali, soprattutto quelle per ospiti, impediscono ai dispositivi di vedersi.
+
+**Se cade la rete:** il gioco riprova da solo e il posto resta riservato per 60 secondi. Ricaricando la pagina basta premere «Rientra».
 
 ## Cambiare le regole
 
@@ -41,9 +43,13 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, kWh
 | `npm run sim` | Mappa chiusa (un milione di passi), stanze raggiungibili, 200 partite con bot |
 | `npm run bench` | 32 Brinati a 1080p. Fallisce se supera i budget. Da eseguire da solo |
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
-| `npm run test:browser` | Chrome ed Edge dall'IP locale, ripiego su WebSocket |
+| `npm run test:coop` | Quattro client: rialzo, posto riservato, partita in attesa, fine partita |
+| `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |
+| `npm run test:browser` | Chrome ed Edge dall'IP locale, pagina ricaricata, ripiego su WebSocket |
 | `npm run test:suoni` | Suoni validi e senza saturazione |
 | `npm run test:puntatore` | Blocco del mouse, a server acceso. Apre due finestre |
-| `node scripts/foto.ts <cartella> <stanze, sagome, schermate o armi>` | Immagini da guardare a occhio |
+| `node scripts/foto.ts <cartella> <stanze, sagome, schermate, armi o squadra>` | Immagini da guardare a occhio |
+
+Per provare a mano una rete peggiore: `http://<indirizzo>:8080/?ritardo=80&jitter=10&perdita=3`.
 
 Tranne le prime due, richiedono prima `npm run build`. Piano, misure e cose da fare sono in `docs/`.

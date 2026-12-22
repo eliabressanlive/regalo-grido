@@ -24,7 +24,8 @@ fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     [p.x, p.z] = w.map.spawn[i];
     p.stamina = 1.0;
     p.hp = w.cfg.hp;
-    p.alive = 1;
+    p.alive = life::UP;
+    p.lives = if fresh { w.cfg.solo_lives as u32 } else { keep.lives };
     p.weapon = [1, 0];
     p.mag = [start.mag as u32, 0];
     p.reserve = [start.reserve as u32, 0];
@@ -39,8 +40,8 @@ pub fn join(w: &mut World, i: usize) {
     // SAFETY: come sopra.
     w.stats[i] = unsafe { std::mem::zeroed() };
     spawn_player(w, i, true);
-    // A ondata in corso si entra con la prossima.
-    if w.m.phase == phase::WAVE || w.m.phase == phase::OVER {
+    // Durante la prima ondata si entra subito: i colleghi non aprono il link tutti insieme. Poi si aspetta la prossima.
+    if w.m.phase == phase::OVER || (w.m.phase == phase::WAVE && w.m.wave > 1) {
         w.players[i].alive = 0;
     }
 }
@@ -51,6 +52,21 @@ pub fn leave(w: &mut World, i: usize) {
     if w.joined.iter().all(|j| *j == 0) {
         w.m.phase = phase::IDLE;
         w.en.state = [st::FREE; MAX_ENEMIES];
+    }
+}
+
+pub fn away(w: &mut World, i: usize) {
+    w.joined[i] = 0;
+    w.players[i].alive = life::DEAD;
+}
+
+pub fn back(w: &mut World, i: usize) {
+    w.joined[i] = 1;
+    let p = &mut w.players[i];
+    p.safe = w.cfg.safe_secs.max(3.0); // il tempo di capire dove si è
+    (p.help, p.help_t, p.helping, p.fix) = (0.0, 0.0, 0, 0.0);
+    if p.alive == life::DEAD && w.m.phase == phase::PAUSE {
+        spawn_player(w, i, false);
     }
 }
 
@@ -99,6 +115,7 @@ pub fn tick(w: &mut World) {
         return;
     }
     heal(w);
+    ground(w);
     refresh_field(w);
     run_match(w);
     for e in 0..MAX_ENEMIES {
@@ -124,10 +141,75 @@ pub fn remember(w: &mut World) {
 }
 
 fn heal(w: &mut World) {
-    for p in w.players.iter_mut().filter(|p| p.alive != 0 && p.hp < w.cfg.hp) {
+    for p in w.players.iter_mut().filter(|p| p.alive == life::UP && p.hp < w.cfg.hp) {
         p.heal -= DT;
         if p.heal <= 0.0 {
             p.hp = (p.hp + w.cfg.heal_rate * DT).min(w.cfg.hp);
+        }
+    }
+}
+
+/// Chi è a terra: il tempo scorre, tranne mentre qualcuno lo rialza.
+fn ground(w: &mut World) {
+    for i in 0..MAX_PLAYERS {
+        let p = &mut w.players[i];
+        p.safe = (p.safe - DT).max(0.0);
+        if p.alive != life::DOWN {
+            continue;
+        }
+        if p.help_t > 0.0 {
+            p.help_t -= DT;
+            continue;
+        }
+        p.help = 0.0;
+        p.down -= DT;
+        if p.down > 0.0 {
+            continue;
+        }
+        if p.auto != 0 {
+            rise(w, i, 255);
+        } else {
+            p.alive = life::DEAD;
+            let (x, z) = (p.x, p.z);
+            w.event(ev::DEAD, i as u32, 0, x, 1.0, z);
+        }
+    }
+}
+
+fn fall(w: &mut World, i: usize) {
+    let alone = w.joined.iter().sum::<u32>() == 1;
+    let c = w.cfg;
+    let p = &mut w.players[i];
+    p.alive = life::DOWN;
+    p.auto = (alone && p.lives > 0) as u32;
+    p.lives -= p.auto;
+    p.down = if p.auto != 0 { c.solo_secs } else { c.down_secs };
+    (p.vx, p.vz, p.running, p.run_out, p.fix, p.helping, p.help, p.help_t) = (0.0, 0.0, 0, 0.0, 0.0, 0, 0.0, 0.0);
+    let (x, z, auto) = (p.x, p.z, p.auto);
+    w.stats[i].downs += 1;
+    w.event(ev::DOWN, i as u32, auto, x, 1.0, z);
+}
+
+/// `by`: chi lo ha rialzato, 255 se si è rialzato da solo.
+pub fn rise(w: &mut World, i: usize, by: u32) {
+    let c = w.cfg;
+    let p = &mut w.players[i];
+    p.alive = life::UP;
+    p.hp = c.aid_hp;
+    p.heal = c.heal_wait;
+    p.safe = c.safe_secs;
+    (p.down, p.help, p.help_t, p.auto) = (0.0, 0.0, 0.0, 0);
+    let (x, z) = (p.x, p.z);
+    w.event(ev::UP, i as u32, by, x, 1.0, z);
+    // La scossa della batteria tampone fa largo intorno, da soli più che in compagnia.
+    let (reach, push, stop) = if by == 255 { (4.5, 9.0, 1.6) } else { (2.2, 5.0, 0.7) };
+    for e in 0..MAX_ENEMIES {
+        let (dx, dz) = (w.en.x[e] - x, w.en.z[e] - z);
+        let d = dx.hypot(dz).max(0.05);
+        if w.en.state[e] >= st::CHASE && d < reach {
+            w.en.vx[e] += dx / d * push;
+            w.en.vz[e] += dz / d * push;
+            w.en.stagger[e] = w.en.stagger[e].max(stop);
         }
     }
 }
@@ -138,7 +220,7 @@ fn refresh_field(w: &mut World) {
         let i = w.m.field_next as usize % MAX_PLAYERS;
         w.m.field_next += 1;
         let p = w.players[i];
-        if p.alive != 0 && w.nav.goal[i] != nav::cell(p.x, p.z) as u32 {
+        if p.alive == life::UP && w.nav.goal[i] != nav::cell(p.x, p.z) as u32 {
             w.nav.flood(i, p.x, p.z);
             return;
         }
@@ -157,7 +239,8 @@ fn run_match(w: &mut World) {
             }
         }
         phase::WAVE => {
-            if w.joined.iter().zip(&w.players).all(|(j, p)| *j == 0 || p.alive == 0) {
+            // Finisce quando nessuno è in piedi, a meno che chi è solo non stia per rialzarsi.
+            if w.joined.iter().zip(&w.players).all(|(j, p)| *j == 0 || (p.alive != life::UP && p.auto == 0)) {
                 m.phase = phase::OVER;
                 m.timer = 0.0;
                 let wave = m.wave;
@@ -217,7 +300,7 @@ fn place_outside(w: &mut World, e: usize) {
         let pick = ((w.rand() * n as f32) as usize).min(n.saturating_sub(1));
         let Some((o, g)) = w.map.open[..w.map.n_open as usize].iter().enumerate().filter(|(_, o)| o.active != 0).nth(pick) else { return };
         let queue = (0..MAX_ENEMIES).filter(|k| matches!(w.en.state[*k], st::OUTSIDE | st::TEAR) && w.en.open[*k] == o as u32).count();
-        let near = w.players.iter().filter(|p| p.alive != 0).map(|p| (p.x - g.x).hypot(p.z - g.z)).fold(40.0, f32::min);
+        let near = w.players.iter().filter(|p| p.alive == life::UP).map(|p| (p.x - g.x).hypot(p.z - g.z)).fold(40.0, f32::min);
         let score = queue as f32 * 4.0 + near;
         if score < best.0 {
             best = (score, o);
@@ -319,7 +402,7 @@ fn think(w: &mut World, e: usize) {
                 let (dx, dz) = (w.players[i].x - x, w.players[i].z - z);
                 face(w, e, dx, dz);
                 if w.en.timer[e] <= 0.0 {
-                    if dx.hypot(dz) < c.reach && w.players[i].alive != 0 {
+                    if dx.hypot(dz) < c.reach && w.players[i].alive == life::UP {
                         strike(w, i, x, z);
                     }
                     w.en.state[e] = st::RECOVER;
@@ -354,7 +437,7 @@ fn start_climb(w: &mut World, e: usize) {
 }
 
 fn near_player(w: &World, x: f32, z: f32, r: f32) -> Option<usize> {
-    (0..MAX_PLAYERS).find(|i| w.players[*i].alive != 0 && (w.players[*i].x - x).hypot(w.players[*i].z - z) < r)
+    (0..MAX_PLAYERS).find(|i| w.players[*i].alive == life::UP && (w.players[*i].x - x).hypot(w.players[*i].z - z) < r)
 }
 
 fn windup(w: &mut World, e: usize, back: u32) {
@@ -362,6 +445,7 @@ fn windup(w: &mut World, e: usize, back: u32) {
         w.en.target[e] = i as u32;
     }
     w.en.back[e] = back;
+    w.en.check_t[e] = 0.0;
     w.en.state[e] = st::WINDUP;
     w.en.timer[e] = w.cfg.windup;
     let (x, z) = (w.en.x[e], w.en.z[e]);
@@ -370,18 +454,17 @@ fn windup(w: &mut World, e: usize, back: u32) {
 
 fn strike(w: &mut World, i: usize, x: f32, z: f32) {
     let c = w.cfg;
-    if w.m.god != 0 {
+    if w.m.god != 0 || w.players[i].safe > 0.0 {
         return;
     }
     let p = &mut w.players[i];
     p.hp = (p.hp - c.hit).max(0.0);
     p.heal = c.heal_wait;
     let (hp, dead) = (p.hp as u32, p.hp <= 0.0);
-    p.alive = !dead as u32;
     w.stats[i].hurts += 1;
     w.event(ev::HURT, i as u32, hp, x, 1.3, z);
     if dead {
-        w.event(ev::DEAD, i as u32, 0, x, 1.3, z);
+        fall(w, i);
     }
 }
 
@@ -390,7 +473,7 @@ fn chase(w: &mut World, e: usize) {
     // Le decisioni costose dieci volte al secondo, sfasate tra i nemici.
     if (w.m.tick as usize + e).is_multiple_of(6) {
         let cur = w.en.target[e] as usize;
-        let score = |i: usize| if w.players[i].alive != 0 { w.nav.cost(i, x, z) as f32 } else { f32::MAX };
+        let score = |i: usize| if w.players[i].alive == life::UP { w.nav.cost(i, x, z) as f32 } else { f32::MAX };
         let mut best = if cur < MAX_PLAYERS { (score(cur) * 0.8, cur) } else { (f32::MAX, MAX_PLAYERS) };
         for i in 0..MAX_PLAYERS {
             let s = score(i);
@@ -406,8 +489,9 @@ fn chase(w: &mut World, e: usize) {
         }
     }
     let i = w.en.target[e] as usize;
-    if i >= MAX_PLAYERS || w.players[i].alive == 0 {
+    if i >= MAX_PLAYERS || w.players[i].alive != life::UP {
         w.en.target[e] = u32::MAX;
+        w.en.check_t[e] = 0.0; // aspetta che qualcuno si rialzi: non è incastrato
         drive(w, e, 0.0, 0.0, 6.0);
         return;
     }
@@ -505,7 +589,7 @@ fn separate(w: &mut World) {
             }
             st::CHASE | st::WINDUP | st::RECOVER if w.en.back[e] != st::TEAR || w.en.state[e] == st::CHASE => {
                 let (mut x, mut z) = (w.en.x[e], w.en.z[e]);
-                for p in w.players.iter().filter(|p| p.alive != 0) {
+                for p in w.players.iter().filter(|p| p.alive == life::UP) {
                     let (dx, dz) = (x - p.x, z - p.z);
                     let d = dx.hypot(dz);
                     if d < 0.75 && d > 1e-3 {
@@ -513,7 +597,8 @@ fn separate(w: &mut World) {
                         z += dz / d * (0.75 - d) * 0.5;
                     }
                 }
-                player::collide(&w.map, &mut x, &mut z, BODY, false);
+                // Per chi è già dentro le finestre sono chiuse: una spinta non deve ricacciarlo nel vano, dove non c'è strada.
+                player::collide(&w.map, &mut x, &mut z, BODY, true);
                 w.en.x[e] = x;
                 w.en.z[e] = z;
             }

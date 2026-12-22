@@ -14,6 +14,8 @@ export class Hud {
     this.#last.set(id, value);
     $(id).textContent = value;
   }
+  /** L'elemento è stato ricreato: quello che si ricordava non vale più. */
+  forget(id: string): void { this.#last.delete(id); }
   show(id: string, on: boolean): void {
     const v = on ? '1' : '0';
     if (this.#last.get(`#${id}`) === v) return;
@@ -65,7 +67,7 @@ export class Hud {
     $('fine-righe').replaceChildren(...s.righe.map((r) => {
       const tr = document.createElement('tr');
       if (r.id === me) tr.className = 'io';
-      for (const v of [r.nome, r.uccisioni, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.pannelli, r.kwh]) {
+      for (const v of [r.nome, r.uccisioni, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.pannelli, r.rialzi, r.spesi]) {
         const td = document.createElement('td');
         td.textContent = String(v);
         tr.append(td);

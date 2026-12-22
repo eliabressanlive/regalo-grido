@@ -51,7 +51,7 @@ if (!PART || PART === 'mappa') {
 const table: Record<string, object> = {};
 for (const players of [1, 2, 4].filter((n) => !PART || PART === String(n))) {
   const waves: number[] = [], minutes: number[] = [], income = [0, 0, 0, 0], shotgun: number[] = [];
-  let rescued = 0, escaped = 0, ticks = 0, spent = 0, most = 0, unfinished = 0;
+  let aids = 0, downs = 0, rescued = 0, escaped = 0, ticks = 0, spent = 0, most = 0, unfinished = 0;
   const games = Math.ceil(GAMES / 3);
   const sim = await Sim.load(wasm, cfg);
   sim.match[M.authority] = 1;
@@ -84,6 +84,7 @@ for (const players of [1, 2, 4].filter((n) => !PART || PART === String(n))) {
     rescued += sim.match[M.rescued]!;
     if (bought) shotgun.push(bought);
     for (let i = 0; i < players; i++) for (let k = 0; k < 4; k++) income[k]! += sim.stats[i * STATS.length + 5 + k]!;
+    for (let i = 0; i < players; i++) { aids += sim.stats[i * STATS.length + STATS.indexOf('rialzi')]!; downs += sim.stats[i * STATS.length + STATS.indexOf('cadute')]!; }
     for (let i = 0; i < players; i++) sim.x.leave(i);
   }
   const total = income.reduce((a, b) => a + b, 0);
@@ -91,6 +92,7 @@ for (const players of [1, 2, 4].filter((n) => !PART || PART === String(n))) {
     partite: games, 'ondata mediana': median(waves), 'min-max': `${Math.min(...waves)}-${Math.max(...waves)}`, 'minuti mediani': +median(minutes).toFixed(1),
     'Schiaccianoci a ondata': median(shotgun), 'colpi %': Math.round((income[0]! / total) * 100), 'uccisioni %': Math.round((income[1]! / total) * 100),
     'precisione %': Math.round((income[2]! / total) * 100), 'pannelli %': Math.round((income[3]! / total) * 100),
+    'cadute a partita': +(downs / games).toFixed(1), 'rialzi a partita': +(aids / games).toFixed(1),
     'nemici recuperati': rescued, 'nemici fuori mappa': escaped, 'tick medio ms': +(spent / ticks).toFixed(4), 'tick max ms': +most.toFixed(2), 'non finite': unfinished,
   };
   assert.equal(escaped, 0, 'nemici dentro i muri o fuori dalla zona');

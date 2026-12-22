@@ -73,6 +73,12 @@ export class Page {
   async enter(url: string): Promise<void> {
     await this.load(url);
     await this.js('document.querySelector("#entra").click()');
+    // Dentro davvero: posto assegnato e primo stato ricevuto. Con una rete lenta non è immediato.
+    for (let i = 0; i < 100; i++) {
+      if (await this.js('prova.stato().id >= 0 && !prova.stato().perso')) return;
+      await sleep(50);
+    }
+    throw new Error('non è entrato in partita entro 5 s');
   }
   async load(url: string): Promise<void> {
     await this.cmd('Page.navigate', { url });

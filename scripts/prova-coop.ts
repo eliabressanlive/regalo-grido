@@ -1,0 +1,162 @@
+// Cooperativa senza browser: quattro client veri, rialzo, rete che cade, posto riservato, partita in attesa.
+import { constants, setPriority } from 'node:os';
+import assert from 'node:assert/strict';
+import { WebSocket } from 'ws';
+import ndc from 'node-datachannel';
+import { BTN, LIFE, M, P, PHASE, PLAYER_WORDS } from '../packages/sim/sim.ts';
+import { CMD_BYTES, INPUT_HEAD, MATE, MOVED, MSG, PLAYER_BYTES, SnapRing, type RosterEntry, type ServerJson, type Summary } from '../packages/proto/proto.ts';
+import { startServer } from '../packages/server/server.ts';
+
+setPriority(constants.priority.PRIORITY_ABOVE_NORMAL);
+const PORT = 18_130, SEAT_MS = 4000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (what: string, ok: () => boolean, ms = 5000) => { for (const end = performance.now() + ms; !ok(); await sleep(10)) assert.ok(performance.now() < end, `mai successo: ${what}`); };
+
+class Mate {
+  id = -1;
+  chiave = '';
+  yaw: number | undefined;
+  full = false;
+  closed = 0;
+  buttons = 0;
+  seq = 0;
+  snaps = 0;
+  roster: RosterEntry[] = [];
+  end: Summary | null = null;
+  ring = new SnapRing();
+  own = new Uint8Array(PLAYER_BYTES);
+  f = new Float32Array(this.own.buffer);
+  u = new Uint32Array(this.own.buffer);
+  ws!: WebSocket;
+  #timer!: NodeJS.Timeout;
+  async join(nome: string, chiave?: string, autoPong = true): Promise<this> {
+    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { autoPong } as object);
+    this.ws.on('error', () => {});
+    this.ws.on('close', (code) => { this.closed = code; clearInterval(this.#timer); });
+    this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome, ruolo: 'it', rtc: false, chiave })));
+    this.ws.on('message', (d, bin) => {
+      const b = d as Buffer;
+      if (bin) { if (b[0] === MSG.SNAP) { this.snaps++; this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, new Uint32Array(32)); } return; }
+      const m = JSON.parse(String(d)) as ServerJson;
+      if (m.t === 'benvenuto') { this.id = m.id; this.chiave = m.chiave; this.yaw = m.yaw; }
+      if (m.t === 'squadra') this.roster = m.giocatori;
+      if (m.t === 'fine') this.end = m;
+      if (m.t === 'pieno') this.full = true;
+    });
+    await until(`${nome} entra`, () => this.id >= 0 || this.full);
+    if (autoPong) this.#timer = setInterval(() => this.#input(), 16);
+    return this;
+  }
+  #input(): void {
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+    const b = Buffer.alloc(INPUT_HEAD + CMD_BYTES);
+    b[0] = MSG.INPUT;
+    b.writeUInt32LE(++this.seq, 1);
+    b[5] = 1;
+    b.writeUInt16LE(this.buttons, INPUT_HEAD);
+    b.writeUInt16LE(16_384, INPUT_HEAD + 2);
+    this.ws.send(b);
+  }
+  /** La rete cade di colpo: nessun saluto. */
+  cut(): void { this.ws.terminate(); }
+}
+
+const server = await startServer({ port: PORT, udpPort: PORT + 1, posto: SEAT_MS });
+const { sim } = server;
+sim.match[M.god] = 1; // qui si provano le regole di squadra, non la bravura
+const F = (i: number, k: number) => i * PLAYER_WORDS + k;
+let failed = false;
+const ok = (s: string) => console.log('OK  ', s);
+try {
+  const [a, b, c, d] = await Promise.all(['Ada', 'Bruno', 'Carla', 'Dario'].map((n) => new Mate().join(n))) as [Mate, Mate, Mate, Mate];
+  assert.equal(new Set([a, b, c, d].map((x) => x.id)).size, 4);
+  const fifth = await new Mate().join('Quinto');
+  assert.ok(fifth.full, 'il quinto deve trovare la squadra al completo');
+  await until('tutti vedono gli altri tre', () => [a, b, c, d].every((x) => x.ring.mates.flags.filter((f) => f & MATE.HERE).length === 3));
+  ok('quattro giocatori, il quinto resta fuori');
+
+  sim.x.jump_to_wave(2);
+  // Ada cade accanto a Bruno, che tiene premuto F.
+  sim.playersU[F(a.id, P.alive)] = LIFE.DOWN;
+  sim.players[F(a.id, P.hp)] = 0;
+  sim.players[F(a.id, P.down)] = 30;
+  sim.players[F(b.id, P.x)] = sim.players[F(a.id, P.x)]! + 1;
+  sim.players[F(b.id, P.z)] = sim.players[F(a.id, P.z)]!;
+  await until('Carla vede Ada a terra', () => (c.ring.mates.flags[a.id]! & MATE.DOWN) !== 0);
+  assert.ok(c.ring.mates.hp[a.id]! >= 29, 'i secondi rimasti viaggiano nello snapshot');
+  const kwh = b.u[P.kwh]!, t0 = b.seq;
+  b.buttons = BTN.USE;
+  await until('Ada vede chi la aiuta', () => a.f[P.help]! > 0.2 && (a.ring.mates.flags[b.id]! & MATE.HELPING) !== 0);
+  await until('Ada in piedi', () => a.u[P.alive] === LIFE.UP);
+  const secs = (b.seq - t0) / 60; // un comando = un passo di chi aiuta: l'orologio del PC dipende dal carico
+  b.buttons = 0;
+  assert.ok(secs > 3.3 && secs < 4.2, `rialzo in ${secs.toFixed(2)} s`);
+  await until('Bruno incassa', () => b.u[P.kwh] === kwh + 60);
+  ok(`rialzo in ${secs.toFixed(2)} s, +60 kWh`);
+
+  // Carla perde la rete e rientra con la chiave.
+  sim.playersU[F(c.id, P.kwh)] = 1234;
+  sim.playersU[F(c.id, P.mag)] = 4;
+  await sleep(100);
+  const place = [c.f[P.x], c.f[P.z]], look = c.u[P.yaw]!;
+  c.cut();
+  await until('gli altri la vedono scollegata', () => a.roster.some((g) => g.id === c.id && g.via === true));
+  assert.equal(sim.playersU[F(c.id, P.alive)], LIFE.DEAD, 'mentre è via i Brinati non la trovano');
+  const thief = await new Mate().join('Intruso', 'f'.repeat(32));
+  assert.ok(thief.full, 'il posto riservato non si dà ad altri, nemmeno con una chiave inventata');
+  const c2 = await new Mate().join('Nome diverso', c.chiave);
+  await until('Carla riceve il suo stato', () => c2.u[P.kwh] === 1234);
+  assert.deepEqual([c2.id, c2.u[P.mag], c2.f[P.x], c2.f[P.z]], [c.id, 4, ...place]);
+  assert.ok(Math.abs(c2.yaw! - (look / 65536) * Math.PI * 2) < 1e-6);
+  assert.equal(a.roster.find((g) => g.id === c.id)?.nome, 'Carla');
+  ok('chi rientra ritrova posto, posizione, kWh e colpi');
+
+  // Stessa chiave con il vecchio collegamento ancora aperto: lo sostituisce.
+  const c3 = await new Mate().join('Carla', c.chiave);
+  await until('il vecchio collegamento viene chiuso', () => c2.closed > 0);
+  assert.equal(c2.closed, MOVED, 'deve sapere perché, o le due schede si rubano il posto a vicenda');
+  assert.equal(c3.id, c.id);
+  ok('un secondo collegamento con la stessa chiave prende il posto del primo');
+
+  // Tutti fuori: la partita aspetta, ferma.
+  const wave = sim.match[M.wave];
+  for (const x of [a, b, c3, d]) x.cut();
+  await until('nessuno collegato', () => server.stats().giocatori.length === 0);
+  await sleep(100);
+  const frozen = sim.match[M.tick];
+  await sleep(1000);
+  assert.equal(sim.match[M.tick], frozen, 'senza nessuno la partita deve fermarsi');
+  const a2 = await new Mate().join('Ada', a.chiave);
+  await until('la partita riparte', () => sim.match[M.tick]! > frozen! + 20);
+  assert.deepEqual([sim.match[M.wave], sim.match[M.phase]], [wave, PHASE.WAVE]);
+  ok('tutti fuori: la partita si ferma e riparte dalla stessa ondata');
+
+  // Scaduto il tempo i posti si liberano.
+  await until('i posti scadono', () => server.stats().attesi === 0, SEAT_MS + 3000);
+  const e = await new Mate().join('Elena');
+  assert.equal(e.full, false);
+  assert.equal(e.u[P.kwh] === 1234, false);
+  ok('scaduto il tempo il posto si libera');
+
+  // Collegamento muto ma non chiuso: niente risposta ai segnali di vita.
+  const mute = await new Mate().join('Muto', undefined, false);
+  await until('il muto viene staccato', () => mute.closed > 0, 9000);
+  ok('un collegamento muto viene staccato da solo');
+
+  // Cadono tutti: riepilogo, anche per chi arriva dopo.
+  for (let i = 0; i < 4; i++) if (sim.playersU[F(i, P.alive)]) sim.playersU[F(i, P.alive)] = LIFE.DEAD;
+  await until('riepilogo', () => a2.end !== null);
+  assert.ok(a2.end!.righe.every((q) => Number.isInteger(q.rialzi) && Number.isInteger(q.spesi)));
+  const last = await new Mate().join('Ultimo');
+  await until('riepilogo anche per chi arriva dopo', () => last.end !== null);
+  ok('fine partita con rialzi e kWh spesi');
+  for (const x of [a2, e, last]) x.cut();
+  await until('tutto torna libero', () => sim.match[M.phase] === PHASE.IDLE);
+  console.log('PROVA COOPERATIVA SUPERATA');
+} catch (err) {
+  failed = true;
+  console.error('PROVA COOPERATIVA FALLITA:', (err as Error).message);
+}
+server.close();
+ndc.cleanup();
+process.exit(failed ? 1 : 0);

@@ -1,5 +1,24 @@
 # Stato
 
+## M2, la cooperativa: pronta da giocare
+
+| Criterio | Esito |
+|---|---|
+| Quattro giocatori, il quinto resta fuori | Sì |
+| A terra 30 s, rialzo in 3,5 s, due rialzi automatici da soli | Sì |
+| Chi perde la rete rientra entro 60 s con posto, posizione, kWh e colpi | Sì, da solo in circa 1,2 s. Vale anche ricaricando la pagina |
+| Giocabile con 80 ms e 3% di perdita simulati | Sì: vedi `prestazioni.md` |
+| Limiti di velocità con 32 nemici | Tutti tranne le pause di memoria, come in M1 |
+
+**Regole scelte qui**
+
+- A terra si spara ma non ci si muove, e i Brinati ignorano chi è a terra.
+- Il conto alla rovescia si ferma mentre un compagno aiuta. Chi rialza non può sparare e guadagna 60 kWh.
+- Se restano tutti scollegati la partita si ferma e aspetta, al massimo 60 s.
+- Una seconda scheda con la stessa chiave prende il posto della prima, che si ferma.
+- Un collegamento muto viene chiuso dal server dopo 6 s.
+- Il pulsante «Pronto» del prompt non c'è: la partita parte con il primo che entra, e chi arriva durante la prima ondata gioca subito.
+
 ## M1, il cuore a blocchi grigi: pronto da giocare
 
 | Criterio | Esito |
@@ -20,18 +39,18 @@ Servono a scoprire regole rotte, non a dire se il gioco è divertente.
 - **Due varchi non presenti nella piantina:** tra Commerciale FE e Atrio, e tra le due sale clienti. Senza, la zona di partenza non ha un percorso ad anello.
 - **Corridoio ovest** diviso in due: la metà vicina all'atrio è nella zona di partenza, l'altra dietro uno sbarramento.
 - **I pannelli delle porte interne** verso le zone chiuse non si comprano ancora: arrivano in M3.
-- Chi cade rientra all'ondata successiva. A terra e rialzo arrivano in M2.
 
 ## Non verificato
 
 - **Un secondo PC fisico.** Tutte le prove girano sullo stesso computer, quindi non passano da firewall, switch o Wi-Fi.
   Come farlo: `npm start`, aprire da un altro PC l'indirizzo stampato, premere F3 e leggere la riga `rete`.
 - **I suoni all'orecchio.** Sono validi e non saturano, ma nessuno li ha ancora ascoltati.
+- **Quattro persone vere.** Le prove usano due browser e due bot, oppure quattro client senza grafica.
+- **La difficoltà in gruppo.** I bot cadono quasi sempre tutti insieme e si rialzano di rado (0,4 volte a partita in quattro): non dicono se 30 s e 3,5 s sono i tempi giusti.
 - Firefox e Safari.
 - **La causa dei frame lunghi isolati** visti nella prova da 10 minuti. Sembra esterna al gioco.
   Come farlo: chiudere gli altri programmi e ripetere `node scripts/bench.ts 600`.
 
 ## Rimandato
 
-- Simulatore di latenza e perdita, riconnessione con stato conservato: M2.
 - Velocità, tempi e costi: da ritoccare dopo la prima partita vera.

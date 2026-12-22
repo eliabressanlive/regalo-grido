@@ -1,5 +1,5 @@
-import { BTN, EV, EYE, MAX_ENEMIES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, replayHash, Sim, ST, TAU, TICK_HZ, USE_RANGE, type Config } from '../sim/sim.ts';
-import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
+import { BTN, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, replayHash, Sim, ST, TAU, TICK_HZ, USE_RANGE, type Config } from '../sim/sim.ts';
+import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import { Hud } from './hud.ts';
@@ -9,6 +9,8 @@ import { View } from './scene.ts';
 const STEP = 1000 / TICK_HZ;
 /** Nemici e compagni mostrati con 4 tick (66 ms) di ritardo, tra due posizioni note. */
 const DELAY_TICKS = 4;
+/** Il server riavvolge al massimo 12 tick: oltre, i colpi visti non conterebbero più. */
+const REWIND_TICKS = 12;
 const HIST = 256;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -66,18 +68,80 @@ if (visita) {
   $('entra').textContent = 'Inizia la visita';
 }
 
+/** Rete peggiore del vero, per le prove: ?ritardo=80&jitter=10&perdita=3 (ms, ms, %). */
+const bad = params.has('ritardo') || params.has('perdita')
+  ? { ritardo: Number(params.get('ritardo') ?? 0), jitter: Number(params.get('jitter') ?? 0), perdita: Number(params.get('perdita') ?? 0) / 100 } : null;
+/** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto. */
+const SEAT = 'buio-natale-posto';
+let seat: { chiave: string; nome: string; ruolo: string } | null = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null');
+if (seat && !visita) {
+  $<HTMLInputElement>('nome').value ||= seat.nome;
+  if (!params.has('ruolo')) role.value = seat.ruolo;
+  $('entra').textContent = 'Rientra';
+}
+
 let net: Net | null = null;
+let lostAt = 0; // quando è caduto il collegamento, 0 se c'è
 let me = -1;
 let base = 0; // dove comincia il mio giocatore nella memoria del core
 const names: string[] = [];
+const away: boolean[] = [];
+const mateName = (i: number) => names[i] ?? 'Un collega';
 
-function start(id: number): void {
+function start(id: number, look?: number): void {
   me = id;
   base = me * PLAYER_WORDS;
+  for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU[i * PLAYER_WORDS + P.alive] = LIFE.DEAD;
   sim.x.join(me);
+  // Collegamento nuovo: comandi, snapshot e orologio ripartono da zero.
+  seq = lastTick = clockOffset = ring.len = ring.ack = gap = 0;
+  delay = DELAY_TICKS;
+  lastHeard = performance.now();
+  easeX = easeZ = 0;
+  fallen.fill(-1);
+  sim.view.state.fill(ST.FREE);
+  if (look !== undefined) { yaw = look; pitch = 0; }
+  lostAt = 0;
+  hud.show('perso', false);
   $('ingresso').hidden = true;
   $('gioco').hidden = false;
-  if (document.pointerLockElement !== canvas) $('pausa').hidden = false;
+  if (document.pointerLockElement !== canvas && $('fine').hidden) $('pausa').hidden = false;
+}
+
+function connect(): void {
+  const n = net = new Net(`ws://${location.host}`, bad);
+  const nome = seat?.nome || $<HTMLInputElement>('nome').value, ruolo = seat?.ruolo || role.value;
+  n.onJson = (m) => {
+    if (net !== n) return;
+    if (m.t === 'benvenuto') {
+      seat = { chiave: m.chiave, nome, ruolo };
+      sessionStorage.setItem(SEAT, JSON.stringify(seat));
+      if (m.yaw === undefined) hud.show('fine', false); // posto nuovo: il riepilogo di prima non c'entra più
+      start(m.id, m.yaw);
+      if (m.yaw !== undefined) hud.note('Di nuovo con la squadra');
+    } else if (m.t === 'squadra') roster(m.giocatori);
+    else if (m.t === 'fine') { document.exitPointerLock(); hud.show('pausa', false); hud.summary(m, me); }
+    else if (m.t === 'via') { hud.show('fine', false); $('pausa').hidden = document.pointerLockElement === canvas; }
+    else if (m.t === 'pieno') {
+      $('messaggio').textContent = 'La squadra è al completo: siete già in quattro.';
+      if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la squadra è al completo.');
+      n.onClose = () => {};
+      net = null;
+    }
+  };
+  n.onBinary = (v) => { if (net === n) onBinary(v); };
+  n.onClose = (code) => {
+    if (net !== n) return;
+    net = null;
+    if (me < 0) { $('messaggio').textContent = 'Il server non risponde.'; return; }
+    lostAt ||= performance.now();
+    buttons = 0;
+    hud.text('perso', code === MOVED ? 'Stai giocando in un\'altra scheda: questa si ferma qui.' : 'Collegamento perso. Provo a rientrare…');
+    hud.show('perso', true);
+    if (code === MOVED) { document.exitPointerLock(); return; }
+    setTimeout(connect, 1000);
+  };
+  n.hello(nome, ruolo, params.get('trasporto') !== 'ws', seat?.chiave);
 }
 
 $<HTMLFormElement>('ingresso').addEventListener('submit', (e) => {
@@ -86,17 +150,9 @@ $<HTMLFormElement>('ingresso').addEventListener('submit', (e) => {
   if (net || me >= 0) return;
   if (visita) { start(0); hud.show('ondata', false); hud.show('arma', false); return; }
   $('messaggio').textContent = 'Collegamento…';
-  net = new Net(`ws://${location.host}`);
-  net.onJson = (m) => {
-    if (m.t === 'benvenuto') start(m.id);
-    else if (m.t === 'squadra') roster(m.giocatori);
-    else if (m.t === 'fine') { document.exitPointerLock(); hud.show('pausa', false); hud.summary(m, me); }
-    else if (m.t === 'via') { hud.show('fine', false); $('pausa').hidden = document.pointerLockElement === canvas; }
-    else if (m.t === 'pieno') { $('messaggio').textContent = 'La squadra è al completo: siete già in quattro.'; net = null; }
-  };
-  net.onBinary = onBinary;
-  net.onClose = () => { if (me >= 0) hud.note('Il server si è spento. Ricarica la pagina quando torna.', 1e9); else $('messaggio').textContent = 'Il server non risponde.'; };
-  net.hello($<HTMLInputElement>('nome').value, role.value, params.get('trasporto') !== 'ws');
+  const typed = $<HTMLInputElement>('nome').value.trim();
+  if (seat && (typed !== seat.nome || role.value !== seat.ruolo)) seat = null; // nome o reparto cambiati: si entra come nuovi
+  connect();
 });
 $('rigioca').addEventListener('click', () => { net?.json({ t: 'rigioca' }); void lock(); });
 
@@ -107,7 +163,11 @@ function roster(list: RosterEntry[]): void {
     view.color(g.id, r?.colore ?? '#ffffff');
     const li = document.createElement('li');
     li.style.setProperty('--colore', r?.colore ?? '#fff');
-    li.textContent = `${g.nome} · ${r?.nome ?? ''}${g.id === me ? ' (tu)' : ''}`; // testo, mai HTML
+    const stato = document.createElement('small');
+    stato.id = `stato-${g.id}`;
+    hud.forget(stato.id);
+    away[g.id] = g.via === true;
+    li.append(`${g.nome} · ${r?.nome ?? ''}${g.id === me ? ' (tu)' : ''}`, stato); // testo, mai HTML
     return li;
   }));
 }
@@ -122,7 +182,7 @@ let buttons = 0;
 let tapped = 0; // premuto e rilasciato tra due passi: vale comunque
 let yaw = visita ? 0 : Math.PI, pitch = 0;
 let turnX = 0, turnY = 0, kick = 0;
-let auto: { buttons: number; spin: number } | null = null;
+let auto: { buttons: number; spin: number; mira?: boolean } | null = null;
 let rawMouse = 'non provato';
 const press = (b: number) => { buttons |= b; tapped |= b; };
 
@@ -182,12 +242,14 @@ let seq = 0;
 let prevX = 0, prevZ = 0;       // posizione al passo precedente, per disegnare tra due passi
 let easeX = 0, easeZ = 0;       // correzione residua, assorbita in pochi frame
 let corrections = 0, worstCorrection = 0;
+let hitsSeen = 0, hitsTrue = 0; // colpi a segno visti qui e confermati dal server
+let late = 0;                   // frame senza uno snapshot abbastanza recente
 let shownTick = 0;              // istante mostrato, in tick del server
 let myStep = 0;
 
 function stepLocal(): void {
   seq++;
-  if (auto) yaw += auto.spin;
+  if (auto) { yaw += auto.spin; if (auto.mira) takeAim(); }
   const h = seq % HIST;
   histB[h] = auto ? auto.buttons : buttons | tapped;
   tapped = 0;
@@ -223,6 +285,22 @@ function stepLocal(): void {
   net.send(n === INPUT_REPEAT ? packet : packet.slice(0, INPUT_HEAD + n * CMD_BYTES));
 }
 
+/** Per le prove: punta al petto del Brinato visibile più vicino, dov'è sullo schermo, e spara a colpi singoli. */
+function takeAim(): void {
+  const x = pf[base + P.x]!, z = pf[base + P.z]!, v = sim.view;
+  let best = 14, who = -1;
+  for (let e = 0; e < MAX_ENEMIES; e++) {
+    const d = Math.hypot(v.x[e]! - x, v.z[e]! - z);
+    if (v.state[e]! >= ST.CHASE && d < best && sim.x.sight(x, z, v.x[e]!, v.z[e]!)) { best = d; who = e; }
+  }
+  auto!.buttons = 0;
+  if (who < 0) return;
+  yaw = Math.atan2(-(v.x[who]! - x), -(v.z[who]! - z));
+  pitch = Math.atan2(1.15 - EYE, best) - kick;
+  if (seq % 16 === 0) auto!.buttons = BTN.FIRE;
+  if (pu[base + P.mag]! < 2) auto!.buttons = BTN.RELOAD;
+}
+
 /** Nello stesso frame del clic: vampata, rinculo, suono e impatto, senza attendere il server. */
 function onMyShot(): void {
   const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1]!;
@@ -230,7 +308,7 @@ function onMyShot(): void {
   kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!);
   hands.fired(w.rinculo);
   sound.flat(w.id, 0.75, 0.97 + Math.random() * 0.06);
-  view.flash(x - Math.sin(yaw) * 0.8, EYE, z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
+  view.flash(x - Math.sin(yaw) * 0.8, pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE, z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
   let best = 0;
   for (let k = 0; k < sim.shotN[0]!; k++) {
     const o = k * 5, kind = sim.shotsU[o + 3]!, sx = sim.shots[o]!, sy = sim.shots[o + 1]!, sz = sim.shots[o + 2]!;
@@ -238,6 +316,7 @@ function onMyShot(): void {
     if (kind === 1) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 5, 2.2, 0.016, 0.7, 0.8, 0.9, 0.5);
     else if (kind >= 2) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 6, 3, 0.022, 0.75, 0.92, 1, 0.6);
   }
+  if (best >= 2) hitsSeen++;
   if (best >= 2) { hud.hit(best === 3 ? 'testa' : 'corpo'); sound.flat(best === 3 ? 'testa' : 'corpo', best === 3 ? 0.4 : 0.5); }
 }
 
@@ -245,6 +324,10 @@ function onMyShot(): void {
 
 const ring = new SnapRing();
 let lastTick = 0;
+/** Ritardo con cui si mostrano gli altri: cresce se gli snapshot arrivano a singhiozzo, poi torna al minimo. */
+let delay = DELAY_TICKS;
+let gap = 0; // attesa peggiore recente tra uno snapshot e il successivo, in tick
+let lastHeard = 0;
 let clockOffset = 0;            // tick del server meno orologio locale
 let got = 0, missed = 0, bytes = 0, rtt = 0;
 /** Generazione dei nemici già caduti: spariscono subito, senza aspettare i 66 ms di ritardo. */
@@ -253,6 +336,7 @@ const fallen = new Int8Array(MAX_ENEMIES).fill(-1);
 function onBinary(v: DataView): void {
   const type = v.getUint8(0);
   bytes += v.byteLength;
+  lastHeard = performance.now();
   if (type === MSG.PONG) {
     const t = performance.now() - v.getFloat64(1, true);
     rtt = rtt === 0 ? t : rtt + (t - rtt) * 0.2;
@@ -263,12 +347,24 @@ function onBinary(v: DataView): void {
   if (type !== MSG.SNAP) return;
   const tick = v.getUint32(1, true);
   if (tick <= lastTick) return; // arrivato in ritardo: ne abbiamo già uno più nuovo
-  if (lastTick > 0) missed += (tick - lastTick) / 2 - 1;
+  if (lastTick > 0) {
+    missed += (tick - lastTick) / 2 - 1;
+    const waited = performance.now() / STEP + clockOffset - lastTick;
+    gap = Math.max(gap - 0.03, waited < 30 ? waited : 0); // oltre mezzo secondo non è la rete, è la scheda sospesa
+  }
   got++;
   lastTick = tick;
   const target = tick - performance.now() / STEP;
   clockOffset = Math.abs(target - clockOffset) > 15 ? target : clockOffset + (target - clockOffset) * 0.1;
   ring.read(v, own, sim.panels);
+  // I compagni nel core servono a una cosa sola: sapere chi è a terra e dove, per rialzarlo.
+  const s = (ring.len - 1) % SnapRing.SIZE;
+  for (let i = 0; i < MAX_PLAYERS; i++) if (i !== me) {
+    const at = s * MAX_PLAYERS + i, b = i * PLAYER_WORDS;
+    pu[b + P.alive] = ring.pHas[at]!;
+    pf[b + P.x] = ring.pX[at]!;
+    pf[b + P.z] = ring.pZ[at]!;
+  }
   reconcile(ring.ack);
 }
 
@@ -303,7 +399,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       break;
     case EV.HIT: {
       const e = b >>> 24, killed = (b & 2) !== 0;
-      if (mine) hud.gain((b >>> 8) & 0xffff);
+      if (mine) { hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
       if (!killed) break;
       if (sim.view.state[e]) { fallen[e] = sim.view.gen[e]!; x = sim.view.x[e]!; z = sim.view.z[e]!; }
       // Si frantuma: ghiaccio e lampadine, niente sangue.
@@ -320,7 +416,16 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); } else sound.at('monta', x, y, z, 0.7, vary); break;
     case EV.WAVE: sound.flat('ondata', 0.7); hud.note(`Ondata ${a}`); break;
     case EV.CLEAR: sound.flat('respiro', 0.6); hud.note('Ondata superata. Riparate, comprate, respirate.', 4); break;
-    case EV.DEAD: if ($('fine').hidden) hud.note(mine ? 'Sei caduto. Rientri con la prossima ondata.' : `${names[a] ?? 'Un collega'} è caduto`, 4); break;
+    case EV.DOWN:
+      if (mine) sound.flat('cade', 0.8); else sound.at('cade', x, y, z, 1, vary, true);
+      if ($('fine').hidden && !mine) hud.note(`${mateName(a)} è a terra: serve una mano!`, 4);
+      break;
+    case EV.UP:
+      if (mine) sound.flat('rialza', 0.7); else sound.at('rialza', x, y, z, 0.8, vary);
+      view.burst(x, 0.6, z, b === 255 ? 40 : 18, b === 255 ? 6 : 3.5, 0.03, 1.6, 1.1, 0.4, 0.9);
+      hud.note(b === 255 ? 'La batteria tampone ti ha rimesso in piedi' : b === me ? `Hai rialzato ${mateName(a)}` : mine ? `${mateName(b)} ti ha rialzato` : `${mateName(b)} ha rialzato ${mateName(a)}`, 3);
+      break;
+    case EV.DEAD: if ($('fine').hidden) hud.note(mine ? 'Rientri con la prossima ondata' : `${mateName(a)} rientra con la prossima ondata`, 4); break;
     case EV.WINDUP: sound.at('avviso', x, y, z, 0.9, vary, true); break;
     case EV.BUY: if (mine) sound.flat('compra', 0.7); break;
     case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
@@ -332,7 +437,11 @@ const mixAngle = (a: number, b: number, f: number) => { const d = b - a; return 
 
 /** Mette nemici e compagni dove stavano 66 ms fa, tra i due snapshot vicini a quell'istante. */
 function interpolate(now: number): void {
-  const t = shownTick = Math.min(Math.round((now / STEP + clockOffset - DELAY_TICKS) * 16) / 16, lastTick); // arrotondato come nel comando
+  // Mai oltre quanto il server sa riavvolgere, contando anche il viaggio dei comandi.
+  const most = Math.max(DELAY_TICKS, REWIND_TICKS - 1 - rtt / STEP);
+  delay += (Math.max(DELAY_TICKS, Math.min(most, gap)) - delay) * 0.03; // piano: il tempo mostrato non deve sobbalzare
+  if (now / STEP + clockOffset - delay > lastTick) late++;
+  const t = shownTick = Math.min(Math.round((now / STEP + clockOffset - delay) * 16) / 16, lastTick); // arrotondato come nel comando
   let a = -1, b = -1; // ultimo prima di t, primo dopo
   for (let k = 1; k <= Math.min(ring.len, SnapRing.SIZE); k++) {
     const s = (ring.len - k) % SnapRing.SIZE;
@@ -362,7 +471,7 @@ function interpolate(now: number): void {
   for (let i = 0; i < MAX_PLAYERS; i++) {
     let ia = a * MAX_PLAYERS + i, ib = b * MAX_PLAYERS + i;
     if (!ring.pHas[ia]) ia = ib; else if (!ring.pHas[ib]) ib = ia;
-    an.pshow[i] = i !== me && ring.pHas[ia] ? 1 : 0;
+    an.pshow[i] = i !== me ? ring.pHas[ib]! : 0;
     an.px[i] = ring.pX[ia]! + (ring.pX[ib]! - ring.pX[ia]!) * f;
     an.pz[i] = ring.pZ[ia]! + (ring.pZ[ib]! - ring.pZ[ia]!) * f;
     an.pyaw[i] = mixAngle(ring.pYaw[ia]!, ring.pYaw[ib]!, f);
@@ -400,7 +509,7 @@ function refreshHud(): void {
   hud.style('fiato', '--fiato', pf[base + P.stamina]!.toFixed(2));
   const slot = pu[base + P.slot]!, w = config.armi[pu[base + P.weapon + slot]! - 1];
   if (!w || visita) return;
-  const aim = pf[base + P.aim]!, alive = pu[base + P.alive] === 1;
+  const aim = pf[base + P.aim]!, life = pu[base + P.alive]!, alive = life === LIFE.UP;
   hud.text('numero', ring.wave ? String(ring.wave) : '–');
   hud.text('kwh', `${pu[base + P.kwh]} kWh`);
   hud.text('nome-arma', w.nome);
@@ -410,19 +519,80 @@ function refreshHud(): void {
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
   const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim));
   hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
-  hud.style('centro', '--mirino', !alive || (aim > 0.6 && w.id === 'fusibile') ? '0' : '1');
+  hud.style('centro', '--mirino', life === LIFE.DEAD || (aim > 0.6 && w.id === 'fusibile') ? '0' : '1');
 
   let text = '';
   const rack = sim.map.racks.find((k) => Math.hypot(k.x - x, k.z - z) < USE_RANGE);
   const broken = sim.map.openings.some((o, i) => o.active && sim.panels[i]! < PANELS && Math.hypot(o.x + o.nx * 0.5 - x, o.z + o.nz * 0.5 - z) < USE_RANGE);
-  if (alive && rack) {
+  const helping = pu[base + P.helping]! - 1, near = alive ? fallenNear(x, z) : -1;
+  let done = pf[base + P.fix]! / (helping >= 0 ? config.gioco.cooperativa.tempoRialzo : config.gioco.economia.tempoPannello);
+  if (helping >= 0) text = `Stai rialzando ${mateName(helping)}`;
+  else if (near >= 0) { text = `Tieni premuto F per rialzare ${mateName(near)}`; done = 0; }
+  else if (alive && rack) {
     const k = config.armi.find((q) => q.id === rack.arma)!, i = config.armi.indexOf(k) + 1;
     const has = pu[base + P.weapon] === i ? 0 : pu[base + P.weapon + 1] === i ? 1 : -1;
     if (has < 0) text = `F: ${k.nome}, ${k.costo} kWh`;
     else if (pu[base + P.reserve + has]! < k.riserva) text = `F: munizioni, ${k.costoMunizioni} kWh`;
   } else if (alive && broken) text = 'Tieni premuto F per riparare';
   hud.show('azione', text !== '');
-  if (text) { hud.text('azione-testo', text); hud.style('azione', '--fatto', (pf[base + P.fix]! / config.gioco.economia.tempoPannello).toFixed(2)); }
+  if (text) { hud.text('azione-testo', text); hud.style('azione', '--fatto', Math.min(1, done).toFixed(2)); }
+  refreshTeam(life);
+}
+
+function fallenNear(x: number, z: number): number {
+  let best = USE_RANGE, who = -1;
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const b = i * PLAYER_WORDS, d = Math.hypot(pf[b + P.x]! - x, pf[b + P.z]! - z);
+    if (i !== me && pu[b + P.alive] === LIFE.DOWN && d < best) { best = d; who = i; }
+  }
+  return who;
+}
+
+let beat = 0;
+const STATUS = Array.from({ length: MAX_PLAYERS }, (_, i) => `stato-${i}`), CALL = Array.from({ length: MAX_PLAYERS }, (_, i) => `soccorso-${i}`); // pronti: niente stringhe nuove a ogni frame
+/** Chi è a terra, io compreso: quanto resta, chi aiuta, dove andare. */
+function refreshTeam(life: number): void {
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    if (!names[i]) continue;
+    const fl = ring.mates.flags[i]!;
+    hud.text(STATUS[i]!, away[i] ? 'scollegato' : i === me ? (life === LIFE.DOWN ? 'a terra' : life ? '' : 'fuori') : fl & MATE.DOWN ? 'a terra' : fl & MATE.HERE ? '' : 'fuori');
+  }
+  hud.show('terra', life === LIFE.DOWN);
+  if (life !== LIFE.DOWN) return;
+  const c = config.gioco.cooperativa, left = pf[base + P.down]!, help = pf[base + P.help]!, alone = pu[base + P.auto] === 1;
+  let by = -1;
+  for (let i = 0; i < MAX_PLAYERS; i++) if (i !== me && ring.mates.flags[i]! & MATE.HELPING && Math.hypot(pf[i * PLAYER_WORDS + P.x]! - pf[base + P.x]!, pf[i * PLAYER_WORDS + P.z]! - pf[base + P.z]!) < USE_RANGE + 0.5) by = i;
+  hud.text('terra-titolo', help > 0 ? `${mateName(by)} ti sta rialzando` : alone ? `Ti rialzi tra ${Math.ceil(left)} s` : `A terra: ${Math.ceil(left)} s`);
+  hud.text('terra-testo', alone ? `Batteria tampone: ${pu[base + P.lives] ? 'ne resta un\'altra' : 'è l\'ultima'}` : 'Puoi ancora sparare');
+  hud.style('terra', '--resta', (help > 0 ? help : left / (alone ? c.attesaDaSolo : c.tempoATerra)).toFixed(3));
+  $('terra').classList.toggle('aiuto', help > 0 || alone);
+  if (performance.now() > beat) { beat = performance.now() + (alone || left > 10 ? 1100 : 650); sound.flat('battito', 0.7); }
+}
+
+/** Cartelli sopra i compagni a terra: si vedono anche attraverso i muri e restano ai bordi dello schermo. */
+const calls = Array.from({ length: MAX_PLAYERS }, (_, i) => {
+  const el = document.createElement('div');
+  el.className = 'soccorso';
+  el.id = CALL[i]!;
+  el.hidden = true;
+  $('soccorsi').append(el);
+  return el;
+});
+function placeCalls(x: number, z: number): void {
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const b = i * PLAYER_WORDS, on = i !== me && pu[b + P.alive] === LIFE.DOWN;
+    hud.show(CALL[i]!, on);
+    if (!on) continue;
+    const mx = pf[b + P.x]!, mz = pf[b + P.z]!, e = view.camera.matrixWorldInverse.elements, p = view.camera.projectionMatrix.elements;
+    const w = -(e[2]! * mx + e[6]! * 1.3 + e[10]! * mz + e[14]!);
+    let sx = ((e[0]! * mx + e[4]! * 1.3 + e[8]! * mz + e[12]!) * p[0]!) / Math.max(0.1, Math.abs(w));
+    let sy = ((e[1]! * mx + e[5]! * 1.3 + e[9]! * mz + e[13]!) * p[5]!) / Math.max(0.1, Math.abs(w));
+    if (w < 0.1) { sx = Math.sign(sx || 1) * 0.88; sy = -0.3; } // alle spalle: di lato, dalla parte giusta
+    sx = Math.max(-0.88, Math.min(0.88, sx));
+    sy = Math.max(-0.6, Math.min(0.8, sy));
+    hud.text(CALL[i]!, `${mateName(i)} ${ring.mates.hp[i]} s, ${Math.round(Math.hypot(mx - x, mz - z))} m`);
+    calls[i]!.style.transform = `translate(${((sx + 1) / 2) * innerWidth}px, ${((1 - sy) / 2) * innerHeight}px) translate(-50%, -100%)`;
+  }
 }
 
 // ---- Ciclo principale ----
@@ -467,25 +637,31 @@ function adapt(dt: number, js: number): void {
   else if (fastT > 6000 && scale < 1) { if (scale + 0.1 < ceiling || fastT > 30_000) { scale = Math.min(1, scale + 0.1); fastT = 0; resize(); } }
 }
 
+let eye = EYE;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const t0 = performance.now(), dt = Math.max(0, now - last), s = Math.min(0.1, dt / 1000);
   last = now;
-  if (me >= 0) {
+  // Nessuno ha chiuso il collegamento, ma non arriva più niente: si riprova da capo.
+  if (me >= 0 && net && !lostAt && now - lastHeard > 4000 && !document.hidden) net.abandon();
+  if (me >= 0 && (lastTick > 0 || !net)) { // prima del primo snapshot non si sa dove si è
     if (net) interpolate(now);
     acc = Math.min(acc + dt, STEP * 5);
+    if (lostAt) acc = 0; // senza server non si va avanti
     while (acc >= STEP) { stepLocal(); acc -= STEP; }
     const f = acc / STEP, fade = Math.exp(-dt / 60);
     easeX *= fade;
     easeZ *= fade;
     kick *= Math.exp(-s * 9);
-    let x = prevX + (pf[base + P.x]! - prevX) * f + easeX, z = prevZ + (pf[base + P.z]! - prevZ) * f + easeZ, look = yaw, eye = EYE;
-    let mine = pu[base + P.alive] === 1;
+    let x = prevX + (pf[base + P.x]! - prevX) * f + easeX, z = prevZ + (pf[base + P.z]! - prevZ) * f + easeZ, look = yaw;
+    const life = pu[base + P.alive]!;
+    let mine = life !== LIFE.DEAD, wantEye = life === LIFE.DOWN ? EYE_DOWN : EYE;
     if (!mine) {
       // Caduto: si guarda dagli occhi di un compagno, o da terra.
-      const mate = sim.anim.pshow.indexOf(1);
-      if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else eye = 0.4;
+      const mate = sim.anim.pshow.findIndex((k) => k > 0);
+      if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
     }
+    eye += (wantEye - eye) * Math.min(1, s * 7);
     if (visita) mine = false;
     sim.x.animate(s, x, z);
     const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
@@ -497,6 +673,7 @@ function frame(now: number): void {
     sound.listen(x, z, look);
     groans(s);
     refreshHud();
+    if (!visita) placeCalls(x, z);
     hud.tick(s);
     if (net && now > nextPing) { nextPing = now + 500; ping.setFloat64(1, performance.now(), true); net.send(pingBytes); }
   } else {
@@ -551,16 +728,20 @@ Object.assign(window, {
     stato: () => ({
       id: me, seq, x: pf[base + P.x], z: pf[base + P.z], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
+      vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,
       frame: { n: frames, p50: overall(allFrames, 0.5), p95: overall(allFrames, 0.95), p99: overall(allFrames, 0.99), max: longest, js50: overall(allJs, 0.5), js95: overall(allJs, 0.95), js99: overall(allJs, 0.99) },
       lenti: Array.from({ length: Math.min(slowN, 32) }, (_, k) => [...slow.subarray(k * 3, k * 3 + 3)]),
       disegno: maxCalls, triangoli: maxTris, stanze: view.roomsDrawn,
     }),
+    mira: () => { auto = { buttons: 0, spin: 0, mira: true }; },
+    /** Come se cadesse la rete: chiude e lascia fare alla riconnessione. */
+    stacca: () => net?.abandon(),
     guida: (b: number, spin = 0) => { auto = b < 0 ? null : { buttons: b, spin }; },
     guarda: (y: number, p = 0) => { yaw = y; pitch = p; },
     vai: (x: number, z: number) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; },
     stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2]; },
-    azzera: () => { allFrames.fill(0); allJs.fill(0); longest = slowN = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
+    azzera: () => { allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
     impronta: async (n: number) => replayHash(await Sim.load(wasm, config), n),
   },
 });

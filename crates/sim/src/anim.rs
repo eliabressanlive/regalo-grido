@@ -26,6 +26,7 @@ pub struct Anim {
     pub pz: [f32; MAX_PLAYERS],
     pub pyaw: [f32; MAX_PLAYERS],
     pub ppitch: [f32; MAX_PLAYERS],
+    /// 0 nascosto, 1 in piedi, 2 a terra.
     pub pshow: [u32; MAX_PLAYERS],
     pub pcolor: [[f32; 3]; MAX_PLAYERS],
     last_x: [f32; BODIES],
@@ -111,14 +112,19 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
         let g = if foe { w.view.generation[b] } else { 0 };
         let size = if foe { 0.94 + 0.12 * noise(b, g) } else { 1.0 };
         let hop = if state == st::CLIMB { (t * 3.1).min(3.14).sin() * 0.75 } else { 0.0 };
+        let fallen = !foe && state != st::FREE && an.pshow[b - MAX_ENEMIES] == 2;
         let bob = (an.stride[b] * 2.0).cos().abs() * 0.03 * pace.min(4.0);
         let (s, c) = yaw.sin_cos();
-        let mut rig = Rig { mats: &mut an.mats, colors: &mut an.colors, n, x, y: hop + bob, z, s, c, size };
+        let mut rig = Rig { mats: &mut an.mats, colors: &mut an.colors, n, x, y: if fallen { -0.66 } else { hop + bob }, z, s, c, size };
 
         let stride = (0.25 + pace * 0.13).min(0.95) * (pace / 0.6).min(1.0);
         let run = ((pace - 2.0) / 3.0).clamp(0.0, 1.0);
         // Busto, braccia e testa raccontano cosa sta per succedere.
-        let (lean, arm_l, arm_r, fore, tilt) = if !foe {
+        let (lean, arm_l, arm_r, fore, tilt) = if fallen {
+            // Seduto, una mano sull'arma e l'altra alzata a chiedere aiuto.
+            let p = an.ppitch[b - MAX_ENEMIES];
+            (0.3, 2.7 + (t * 5.0).sin() * 0.25, 1.2 + p, 0.1, 0.0)
+        } else if !foe {
             let p = an.ppitch[b - MAX_ENEMIES];
             (-0.05, 1.35 + p, 1.35 + p, 0.12, p * 0.6)
         } else {
@@ -154,8 +160,8 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
         let pale = if foe { [0.42, 0.66, 0.8] } else { [0.85, 0.66, 0.52] };
 
         for (side, q) in [(-1.0, swing), (1.0, -swing)] {
-            let thigh = q * stride + if state == st::CLIMB { 0.9 } else { 0.0 };
-            let bend = (0.15 + ((an.stride[b] * side + 1.2).sin().max(0.0)) * stride * 1.2).min(1.4);
+            let thigh = if fallen { 1.45 } else { q * stride + if state == st::CLIMB { 0.9 } else { 0.0 } };
+            let bend = if fallen { 0.15 } else { (0.15 + ((an.stride[b] * side + 1.2).sin().max(0.0)) * stride * 1.2).min(1.4) };
             let knee = rig.bone([0.1 * side, 0.86, 0.0], thigh, 0.43, 0.15, 0.17, true, dark);
             rig.bone(knee, thigh - bend, 0.44, 0.12, 0.14, true, dark);
         }
@@ -196,7 +202,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_z: f32) {
         let weight = if !foe { 3.0 } else if state <= st::CLIMB { 0.2 } else { 1.0 };
         let d = ((x - cam_x).powi(2) + (z - cam_z).powi(2)) * weight;
         if d > 0.05 && d < near[SHADOWS - 1].0 {
-            near[SHADOWS - 1] = (d, [x, z, hop + 1.74 * size, if arm_l > 1.6 { 1.0 } else { 0.0 }]);
+            near[SHADOWS - 1] = (d, [x, z, if fallen { 1.05 } else { hop + 1.74 * size }, if arm_l > 1.6 { 1.0 } else { 0.0 }]);
             let mut k = SHADOWS - 1;
             while k > 0 && near[k].0 < near[k - 1].0 {
                 near.swap(k, k - 1);

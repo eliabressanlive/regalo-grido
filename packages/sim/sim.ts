@@ -5,6 +5,8 @@ export const MAX_PLAYERS = 4;
 export const MAX_ENEMIES = 32;
 export const TICK_HZ = 60;
 export const EYE = 1.65;
+export const EYE_DOWN = 0.6;
+export const LIFE = { DEAD: 0, UP: 1, DOWN: 2 } as const;
 export const PANELS = 5;
 export const USE_RANGE = 1.7;
 export const TAU = Math.PI * 2;
@@ -14,7 +16,7 @@ export const BTN = {
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
 export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6 } as const;
 export const EV = {
-  SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13,
+  SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
 } as const;
 
 /** Stesso ordine di `offset` in crates/sim/src/lib.rs. L'ultimo è la dimensione totale. */
@@ -31,10 +33,11 @@ export const P = {
   x: 0, z: 1, vx: 2, vz: 3, stamina: 4, aim: 5, hp: 6, heal: 7, cooldown: 8, reload: 9, swap: 10, melee: 11, bloom: 12,
   fix: 13, runOut: 14, queued: 15, alive: 16, running: 17, slot: 18, weapon: 19, mag: 21, reserve: 23, kwh: 25,
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
+  down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
 } as const;
-export const PLAYER_WORDS = 31;
+export const PLAYER_WORDS = 38;
 export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12 } as const;
-export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite'] as const;
+export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi'] as const;
 export const EVENT_WORDS = 6;
 
 const CFG = {
@@ -44,6 +47,7 @@ const CFG = {
     'primaPausa', 'intervallo', 'caloIntervallo', 'intervalloMinimo', 'attesaUltimo'],
   nemici: ['lento', 'passo', 'corsa', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco'],
   economia: ['iniziale', 'colpo', 'uccisione', 'precisione', 'pannello', 'pannelloMassimo', 'tempoPannello'],
+  cooperativa: ['tempoATerra', 'tempoRialzo', 'vitaRialzo', 'protezione', 'rialziDaSolo', 'attesaDaSolo', 'compenso'],
 } as const;
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
   'ricarica', 'automatica', 'gittata', 'spinta', 'costo', 'costoMunizioni', 'rinculo'] as const;
@@ -59,6 +63,8 @@ interface Exports {
   map_ready(): void;
   join(i: number): void;
   leave(i: number): void;
+  away(i: number): void;
+  back(i: number): void;
   start_match(seed: number): void;
   step_player(i: number): void;
   tick(): void;

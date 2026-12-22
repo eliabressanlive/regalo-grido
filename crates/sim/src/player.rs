@@ -9,6 +9,8 @@ const CLICK_MEMORY: f32 = 0.12;
 /// Riavvolgimento massimo: 200 ms.
 const MAX_REWIND: u32 = 12;
 pub const USE_RANGE: f32 = 1.7;
+/// Tiene vivo il rialzo tra un comando e l'altro, anche se la rete ne perde qualcuno.
+const AID_MEMORY: f32 = 0.25;
 
 pub fn step(w: &mut World, i: usize) {
     w.shot_n = 0;
@@ -16,7 +18,7 @@ pub fn step(w: &mut World, i: usize) {
     let mut p = w.players[i];
     p.yaw = cmd.yaw & 0xffff;
     p.pitch = cmd.pitch.clamp(-16384, 16384);
-    if p.alive == 0 {
+    if p.alive == life::DEAD {
         p.prev = cmd.buttons;
         w.players[i] = p;
         return;
@@ -28,7 +30,9 @@ pub fn step(w: &mut World, i: usize) {
     let pressed = b & !p.prev;
     p.prev = b;
 
-    walk(w, &mut p, b);
+    if p.alive == life::UP {
+        walk(w, &mut p, b);
+    }
     act(w, i, &mut p, b, pressed);
     w.players[i] = p;
 }
@@ -88,6 +92,19 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
 
     let s = p.slot as usize;
     let wc = w.weapons[p.weapon[s] as usize];
+    let up = p.alive == life::UP;
+    // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica.
+    let who = if up && b & btn::USE != 0 { fallen_near(w, i, p.x, p.z).map_or(0, |k| k as u32 + 1) } else { 0 };
+    if who != p.helping {
+        p.helping = who;
+        p.fix = 0.0;
+    }
+    if who != 0 {
+        p.reload = 0.0;
+        aid(w, i, p, who as usize - 1);
+        p.aim = (p.aim - DT / w.cfg.aim_secs).max(0.0);
+        return;
+    }
     if p.reload > 0.0 {
         p.reload -= DT;
         if p.reload <= 0.0 {
@@ -108,7 +125,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     let wants_aim = b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0;
     p.aim = (p.aim + if wants_aim { DT } else { -DT } / w.cfg.aim_secs).clamp(0.0, 1.0);
 
-    if pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 {
+    if up && pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 {
         p.melee = w.cfg.melee_secs;
         p.reload = 0.0;
         melee(w, i, p);
@@ -127,10 +144,48 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         p.reload = wc.reload;
     }
 
+    if !up {
+        return;
+    }
     if pressed & btn::USE != 0 {
         buy(w, i, p);
     }
     fix(w, i, p, b & btn::USE != 0);
+}
+
+fn eye(p: &Player) -> f32 {
+    if p.alive == life::DOWN { EYE_DOWN } else { EYE }
+}
+
+/// Il compagno a terra più vicino, se è a portata di mano. Il client conosce la sua posizione dagli snapshot.
+fn fallen_near(w: &World, me: usize, x: f32, z: f32) -> Option<usize> {
+    let mut best = (USE_RANGE, None);
+    for (k, q) in w.players.iter().enumerate() {
+        let d = (q.x - x).hypot(q.z - z);
+        if k != me && q.alive == life::DOWN && d < best.0 {
+            best = (d, Some(k));
+        }
+    }
+    best.1
+}
+
+fn aid(w: &mut World, i: usize, p: &mut Player, who: usize) {
+    p.fix += DT;
+    if w.m.authority == 0 {
+        return;
+    }
+    let done = p.fix / w.cfg.aid_secs;
+    let q = &mut w.players[who];
+    q.help = q.help.max(done.min(1.0));
+    q.help_t = AID_MEMORY;
+    if done < 1.0 {
+        return;
+    }
+    p.fix = 0.0;
+    p.helping = 0;
+    p.kwh += w.cfg.k_aid as u32;
+    w.stats[i].aids += 1;
+    enemy::rise(w, who, i as u32);
 }
 
 fn facing(p: &Player) -> ([f32; 3], [f32; 3], [f32; 3]) {
@@ -152,7 +207,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     p.cooldown = wc.gap;
     p.shots += 1;
     let (f, r, u) = facing(p);
-    let o = [p.x, EYE, p.z];
+    let o = [p.x, eye(p), p.z];
     let moving = (p.vx.hypot(p.vz) / w.cfg.walk).min(1.0);
     let base = wc.spread + (wc.spread_aim - wc.spread) * p.aim;
     let spread = base * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim));
@@ -190,7 +245,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         return;
     }
     w.stats[i].shots += 1;
-    w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, EYE, p.z);
+    w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
     let mut any = false;
     for (e, dmg) in damage.into_iter().enumerate() {
         if dmg > 0.0 {
@@ -272,6 +327,7 @@ fn buy(w: &mut World, i: usize, p: &mut Player) {
         return;
     }
     p.kwh -= cost;
+    w.stats[i].spent += cost;
     match owned {
         Some(s) => p.reserve[s] = wc.reserve as u32,
         None => {
@@ -495,5 +551,156 @@ mod tests {
         w.cmd[0].buttons = btn::USE;
         step(&mut w, 0);
         assert_eq!((w.players[0].weapon, w.players[0].kwh, w.players[0].slot), ([1, 2], 150, 1));
+    }
+
+    fn pair() -> Box<World> {
+        let mut w = crate::tests::test_world();
+        enemy::join(&mut w, 0);
+        enemy::join(&mut w, 1);
+        enemy::start_match(&mut w, 1);
+        w.m.phase = phase::WAVE;
+        w.m.wave = 2;
+        w.m.to_spawn = 5;
+        w.m.spawn_t = 1e9;
+        w
+    }
+
+    /// Un Brinato addosso al giocatore, finché non cade.
+    fn knock_down(w: &mut World, i: usize) {
+        put_enemy(w, 0, w.players[i].x, w.players[i].z - 1.0, 1e6);
+        w.en.target[0] = i as u32;
+        for _ in 0..60 * 20 {
+            enemy::tick(w);
+            if w.players[i].alive != life::UP {
+                w.en.state[0] = st::FREE;
+                return;
+            }
+        }
+        panic!("non è caduto");
+    }
+
+    #[test]
+    fn a_mate_revives_who_is_down() {
+        let mut w = pair();
+        w.players[1].x = 17.0; // a due metri: l'altro resta il bersaglio più vicino
+        knock_down(&mut w, 0);
+        assert_eq!((w.players[0].alive, w.players[1].alive), (life::DOWN, life::UP));
+        let (kwh, left) = (w.players[1].kwh, w.players[0].down);
+        w.players[1].x = 16.0;
+        w.cmd[1].buttons = btn::USE | btn::FIRE;
+        let mut n = 0;
+        while w.players[0].alive == life::DOWN && n < 400 {
+            step(&mut w, 1);
+            enemy::tick(&mut w);
+            n += 1;
+        }
+        assert!((208..=212).contains(&n), "3,5 s tenendo premuto, non {n} passi");
+        assert!(w.players[0].down == 0.0 && left > 29.0, "mentre lo si aiuta il tempo non scorre");
+        assert_eq!(w.players[0].hp, 50.0);
+        assert_eq!(w.players[1].kwh - kwh, 60);
+        assert_eq!(w.stats[1].aids, 1);
+        assert_eq!(w.players[1].mag[0], 10, "chi rialza non spara");
+    }
+
+    #[test]
+    fn letting_go_loses_the_progress() {
+        let mut w = pair();
+        w.players[1].x = 17.0;
+        knock_down(&mut w, 0);
+        w.players[1].x = 16.0;
+        w.cmd[1].buttons = btn::USE;
+        for _ in 0..150 {
+            step(&mut w, 1);
+            enemy::tick(&mut w);
+        }
+        assert!(w.players[0].help > 0.6);
+        w.cmd[1].buttons = 0;
+        for _ in 0..30 {
+            step(&mut w, 1);
+            enemy::tick(&mut w);
+        }
+        assert_eq!((w.players[0].help, w.players[1].fix, w.players[0].alive), (0.0, 0.0, life::DOWN));
+    }
+
+    #[test]
+    fn down_you_shoot_but_do_not_move_and_time_runs_out() {
+        let mut w = pair();
+        w.players[1].x = 17.0;
+        knock_down(&mut w, 0);
+        let (x, z) = (w.players[0].x, w.players[0].z);
+        w.cmd[0].buttons = btn::FWD | btn::SPRINT;
+        for _ in 0..30 {
+            step(&mut w, 0);
+        }
+        w.cmd[0].buttons = btn::FWD | btn::FIRE;
+        step(&mut w, 0);
+        assert_eq!((w.players[0].x, w.players[0].z, w.players[0].mag[0]), (x, z, 9));
+        put_enemy(&mut w, 0, x, z - 1.0, 1e6); // i Brinati lo ignorano
+        w.en.target[0] = 0;
+        w.players[1].x = 19.0;
+        w.m.god = 1;
+        for _ in 0..60 * 29 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[0].alive, life::DOWN);
+        for _ in 0..60 * 2 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[0].alive, life::DEAD);
+        assert_eq!(w.m.phase, phase::WAVE, "l'altro è ancora in piedi");
+        enemy::begin_wave(&mut w, 3);
+        assert_eq!((w.players[0].alive, w.players[0].weapon), (life::UP, [1, 0]));
+    }
+
+    #[test]
+    fn nobody_standing_ends_the_match() {
+        let mut w = pair();
+        w.players[1].x = 17.0;
+        knock_down(&mut w, 0);
+        w.players[0].safe = 0.0;
+        knock_down(&mut w, 1);
+        enemy::tick(&mut w);
+        assert_eq!(w.m.phase, phase::OVER);
+    }
+
+    #[test]
+    fn the_rising_wave_does_not_push_enemies_into_a_doorway() {
+        let mut w = pair();
+        // Un ingresso a tutta altezza, come nell'Atrio: senza davanzale.
+        w.map.boxes[2].flags = MOVE | PLAYER_ONLY;
+        (w.players[0].x, w.players[0].z) = (15.0, 12.6);
+        (w.players[1].x, w.players[1].z) = (15.0, 18.5);
+        w.m.phase = phase::WAVE;
+        w.m.alive = 1;
+        w.en.state[0] = st::CHASE;
+        (w.en.hp[0], w.en.max[0], w.en.speed[0]) = (500.0, 500.0, 3.0);
+        (w.en.x[0], w.en.z[0]) = (15.0, 11.0);
+        enemy::rise(&mut w, 0, 255);
+        (w.players[0].x, w.players[0].z) = (15.0, 18.0);
+        let mut nearest = f32::MAX;
+        for _ in 0..360 {
+            enemy::tick(&mut w);
+            assert!(w.en.z[0] > 10.3, "nel vano: {}", w.en.z[0]);
+            nearest = nearest.min((w.en.x[0] - 15.0).hypot(w.en.z[0] - 18.0));
+        }
+        assert_eq!(w.m.rescued, 0);
+        assert!(nearest < 2.0, "non arriva: {nearest}");
+    }
+
+    #[test]
+    fn who_loses_the_network_finds_everything_again() {
+        let mut w = pair();
+        w.players[1].kwh = 777;
+        w.players[1].mag[0] = 3;
+        let saved = w.players[1];
+        enemy::away(&mut w, 1);
+        for _ in 0..60 {
+            enemy::tick(&mut w);
+        }
+        w.players[1] = saved;
+        enemy::back(&mut w, 1);
+        let p = w.players[1];
+        assert_eq!((p.x, p.z, p.kwh, p.mag[0], p.alive, w.joined[1]), (saved.x, saved.z, 777, 3, life::UP, 1));
+        assert!(p.safe > 2.0);
     }
 }

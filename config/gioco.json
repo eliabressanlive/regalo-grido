@@ -50,5 +50,14 @@
     "pannello": 8,
     "pannelloMassimo": 80,
     "tempoPannello": 0.7
+  },
+  "cooperativa": {
+    "tempoATerra": 30,
+    "tempoRialzo": 3.5,
+    "vitaRialzo": 50,
+    "protezione": 1.5,
+    "rialziDaSolo": 2,
+    "attesaDaSolo": 5,
+    "compenso": 60
   }
 }

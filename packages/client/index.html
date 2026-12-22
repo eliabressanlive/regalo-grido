@@ -60,6 +60,13 @@
   #annuncio { position: absolute; inset: 17% 0 auto; text-align: center; font-size: 1.7rem; font-weight: 600; color: #ffe3b8; }
   #squadra { position: absolute; top: 1rem; right: 1rem; margin: 0; padding: 0; list-style: none; text-align: right; }
   #squadra li::after { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-left: .5rem; background: var(--colore); }
+  #squadra small { color: #ffb0a4; margin-left: .4rem; } #squadra small:empty { display: none; }
+  #terra { position: absolute; inset: auto 0 22%; margin: auto; width: 20rem; padding: .6rem .9rem .8rem; text-align: center; background: #0c1824cc; border-radius: 4px; }
+  #terra strong { display: block; font-size: 1.15rem; } #terra span { color: var(--brina); }
+  #terra i { position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: #ff6a55; transform-origin: left; transform: scaleX(var(--resta, 1)); } #terra.aiuto i { background: #7fd9a2; }
+  .soccorso { position: absolute; left: 0; top: 0; width: max-content; padding: .15rem .5rem; font-weight: 600; color: #fff; background: #a32c22e0; border: 2px solid #ffd9d2; border-radius: 3px; will-change: transform; }
+  .soccorso::before { content: "+"; margin-right: .35rem; font-weight: 800; }
+  #perso { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 1.4rem; font-weight: 600; background: #050b12b3; }
   #misure { position: absolute; top: 1rem; left: 1rem; margin: 0; padding: .6rem .8rem; background: #000a; font: 12px/1.5 ui-monospace, Consolas, monospace; }
   @media (prefers-reduced-motion: reduce) { #guadagni li { animation-timing-function: steps(1, end); } }
 </style>
@@ -79,6 +86,9 @@
   <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
   <div id="annuncio" role="status" hidden></div>
   <ul id="squadra"></ul>
+  <div id="terra" role="status" hidden><strong id="terra-titolo"></strong><span id="terra-testo"></span><i></i></div>
+  <div id="soccorsi"></div>
+  <div id="perso" role="alert" hidden></div>
   <pre id="misure" hidden></pre>
 </div>
 <form id="ingresso" class="scheda">
@@ -96,7 +106,7 @@
   <dl>
     <dt>WASD, Maiusc</dt><dd>muoviti, scatta</dd>
     <dt>Mouse</dt><dd>sinistro spara, destro mira</dd>
-    <dt>F</dt><dd>ripara tenendo premuto, compra</dd>
+    <dt>F</dt><dd>tieni premuto per riparare o rialzare un collega, premi per comprare</dd>
     <dt>R, V, Q</dt><dd>ricarica, colpo di torcia, cambia arma</dd>
     <dt>Esc, F3</dt><dd>pausa, misure</dd>
   </dl>
@@ -107,7 +117,7 @@
 </div>
 <div id="fine" class="scheda" hidden>
   <h2 id="fine-titolo"></h2>
-  <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>kWh</th></tr></thead><tbody id="fine-righe"></tbody></table>
+  <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>kWh spesi</th></tr></thead><tbody id="fine-righe"></tbody></table>
   <button id="rigioca" type="button">Un'altra partita</button>
 </div>
 <script type="module" src="/client.js"></script>

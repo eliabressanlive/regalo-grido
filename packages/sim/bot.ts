@@ -1,6 +1,6 @@
 // Giocatore automatico per le prove: si difende, ripara, compra e gira intorno all'albero.
 // Non deve essere bravo, deve esercitare tutte le regole allo stesso modo ogni volta.
-import { BTN, EYE, M, MAX_ENEMIES, P, PANELS, PLAYER_WORDS, ST, TAU, type Sim } from './sim.ts';
+import { BTN, EYE, LIFE, M, MAX_ENEMIES, MAX_PLAYERS, P, PANELS, PLAYER_WORDS, ST, TAU, type Sim } from './sim.ts';
 
 const GW = 160, GH = 84, CELL = 0.4, ORIGIN = -1;
 const cell = (x: number, z: number) => Math.floor((z - ORIGIN) / CELL) * GW + Math.floor((x - ORIGIN) / CELL);
@@ -36,6 +36,7 @@ export class Bot {
         if (n >= 0 && n < f.length && !this.#sim.blocked[n] && f[n] === 65535) { f[n] = f[c]! + 1; queue.push(n); }
       }
     }
+    if (this.#paths.size > 64) this.#paths.clear(); // i compagni cadono ovunque
     this.#paths.set(goal, f);
     return f;
   }
@@ -73,11 +74,20 @@ export class Bot {
     const kwh = u[b + P.kwh]!;
     const rack = (arma: string) => map.racks.find((r) => r.arma === arma)!;
     let go: [number, number] | null = null;
-    if (kwh >= 500 && !u[b + P.weapon + 1] && threat > 7) go = this.#shop(rack('schiaccianoci'), x, z);
+    // Un compagno a terra viene prima di tutto, se non c'è un Brinato addosso.
+    let mate = -1, far = 30;
+    for (let k = 0; k < MAX_PLAYERS; k++) {
+      const m = k * PLAYER_WORDS, d = Math.hypot(f[m + P.x]! - x, f[m + P.z]! - z);
+      if (k !== this.#i && u[m + P.alive] === LIFE.DOWN && d < far) { far = d; mate = k; }
+    }
+    if (mate >= 0 && threat > (far < 1.4 ? 1.7 : 3)) {
+      if (far < 1.4) { this.#sim.command(this.#i, BTN.USE, Math.round((((this.#yaw % TAU) + TAU) % TAU / TAU) * 65536) & 0xffff, 0, this.#sim.match[M.tick]! * 16); return; }
+      go = [f[mate * PLAYER_WORDS + P.x]!, f[mate * PLAYER_WORDS + P.z]!];
+    } else if (kwh >= 500 && !u[b + P.weapon + 1] && threat > 7) go = this.#shop(rack('schiaccianoci'), x, z);
     else if (ammo < 25 && kwh >= 150 && u[b + P.weapon + slot] === 1) go = this.#shop(rack('fusibile'), x, z);
     if (ammo === 0 && u[b + P.weapon + (1 - slot)] && this.#t % 40 === 0) buttons |= BTN.SWAP;
 
-    if (threat < 4.5) {
+    if (threat < (mate >= 0 ? 3 : 4.5)) {
       // Gira intorno all'albero, allontanandosi dal più vicino.
       let k = 0;
       this.#ring.forEach(([rx, rz], n) => { if (Math.hypot(rx - x, rz - z) < Math.hypot(this.#ring[k]![0] - x, this.#ring[k]![1] - z)) k = n; });

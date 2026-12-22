@@ -36,6 +36,9 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     compra: [0.5, (t) => ring(t, 0, 440, 0.1) * 0.3 + ring(t, 0.09, 587, 0.12) * 0.3 + Math.sin(TAU * 100 * t) * env(t, 0, 0.2) * 0.15],
     negato: [0.25, (t) => Math.sign(Math.sin(TAU * 100 * t)) * env(t, 0, 0.06) * 0.22],
     ondata: [4, (t, r) => bells.reduce((s, [at, hz]) => s + ring(t, at, hz, 0.045) * 0.09, 0) * Math.min(1, t) + (Math.sin(TAU * 100 * t) + Math.sin(TAU * 200 * t) * 0.6 + Math.sin(TAU * 300 * t) * 0.3) * 0.12 * Math.sin(Math.PI * t / 4) ** 2 + i(r()) * Math.sin(Math.PI * t / 4) * 1.2],
+    cade: [1.1, (t, r) => Math.sin(TAU * (150 * t - 52 * t * t)) * env(t, 0, 0.35) * 0.6 + b(r()) * env(t, 0.32, 0.1) * 3 + ring(t, 0.34, 71, 0.16) * 0.7],
+    rialza: [0.9, (t, r) => ring(t, 0, 262, 0.16) * 0.3 + ring(t, 0.12, 392, 0.2) * 0.32 + ring(t, 0.26, 659, 0.3) * 0.26 + g(r()) * env(t, 0.26, 0.05) * 0.5 + Math.sin(TAU * 100 * t) * env(t, 0.26, 0.2) * 0.2],
+    battito: [0.5, (t) => ring(t, 0, 54, 0.06) * 0.8 + ring(t, 0.19, 47, 0.07) * 0.6],
     respiro: [2.6, (t) => (ring(t, 0, 196, 0.9) + ring(t, 0.5, 147, 1.1)) * 0.28 + ring(t, 0.5, 588, 0.5) * 0.05],
   };
 }
