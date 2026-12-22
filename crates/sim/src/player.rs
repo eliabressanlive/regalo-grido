@@ -31,9 +31,15 @@ pub fn step(w: &mut World, i: usize) {
     p.prev = b;
 
     if p.alive == life::UP {
+        // Uno per pressione: tenere il tasto non fa rimbalzare. Chi rialza un collega resta dov'è.
+        if pressed & btn::JUMP != 0 && p.air == 0 && p.helping == 0 && p.stamina >= w.cfg.jump_cost {
+            p.vy = (2.0 * site::GRAVITY * w.cfg.jump_h).sqrt();
+            p.stamina -= w.cfg.jump_cost;
+            p.air = 1;
+        }
         walk(w, &mut p, b);
     }
-    site::settle(&w.map, p.x, p.z, &mut p.floor, &mut p.y, &mut p.vy);
+    site::stand(&w.map, &mut p);
     act(w, i, &mut p, b, pressed);
     w.players[i] = p;
 }
@@ -57,7 +63,8 @@ fn walk(w: &World, p: &mut Player, b: u32) {
     let (s, k) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
     // Angolo 0 guarda verso -Z, come la camera di Three.js.
     let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
-    let blend = (c.accel * DT).min(1.0);
+    // In aria si corregge appena la traiettoria: lo slancio è quello dello stacco.
+    let blend = (c.accel * if p.air != 0 { c.air_control } else { 1.0 } * DT).min(1.0);
     p.vx += (tx - p.vx) * blend;
     p.vz += (tz - p.vz) * blend;
 
@@ -80,7 +87,12 @@ fn walk(w: &World, p: &mut Player, b: u32) {
             z += dz * push;
         }
     }
-    collide(&w.map, &mut x, &mut z, p.y, c.radius, true);
+    // Gli ostacoli valgono dal pavimento in su anche per chi è in aria: su scrivanie e ringhiere non si sale.
+    let low = site::ground(&w.map, x, z, p.floor).min(p.y);
+    collide(&w.map, &mut x, &mut z, low, p.y, c.radius, true);
+    if p.air != 0 {
+        site::keep_off_slab(&w.map, p, &mut x, &mut z);
+    }
     // La velocità segue lo spostamento reale, così si scivola lungo i muri.
     p.vx = (x - p.x) / DT;
     p.vz = (z - p.z) / DT;
@@ -425,11 +437,11 @@ fn rewind(w: &mut World, view: u32) {
     }
 }
 
-/// Spinge un cerchio fuori dai volumi. Due passate: la seconda sistema gli angoli.
-pub fn collide(m: &Map, x: &mut f32, z: &mut f32, y: f32, r: f32, player: bool) {
+/// Spinge un cerchio fuori dai volumi che toccano un corpo con i piedi tra `low` e `y`. Due passate: la seconda sistema gli angoli.
+pub fn collide(m: &Map, x: &mut f32, z: &mut f32, low: f32, y: f32, r: f32, player: bool) {
     for _ in 0..2 {
         for b in &m.boxes[..m.n_move as usize] {
-            if b.flags & MOVE == 0 || b.y1 > y + 1.5 || b.y2 < y + 0.3 || (!player && b.flags & PLAYER_ONLY != 0) {
+            if b.flags & MOVE == 0 || b.y1 > y + 1.5 || b.y2 < low + 0.3 || (!player && b.flags & PLAYER_ONLY != 0) {
                 continue;
             }
             let (nx, nz) = (x.clamp(b.x1, b.x2), z.clamp(b.z1, b.z2));
@@ -732,4 +744,62 @@ mod tests {
         assert_eq!((p.x, p.z, p.kwh, p.mag[0], p.alive, w.joined[1]), (saved.x, saved.z, 777, 3, life::UP, 1));
         assert!(p.safe > 2.0);
     }
+
+    #[test]
+    fn a_jump_rises_costs_breath_and_needs_a_fresh_press() {
+        let mut w = ready();
+        let go = |w: &mut World, buttons: u32| {
+            w.cmd[0] = Cmd { buttons, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+            step(w, 0);
+        };
+        let (mut top, mut air) = (0.0f32, 0);
+        for _ in 0..120 {
+            go(&mut w, btn::JUMP); // tenuto premuto: un salto solo
+            top = top.max(w.players[0].y);
+            air += w.players[0].air;
+        }
+        assert!(top > 0.48 && top <= w.cfg.jump_h, "altezza {top}");
+        assert!((25..35).contains(&air), "in aria per {air} passi");
+        assert_eq!((w.players[0].y, w.players[0].air), (0.0, 0));
+
+        // Senza fiato non ci si stacca, e in aria non si salta di nuovo.
+        w.players[0].stamina = w.cfg.jump_cost * 0.5;
+        go(&mut w, 0);
+        go(&mut w, btn::JUMP);
+        assert_eq!(w.players[0].air, 0);
+        w.players[0].stamina = 1.0;
+        go(&mut w, 0);
+        go(&mut w, btn::JUMP);
+        let left = w.players[0].stamina;
+        go(&mut w, 0);
+        go(&mut w, btn::JUMP);
+        assert!(w.players[0].stamina >= left, "il secondo salto in aria non deve partire");
+    }
+
+    #[test]
+    fn nobody_gets_onto_a_desk() {
+        // La scrivania del mondo di prova: 12-13,5 per 14-15,5, alta 0,76.
+        let mut w = ready();
+        for turn in 0..24 {
+            let a = turn as f32 / 24.0 * TAU;
+            for gap in [0.9, 1.3, 1.8] {
+                let p = &mut w.players[0];
+                (p.x, p.z, p.vx, p.vz, p.y, p.air) = (12.75 + a.sin() * (0.75 + gap), 14.75 + a.cos() * (0.75 + gap), 0.0, 0.0, 0.0, 0);
+                for t in 0..100 {
+                    w.players[0].stamina = 1.0;
+                    // Corre verso il centro e salta ogni volta che può.
+                    let (dx, dz) = (12.75 - w.players[0].x, 14.75 - w.players[0].z);
+                    let yaw = ((-dx).atan2(-dz).rem_euclid(TAU) / TAU * 65536.0) as u32 & 0xffff;
+                    w.cmd[0] = Cmd { buttons: btn::FWD | btn::SPRINT | if t % 2 == 0 { btn::JUMP } else { 0 }, yaw, pitch: 0, view: w.m.tick * 16 };
+                    step(&mut w, 0);
+                    let p = &w.players[0];
+                    let inside = p.x > 12.0 - 0.3 && p.x < 13.5 + 0.3 && p.z > 14.0 - 0.3 && p.z < 15.5 + 0.3;
+                    let corner = (p.x - p.x.clamp(12.0, 13.5)).hypot(p.z - p.z.clamp(14.0, 15.5)) >= 0.34;
+                    assert!(!inside || corner, "sulla scrivania a {}, {} quota {}", p.x, p.z, p.y);
+                    assert!(p.air != 0 || p.y == 0.0, "fermo a {} m da terra", p.y);
+                }
+            }
+        }
+    }
+
 }

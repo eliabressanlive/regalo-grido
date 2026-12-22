@@ -49,6 +49,7 @@ pub mod btn {
     pub const USE: u32 = 256;
     pub const MELEE: u32 = 512;
     pub const SWAP: u32 = 1024;
+    pub const JUMP: u32 = 2048;
 }
 
 pub mod phase {
@@ -130,6 +131,9 @@ pub struct Cfg {
     pub melee_dmg: f32,
     pub melee_secs: f32,
     pub melee_range: f32,
+    pub jump_h: f32,
+    pub jump_cost: f32,
+    pub air_control: f32,
     // ondate
     pub base: f32,
     pub per_wave: f32,
@@ -435,6 +439,8 @@ pub struct Player {
     pub charge: f32,
     /// In ordine di acquisto: quando si cade si perde l'ultimo.
     pub badges: [u32; 3],
+    /// 1 dal distacco all'atterraggio.
+    pub air: u32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -831,7 +837,7 @@ pub(crate) mod tests {
         let mut w: Box<World> = unsafe { Box::<World>::new_zeroed().assume_init() };
         w.cfg = Cfg {
             walk: 4.2, sprint: 6.4, sprint_secs: 4.0, rest_secs: 6.0, accel: 14.0, radius: 0.35, aim_secs: 0.2, aim_speed: 0.6,
-            run_out: 0.2, hp: 100.0, heal_wait: 5.0, heal_rate: 40.0, melee_dmg: 60.0, melee_secs: 0.7, melee_range: 1.7,
+            run_out: 0.2, hp: 100.0, heal_wait: 5.0, heal_rate: 40.0, melee_dmg: 60.0, melee_secs: 0.7, melee_range: 1.7, jump_h: 0.55, jump_cost: 0.12, air_control: 0.25,
             base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
             first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
             slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,

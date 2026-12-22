@@ -124,7 +124,7 @@ try {
   while (performance.now() - start < SECONDS * 1000) {
     const due = Math.floor((performance.now() - start) / 1000 * TICK_HZ);
     for (; sent < due; sent++) {
-      a.command(BTN.FWD | (sent % 200 < 100 ? BTN.SPRINT : 0), (sent * 180) & 0xffff);
+      a.command(BTN.FWD | (sent % 200 < 100 ? BTN.SPRINT : 0) | (sent % 50 === 0 ? BTN.JUMP : 0), (sent * 180) & 0xffff);
       b.command(sent % 90 < 60 ? BTN.FWD | BTN.RIGHT : BTN.BACK, (sent * 97) & 0xffff);
       for (let k = 0; k < 3; k++) cheat.command(BTN.FWD, (sent * 400) & 0xffff); // il triplo dei comandi
       if (cheatFrom) cheatPath += Math.hypot(cheat.last.x - cheatFrom.x, cheat.last.z - cheatFrom.z);

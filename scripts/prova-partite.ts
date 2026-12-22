@@ -45,7 +45,8 @@ if (!PART || PART === 'mappa') {
 
   // 1. Nessuno esce, con qualunque combinazione di zone aperte: comandi a caso, sempre contro i muri.
   const sets = [0b1, 0b11, 0b101, 0b1101, 0b11101, 0b111101, 0b1011101, 0b1111111];
-  let rng = 12345, jumps = 0;
+  let rng = 12345, jumps = 0, hops = 0;
+  const solids = [0, 1].map((k) => map.boxes.filter((q) => ['scrivania', 'armadio', 'tronco', 'ringhiera', 'telaio'].includes(q.kind) && q.flags & 1 && q.y1 >= k * FLOOR_H - 0.1 && q.y1 < k * FLOOR_H + 1.5 && q.y2 > k * FLOOR_H + 0.3));
   for (const zones of sets) {
     const visited = new Set<string>();
     for (let i = 0; i < 4; i++) sim.x.join(i);
@@ -57,18 +58,25 @@ if (!PART || PART === 'mappa') {
       const b = i * PLAYER_WORDS;
       if (t % 1500 === i * 11) { // ogni tanto da un'altra stanza: così si provano tutti i muri
         const s = seats[(t / 7 + i * 5 | 0) % seats.length]!;
-        sim.players[b + P.x] = s.x; sim.players[b + P.z] = s.z; sim.playersU[b + P.floor] = s.floor; sim.players[b + P.y] = sim.x.ground(s.x, s.z, s.floor); sim.players[b + P.vy] = 0;
+        sim.players[b + P.x] = s.x; sim.players[b + P.z] = s.z; sim.playersU[b + P.floor] = s.floor; sim.players[b + P.y] = sim.x.ground(s.x, s.z, s.floor); sim.players[b + P.vy] = 0; sim.playersU[b + P.air] = 0;
       }
       if ((t + i * 11) % 45 === 0) {
         rng ^= rng << 13; rng ^= rng >>> 17; rng ^= rng << 5;
         sim.command(i, (rng & 31) | BTN.FWD, rng >>> 16, 0, 0);
       }
+      // Salta appena può, contro qualunque cosa abbia davanti.
+      if ((t + i * 7) % 20 < 2) sim.cmd[i * 4]! ^= BTN.JUMP;
+      sim.players[b + P.stamina] = 1;
       const was = sim.playersU[b + P.floor]!;
       sim.x.step_player(i);
       const x = sim.players[b + P.x]!, z = sim.players[b + P.z]!, y = sim.players[b + P.y]!, floor = sim.playersU[b + P.floor]!;
       const room = inside.find((r) => r.floor === floor && within(r, x, z));
       if (!room) assert.fail(`giocatore fuori a ${x.toFixed(2)}, ${z.toFixed(2)} piano ${floor}, zone ${zones.toString(2)} (passo ${t})`);
-      assert.ok(y >= -0.001 && y <= FLOOR_H + 0.001, `quota ${y}`);
+      const air = sim.playersU[b + P.air]!, soil = sim.x.ground(x, z, floor);
+      assert.ok(y >= -0.001 && y <= FLOOR_H + cfg.gioco.giocatore.altezzaSalto! + 0.001, `quota ${y}`);
+      // A terra si sta sul pavimento o sui gradini, mai sopra un arredo; in aria mai sopra la sua pianta.
+      assert.ok(air || Math.abs(y - soil) < 0.001, `in piedi a ${(y - soil).toFixed(2)} m dal pavimento in ${x.toFixed(2)}, ${z.toFixed(2)}`);
+      if (air) { hops++; for (const q of solids[floor]!) if (x > q.x1 && x < q.x2 && z > q.z1 && z < q.z2 && q.y1 < soil + 1.5) assert.fail(`sopra un ostacolo (${q.kind}) a ${x.toFixed(2)}, ${z.toFixed(2)}, quota ${y.toFixed(2)}`); }
       if (was === 1 && floor === 0 && y > 3) jumps++;
       visited.add(room.id);
     }
@@ -76,7 +84,7 @@ if (!PART || PART === 'mappa') {
     assert.deepEqual(missing, [], `stanze mai visitate con zone ${zones.toString(2)}`);
   }
   assert.ok(jumps > 0, 'nessuno è mai saltato dal ballatoio');
-  console.log(`mappa chiusa: 1.000.000 di passi su ${sets.length} combinazioni di zone, nessuna uscita, ${jumps} salti dal ballatoio`);
+  console.log(`mappa chiusa: 1.000.000 di passi su ${sets.length} combinazioni di zone, nessuna uscita, ${jumps} discese dal ballatoio; ${hops} passi in volo, mai sopra un arredo`);
 
   // 2. A sede aperta ogni stanza, arma, quadro, timbratrice, estintore e pacco si raggiunge a piedi.
   openZones(sim, 0b1111111, 1);

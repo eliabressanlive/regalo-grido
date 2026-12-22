@@ -20,6 +20,9 @@
 - **Stanze con una sola uscita:** T9, T20 e T23, già previste, più T6, T7, T15 e P5. Quando i pannelli di vetro cedono (ondate 6–12) restano T6, T7, T9 e T20.
 - **Lucernari:** di sopra non ci sono barricate. I Brinati cadono ad almeno 8 m da chi gioca e il primo arriva addosso dopo circa 5 s.
 - Il salto dal ballatoio è a senso unico, per chi gioca e per i Brinati.
+- **Salto (Spazio):** circa 50 cm, un salto per pressione, costa il 12% del fiato. Gli ostacoli valgono dal pavimento in su anche in aria:
+  non si sale su scrivanie, armadi e ringhiere, non si scavalcano finestre e Brinati, e saltare non evita i colpi. Chi supera il bordo del ballatoio può tornare indietro in volo,
+  ma non attraverso il solaio. I valori sono in `config/gioco.json`: `altezzaSalto`, `fiatoSalto`, `controlloInAria`.
 - I bot non comprano mai i badge: il loro equilibrio non è provato.
 
 ## M2, la cooperativa: pronta da giocare

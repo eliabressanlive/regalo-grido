@@ -14,7 +14,10 @@
     "curaAlSecondo": 40,
     "dannoTorcia": 60,
     "tempoTorcia": 0.7,
-    "portataTorcia": 1.7
+    "portataTorcia": 1.7,
+    "altezzaSalto": 0.55,
+    "fiatoSalto": 0.12,
+    "controlloInAria": 0.25
   },
   "ondate": {
     "base": 6,

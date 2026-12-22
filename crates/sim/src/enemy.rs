@@ -683,7 +683,7 @@ fn separate(w: &mut World) {
                     }
                 }
                 // Per chi è già dentro le finestre sono chiuse: una spinta non deve ricacciarlo nel vano, dove non c'è strada.
-                player::collide(&w.map, &mut x, &mut z, y, BODY, true);
+                player::collide(&w.map, &mut x, &mut z, y, y, BODY, true);
                 w.en.x[e] = x;
                 w.en.z[e] = z;
                 site::settle(&w.map, x, z, &mut w.en.floor[e], &mut w.en.y[e], &mut w.en.vy[e]);

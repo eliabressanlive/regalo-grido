@@ -180,7 +180,7 @@ function roster(list: RosterEntry[]): void {
 
 const KEYS: Record<string, number> = {
   KeyW: BTN.FWD, ArrowUp: BTN.FWD, KeyS: BTN.BACK, ArrowDown: BTN.BACK, KeyA: BTN.LEFT, ArrowLeft: BTN.LEFT, KeyD: BTN.RIGHT, ArrowRight: BTN.RIGHT,
-  ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.RELOAD, KeyF: BTN.USE, KeyV: BTN.MELEE, KeyQ: BTN.SWAP,
+  ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.RELOAD, KeyF: BTN.USE, KeyV: BTN.MELEE, KeyQ: BTN.SWAP, Space: BTN.JUMP,
 };
 let buttons = 0;
 let tapped = 0; // premuto e rilasciato tra due passi: vale comunque
@@ -192,7 +192,8 @@ const press = (b: number) => { buttons |= b; tapped |= b; };
 
 addEventListener('keydown', (e) => {
   if (e.code === 'F3') { e.preventDefault(); $('misure').hidden = !$('misure').hidden; return; }
-  if (me < 0 || !KEYS[e.code] || (e.target as HTMLElement).matches?.('input,select')) return;
+  // In pausa la barra spaziatrice deve ancora premere i pulsanti.
+  if (me < 0 || !KEYS[e.code] || (e.target as HTMLElement).matches?.(locked() ? 'input,select' : 'input,select,button')) return;
   if (!e.repeat) press(KEYS[e.code]!);
   e.preventDefault();
 });
@@ -250,6 +251,7 @@ let hitsSeen = 0, hitsTrue = 0; // colpi a segno visti qui e confermati dal serv
 let late = 0;                   // frame senza uno snapshot abbastanza recente
 let shownTick = 0;              // istante mostrato, in tick del server
 let myStep = 0;
+let landed = 0;                 // molleggio delle ginocchia dopo un salto, da 1 a 0
 
 function stepLocal(): void {
   seq++;
@@ -264,7 +266,7 @@ function stepLocal(): void {
   prevX = pf[base + P.x]!;
   prevY = pf[base + P.y]!;
   prevZ = pf[base + P.z]!;
-  const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!;
+  const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!, air = pu[base + P.air]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
   if (pu[base + P.shots]! > shots) onMyShot();
@@ -273,6 +275,10 @@ function stepLocal(): void {
   if (swap === 0 && pf[base + P.swap]! > 0) sound.flat('scatto', 0.5, 0.6);
   if (melee === 0 && pf[base + P.melee]! > 0) sound.flat('torcia', 0.7);
   myStep += Math.hypot(pf[base + P.x]! - prevX, pf[base + P.z]! - prevZ);
+  const flying = pu[base + P.air]!;
+  if (!air && flying && pf[base + P.vy]! > 0) sound.flat('passo', 0.3, 0.7);
+  if (air && !flying) { sound.flat('passo', 0.4, 0.6); myStep = 0; if (!calm) landed = 1; }
+  if (flying) myStep = 0;
   if (myStep > 1.9) { myStep = 0; sound.flat('passo', 0.22, 0.9 + Math.random() * 0.2); }
   if (!net) return;
 
@@ -753,6 +759,7 @@ function frame(now: number): void {
       if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; feet = sim.anim.py[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
     }
     eye += (wantEye - eye) * Math.min(1, s * 7);
+    landed *= Math.exp(-s * 11);
     if (visita) mine = false;
     sim.x.animate(s, x, feet, z);
     const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
@@ -760,7 +767,7 @@ function frame(now: number): void {
     turnX = turnY = 0;
     const fov = opt.fov - 14 * (mine ? pf[base + P.aim]! : 0);
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
-    view.draw(x, feet + eye, z, feet, look, pitch + kick, s, mine ? hands : null);
+    view.draw(x, feet + eye - landed * 0.07, z, feet, look, pitch + kick, s, mine ? hands : null);
     sound.listen(x, feet, z, look);
     groans(s);
     musicBox(s, x, feet, z);
@@ -818,7 +825,7 @@ Object.assign(window, {
       };
     },
     stato: () => ({
-      id: me, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
+      id: me, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,
@@ -831,7 +838,7 @@ Object.assign(window, {
     stacca: () => net?.abandon(),
     guida: (b: number, spin = 0) => { auto = b < 0 ? null : { buttons: b, spin }; },
     guarda: (y: number, p = 0) => { yaw = y; pitch = p; },
-    vai: (x: number, z: number, floor = 0) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; pu[base + P.floor] = floor; pf[base + P.vy] = 0; pf[base + P.y] = prevY = sim.x.ground(x, z, floor); },
+    vai: (x: number, z: number, floor = 0) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; pu[base + P.floor] = floor; pu[base + P.air] = 0; pf[base + P.vy] = 0; pf[base + P.y] = prevY = sim.x.ground(x, z, floor); },
     stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2, r.floor]; },
     azzera: () => { allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
     impronta: async (n: number) => replayHash(await Sim.load(wasm, config), n),

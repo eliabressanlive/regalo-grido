@@ -11,7 +11,7 @@ export const PANELS = 5;
 export const USE_RANGE = 1.7;
 export const TAU = Math.PI * 2;
 export const BTN = {
-  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024,
+  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048,
 } as const;
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
 export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6, DROP: 7 } as const;
@@ -41,9 +41,9 @@ export const P = {
   fix: 13, runOut: 14, queued: 15, alive: 16, running: 17, slot: 18, weapon: 19, mag: 21, reserve: 23, kwh: 25,
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
-  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43,
+  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46,
 } as const;
-export const PLAYER_WORDS = 46;
+export const PLAYER_WORDS = 47;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, ext: 8, gift: 9, giftState: 10, giftT: 11, giftBy: 12, giftW: 13,
@@ -57,7 +57,7 @@ export const EVENT_WORDS = 6;
 
 const CFG = {
   giocatore: ['camminata', 'scatto', 'durataScatto', 'recuperoScatto', 'accelerazione', 'raggio', 'tempoMira', 'velocitaInMira',
-    'daScattoASparo', 'vita', 'attesaCura', 'curaAlSecondo', 'dannoTorcia', 'tempoTorcia', 'portataTorcia'],
+    'daScattoASparo', 'vita', 'attesaCura', 'curaAlSecondo', 'dannoTorcia', 'tempoTorcia', 'portataTorcia', 'altezzaSalto', 'fiatoSalto', 'controlloInAria'],
   ondate: ['base', 'perOndata', 'perGiocatore', 'vitaIniziale', 'vitaPerOndata', 'ondateLineari', 'crescitaVita', 'pausa',
     'primaPausa', 'intervallo', 'caloIntervallo', 'intervalloMinimo', 'attesaUltimo'],
   nemici: ['lento', 'passo', 'corsa', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco'],

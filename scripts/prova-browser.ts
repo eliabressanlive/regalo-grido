@@ -26,6 +26,20 @@ try {
   const after = await c.js('prova.stato()');
   const walked = Math.hypot(after.x - before.x, after.z - before.z);
 
+  // La barra spaziatrice, premuta davvero: si sale, si torna a terra e il server è d'accordo.
+  await c.js('prova.guida(-1); prova.azzera()');
+  const hop = await c.js(`(async () => {
+    const key = (t) => dispatchEvent(new KeyboardEvent(t, { code: 'Space', bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+    let top = 0;
+    for (let k = 0; k < 60; k++) { await new Promise((r) => setTimeout(r, 16)); top = Math.max(top, prova.stato().y); }
+    key('keyup');
+    const s = prova.stato();
+    return { altezza: +top.toFixed(2), poi: s.y, inAria: s.inAria, correzioni: s.correzioni };
+  })()`);
+  console.log('salto:', hop);
+  assert.ok(hop.altezza > 0.45 && hop.altezza <= 0.56 && hop.poi === 0 && hop.inAria === 0 && hop.correzioni === 0, 'il salto deve partire una volta sola e coincidere col server');
+
   await Promise.all([c.js('prova.guida(1, 0.02); prova.azzera()'), e.js('prova.guida(9, -0.03); prova.azzera()')]);
   await sleep(7000);
   await c.js('prova.guida(32, 0)'); // un colpo solo: l'arma non è automatica

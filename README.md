@@ -18,7 +18,7 @@ Per cambiare porte: `$env:PORT=8090; $env:UDP_PORT=8091; npm start`.
 
 | Tasto | Azione |
 |---|---|
-| WASD, Maiusc | Muoversi, scattare |
+| WASD, Maiusc, Spazio | Muoversi, scattare, saltare |
 | Mouse sinistro, destro | Sparare, mirare |
 | F | Riparare o rialzare un collega (tenere premuto), comprare, aprire, accendere |
 | R, V, Q o rotella | Ricaricare, colpo di torcia, cambiare arma |

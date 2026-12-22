@@ -5,7 +5,9 @@ use std::f32::consts::TAU;
 
 /// I volumi del pacco hanno questo numero più il posto.
 pub const GIFT_TAG: u32 = 100;
-const GRAVITY: f32 = 18.0;
+pub const GRAVITY: f32 = 18.0;
+/// Dislivello che si scende camminando; oltre, si cade.
+const EDGE: f32 = 0.35;
 const REACH: f32 = player::USE_RANGE;
 /// Oltre questa quota di differenza ci si trova su due piani diversi.
 pub const SAME: f32 = 1.5;
@@ -90,12 +92,43 @@ pub fn ground(m: &Map, x: f32, z: f32, floor: u32) -> f32 {
 pub fn settle(m: &Map, x: f32, z: f32, floor: &mut u32, y: &mut f32, vy: &mut f32) {
     *floor = floor_at(m, x, z, *floor);
     let g = ground(m, x, z, *floor);
-    if *y > g + 0.35 {
+    if *y > g + EDGE {
         *vy -= GRAVITY * DT;
         *y = (*y + *vy * DT).max(g);
     } else {
         *y = g;
         *vy = 0.0;
+    }
+}
+
+/// Come `settle`, per chi gioca: sa anche saltare.
+pub fn stand(m: &Map, p: &mut Player) {
+    p.floor = floor_at(m, p.x, p.z, p.floor);
+    // Saltato oltre il bordo e tornato indietro in volo: è ancora all'altezza del ballatoio, si posa di sopra.
+    if p.floor == 0 && p.y > FLOOR - EDGE && !in_hole(m, p.x, p.z) && !on_stairs(m, p.x, p.z) {
+        p.floor = 1;
+    }
+    let g = ground(m, p.x, p.z, p.floor);
+    if p.y > g + EDGE {
+        p.air = 1;
+    }
+    if p.air != 0 {
+        p.vy -= GRAVITY * DT;
+        p.y += p.vy * DT;
+        if p.y > g || p.vy > 0.0 {
+            p.y = p.y.max(g);
+            return;
+        }
+    }
+    (p.y, p.vy, p.air) = (g, 0.0, 0);
+}
+
+/// Chi cade nel vuoto non passa attraverso il solaio del ballatoio: finché la testa è più su, resta nel vuoto.
+pub fn keep_off_slab(m: &Map, p: &Player, x: &mut f32, z: &mut f32) {
+    if p.floor == 0 && p.y <= FLOOR - EDGE && p.y > FLOOR - 1.9 && in_hole(m, p.x, p.z) {
+        let h = &m.hole;
+        *x = x.clamp(h[0] + 0.01, h[2] - 0.01);
+        *z = z.clamp(h[1] + 0.01, h[3] - 0.01);
     }
 }
 
@@ -709,6 +742,69 @@ mod tests {
         assert_eq!(seen(&mut w, ev::OPEN), 1);
     }
 
+    /// Un passo con i tasti dati, guardando a est, ovest, nord o sud.
+    fn hold(w: &mut World, buttons: u32, yaw: f32) {
+        w.cmd[0] = Cmd { buttons, yaw: (yaw.rem_euclid(TAU) / TAU * 65536.0) as u32 & 0xffff, pitch: 0, view: w.m.tick * 16 };
+        player::step(w, 0);
+    }
+
+    #[test]
+    fn a_leap_off_the_balcony_can_turn_back_but_never_through_the_slab() {
+        const WEST: f32 = TAU / 4.0;
+        // Salta oltre il bordo e torna subito indietro: si posa di nuovo di sopra.
+        let mut w = two_floors();
+        let at = |w: &mut World, x: f32| {
+            let p = &mut w.players[0];
+            (p.x, p.z, p.y, p.floor, p.vx, p.vz, p.air, p.prev, p.stamina) = (x, 12.0, FLOOR, 1, 0.0, 0.0, 0, 0, 1.0);
+        };
+        at(&mut w, 14.05);
+        hold(&mut w, btn::JUMP | btn::FWD, WEST);
+        let mut out = false;
+        for _ in 0..60 {
+            let b = if w.players[0].x < 13.95 { btn::BACK } else if out { btn::BACK } else { btn::FWD };
+            out |= w.players[0].x < 13.95;
+            hold(&mut w, b, WEST);
+        }
+        assert!(out, "deve aver superato il bordo");
+        assert_eq!((w.players[0].floor, w.players[0].y, w.players[0].air), (1, FLOOR, 0));
+
+        // Chi si gira troppo tardi scende: finché la testa è all'altezza del solaio non ci passa attraverso.
+        at(&mut w, 14.3);
+        w.players[0].vx = -4.2;
+        for _ in 0..30 {
+            hold(&mut w, btn::FWD, WEST);
+        }
+        assert!(w.players[0].y < FLOOR - 0.35 && w.players[0].floor == 0);
+        while w.players[0].air != 0 {
+            hold(&mut w, btn::BACK | btn::JUMP, WEST);
+            let p = &w.players[0];
+            assert!(p.x < 14.0 || p.y <= FLOOR - 1.9 || p.y > FLOOR - EDGE, "dentro il solaio a {} m", p.y);
+        }
+        assert_eq!((w.players[0].floor, w.players[0].y), (0, 0.0));
+    }
+
+    #[test]
+    fn nobody_jumps_over_railings_or_the_blocked_stairs() {
+        let mut w = two_floors();
+        for turn in 0..16 {
+            let yaw = turn as f32 / 16.0 * TAU;
+            for (x, z, floor) in [(14.8, 10.6, 1), (12.0, 14.6, 1), (14.4, 19.0, 0)] {
+                let p = &mut w.players[0];
+                (p.x, p.z, p.floor, p.y, p.vx, p.vz, p.air) = (x, z, floor, floor as f32 * FLOOR, 0.0, 0.0, 0);
+                for t in 0..90 {
+                    w.players[0].stamina = 1.0;
+                    hold(&mut w, btn::FWD | btn::SPRINT | if t % 2 == 0 { btn::JUMP } else { 0 }, yaw);
+                    let p = &w.players[0];
+                    if floor == 1 && p.floor == 0 && !on_stairs(&w.map, p.x, p.z) {
+                        assert!(p.z > 11.1 && p.z < 12.9, "oltre la ringhiera a {}, {}", p.x, p.z);
+                        break; // dal varco si può scendere
+                    }
+                    assert!(floor == 1 || !on_stairs(&w.map, p.x, p.z), "sulla scala ancora sbarrata");
+                }
+            }
+        }
+    }
+
     #[test]
     fn openings_wake_with_their_zone_on_server_and_client() {
         let mut w = two_floors();
@@ -741,7 +837,7 @@ mod tests {
                 let (dx, dz) = w.nav.dir(0, x, z, floor);
                 x += dx * 0.05;
                 z += dz * 0.05;
-                player::collide(&w.map, &mut x, &mut z, y, 0.27, true);
+                player::collide(&w.map, &mut x, &mut z, y, y, 0.27, true);
                 settle(&w.map, x, z, &mut floor, &mut y, &mut vy);
                 if floor == to.2 && (x - to.0).hypot(z - to.1) < 0.7 {
                     return n;
