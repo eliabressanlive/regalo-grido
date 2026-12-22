@@ -60,7 +60,7 @@ try {
   await e.js('document.querySelector("#entra").click()');
   await sleep(1500);
   const again = await e.js('prova.stato()');
-  const key = await e.js('sessionStorage.getItem("buio-natale-posto")');
+  const key = await e.js('sessionStorage.getItem("regalo-grido-posto")');
   const twin = new WebSocket(url('').replace('http', 'ws').replace(/\/\?.*/, ''));
   await new Promise((ok) => { twin.onopen = ok; });
   twin.send(JSON.stringify({ t: 'ciao', nome: '', ruolo: 'it', rtc: false, chiave: JSON.parse(key).chiave }));

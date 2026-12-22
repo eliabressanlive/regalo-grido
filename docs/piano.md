@@ -1,6 +1,6 @@
-# BUIO NATALE: piano
+# REGALO-GRIDO: piano
 
-Gioco originale: nome, mappa, nemici, armi, grafica e suoni sono nostri. Il progetto completo è in `PROMPT_BUIO_NATALE.md`.
+Gioco originale: nome, mappa, nemici, armi, grafica e suoni sono nostri. Il progetto completo è in `PROMPT_REGALO_GRIDO.md`.
 
 ## Cartelle
 

@@ -25,7 +25,7 @@ const found = Object.entries(networkInterfaces())
   .filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
   .sort((a, b) => Number(virtual.test(a.name)) - Number(virtual.test(b.name)));
 
-console.log('\nBUIO NATALE: server acceso. Indirizzi da dare ai colleghi:\n');
+console.log('\nREGALO-GRIDO: server acceso. Indirizzi da dare ai colleghi:\n');
 for (const a of found) {
   console.log(`  http://${a.address}:${port}   ${a.name}${virtual.test(a.name) ? '  (rete virtuale)' : ''}`);
 }

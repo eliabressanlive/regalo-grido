@@ -66,7 +66,7 @@
     "compenso": 60
   },
   "sede": {
-    "rata": 250,
+    "rata": 500,
     "scalaPerGiocatore": 500,
     "pacco": 900,
     "tempoPacco": 1.5,
@@ -95,5 +95,18 @@
     "ricaricaRapida": 0.6,
     "montaggioRapido": 0.5,
     "pannelloDuro": 2
+  },
+  "granate": {
+    "iniziali": 2,
+    "massime": 4,
+    "perOndata": 2,
+    "costo": 250,
+    "miccia": 3.5,
+    "velocita": 13.5,
+    "raggio": 5,
+    "danno": 420,
+    "raggioGiocatore": 3.8,
+    "dannoGiocatore": 65,
+    "tempoLancio": 0.45
   }
 }

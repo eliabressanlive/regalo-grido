@@ -6,7 +6,7 @@ import {
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, SRGBColorSpace, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
-import { CLOUDS, EYE, MAX_ENEMIES, PANELS, S, ST, type Config, type Sim } from '../sim/sim.ts';
+import { CLOUDS, EYE, MAX_ENEMIES, MAX_GRENADES, PANELS, S, ST, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 import { ROOM, roomMaterial, siteMesh, type Site } from './stanze.ts';
@@ -299,6 +299,9 @@ export class View {
   readonly #cl = new Float32Array(PUFFS * 10);
   #cloud = 0;
   readonly #giftGuns: Mesh[] = [];
+  readonly #grenadeMesh: InstancedMesh;
+  readonly #gData = new Float32Array(MAX_GRENADES * 4);
+  #gCount = 0;
   readonly #bg = new Float32Array(BITS);
   #signMesh!: Mesh;
   #signGates: { at: number; gate: number; when: boolean }[] = [];
@@ -464,9 +467,27 @@ export class View {
     for (const w of cfg.armi) { const m = new Mesh(art.forms.get(w.id)!, shown); m.frustumCulled = false; m.visible = false; m.scale.setScalar(1.6); this.scene.add(m); this.#giftGuns.push(m); }
     const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeManutentore, e.badgeContatori];
     for (const q of map.points) {
-      const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${prices[q.arg]} kWh` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${e.trappola} kWh` : '';
-      if (text) map.signs.push({ text, x: q.x + q.nx * 0.03, y: q.floor * FLOOR_H + (q.kind === POINT.generale ? 2.35 : 1.9), z: q.z + q.nz * 0.03, nx: q.nx, nz: q.nz, size: 0.15 });
+      const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${prices[q.arg]} kWh` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${e.trappola} kWh` : q.kind === POINT.granate ? `Palline  ${cfg.gioco.granate.costo} kWh` : '';
+      if (text) map.signs.push({ text, x: q.x + q.nx * 0.03, y: q.floor * FLOOR_H + (q.kind === POINT.generale ? 2.35 : q.kind === POINT.granate ? 2.02 : 1.9), z: q.z + q.nz * 0.03, nx: q.nx, nz: q.nz, size: 0.15 });
+      if (q.kind === POINT.granate) {
+        const gLook = gunMaterial(art, {}, { uToWorld: this.#toWorld, uGlow: { value: 1.3 } }), gGeo = art.forms.get('x-granata')!;
+        for (const off of [-0.3, -0.1, 0.1, 0.3]) {
+          const m = new Mesh(gGeo, gLook);
+          m.frustumCulled = false;
+          m.position.set(q.x + q.nx * 0.12 + q.nz * off, q.floor * FLOOR_H + 1.335, q.z + q.nz * 0.12 - q.nx * off);
+          m.rotation.y = facing(q) + off * 1.2;
+          m.scale.setScalar(1.25);
+          this.scene.add(m);
+          this.#rackGuns.push({ mesh: m, room: q.room, u: gLook.uniforms });
+        }
+      }
     }
+    this.#grenadeMesh = new InstancedMesh(art.forms.get('x-granata')!, gunMaterial(art, { ISTANZE: 1 }, { uToWorld: this.#toWorld, uLit: { value: 0.9 }, uWarm: { value: 0.6 }, uGlow: { value: 1.8 } }), MAX_GRENADES);
+    this.#grenadeMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.#grenadeMesh.frustumCulled = false;
+    this.#grenadeMesh.count = 0;
+    this.#grenadeMesh.visible = false;
+    this.scene.add(this.#grenadeMesh);
     this.scene.add(this.#signMesh = this.#signs());
     this.#trails = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending }), TRAILS);
     this.#trails.setColorAt(0, new Color());
@@ -578,6 +599,10 @@ export class View {
   }
 
   flash(x: number, y: number, z: number, power: number): void { this.#u.uFlash.value.set(x, y, z, power); }
+  setGrenades(count: number, data: Float32Array): void {
+    this.#gCount = Math.min(MAX_GRENADES, count);
+    if (this.#gCount > 0) this.#gData.set(data.subarray(0, this.#gCount * 4));
+  }
   color(i: number, css: string): void { this.#sim.anim.pcolor.set(lin(css), i * 3); }
 
   resize(w: number, h: number, ratio: number): void {
@@ -634,8 +659,23 @@ export class View {
       else if (q.kind === POINT.quadro) { if (site[S.lit]! >>> q.arg & 1) light(x, y, z, 0.024, 0.1, 0.9, 0.3); else if (site[S.grid]) light(x, y, z, 0.024, 0.9, 0.12, 0.05); }
       else if (q.kind === POINT.timbratrice) { if (power) light(x, y - 0.18, z, 0.03, 1, 0.62, 0.15); }
       else if (q.kind === POINT.trappola) { if (power && f[S.trapWait + q.arg]! <= 0) light(x, y - 0.12, z, 0.03, blink, 0.08, 0.04); }
-      else if (site[S.ext]! >>> k & 1) light(x, y - 0.4, z, 0.022, 0.15, 0.9, 0.35);
+      else if (q.kind === POINT.estintore) { if (site[S.ext]! >>> k & 1) light(x, y - 0.4, z, 0.022, 0.15, 0.9, 0.35); }
+      else if (q.kind === POINT.granate) light(x, y + 0.04, z, 0.026, 1, 0.68, 0.18);
     }
+    const gm = this.#grenadeMesh.instanceMatrix.array as Float32Array;
+    for (let k = 0; k < this.#gCount; k++) {
+      const o = k * 4, gx = this.#gData[o]!, gy = this.#gData[o + 1]!, gz = this.#gData[o + 2]!, fuse = this.#gData[o + 3]!;
+      const spin = t * 5.2 + k * 1.7, c = Math.cos(spin) * 1.25, sn = Math.sin(spin) * 1.25, at = k * 16;
+      gm[at] = c; gm[at + 1] = 0; gm[at + 2] = -sn; gm[at + 3] = 0;
+      gm[at + 4] = 0; gm[at + 5] = 1.25; gm[at + 6] = 0; gm[at + 7] = 0;
+      gm[at + 8] = sn; gm[at + 9] = 0; gm[at + 10] = c; gm[at + 11] = 0;
+      gm[at + 12] = gx; gm[at + 13] = gy; gm[at + 14] = gz; gm[at + 15] = 1;
+      const pulse = fuse < 1.0 ? 0.6 + 0.4 * Math.sin(t * 32) : 0.75 + 0.25 * Math.sin(t * 10);
+      light(gx, gy + 0.07, gz, fuse < 1.0 ? 0.055 : 0.036, 1.2 * pulse, (fuse < 0.7 ? 0.25 : 0.65) * pulse, 0.15 * pulse);
+    }
+    this.#grenadeMesh.count = this.#gCount;
+    this.#grenadeMesh.visible = this.#gCount > 0;
+    if (this.#gCount > 0) this.#grenadeMesh.instanceMatrix.needsUpdate = true;
     for (let a = 0; a < 2; a++) if (f[S.trapT + a]! > 0) { // la scarica riempie la stanza, da una parete all'altra
       const r = this.#trapRooms[a]!;
       for (let k = 0; k < 40; k++) {
@@ -834,7 +874,7 @@ export class View {
   warm(weapon: { scene: Scene; camera: PerspectiveCamera; warm(all: boolean): void }): void {
     weapon.warm(true);
     const [tx, tz] = this.#map.tree;
-    this.#bodies.count = this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = 1;
+    this.#bodies.count = this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = 1;
     for (const m of this.#foes) { m.count = 1; m.visible = true; }
     this.#tBones.needsUpdate = true;
     for (const o of this.scene.children) o.visible = true;

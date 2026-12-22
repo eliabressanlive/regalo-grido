@@ -1,11 +1,11 @@
-# Prompt di implementazione: BUIO NATALE
+# Prompt di implementazione: REGALO-GRIDO
 
 > Uso: apri una sessione in questa cartella, allega la foto della piantina e `mappa.svg`, poi incolla tutto ciò che segue la riga.
 > I valori di bilanciamento sono punti di partenza da tarare giocando.
 
 ---
 
-Sei un team senior composto da gameplay programmer, network engineer e graphics engineer. Implementa **BUIO NATALE** (titolo provvisorio), uno sparatutto cooperativo in prima persona a ondate, per 1–4 giocatori, che gira nel browser e si gioca tra PC della stessa rete locale. Usa JavaScript/TypeScript e WebAssembly.
+Sei un team senior composto da gameplay programmer, network engineer e graphics engineer. Implementa **REGALO-GRIDO**, uno sparatutto cooperativo in prima persona a ondate, per 1–4 giocatori, che gira nel browser e si gioca tra PC della stessa rete locale. Usa JavaScript/TypeScript e WebAssembly.
 
 **In una frase:** quattro colleghi di Regalgrid, azienda di energia fotovoltaica, restano chiusi in sede la notte di Natale dopo la fine del mondo, e devono decidere quali stanze tenere accese mentre qualcosa di gelato cerca di entrare.
 

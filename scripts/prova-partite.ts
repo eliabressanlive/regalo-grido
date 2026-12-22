@@ -1,10 +1,10 @@
 // Partite intere senza grafica: mappa chiusa, vie di fuga, pacco, regole ed equilibrio.
-// Uso: node scripts/prova-partite.ts [partite] [mappa | pacco | pressione | 1 | 2 | 4] [prima partita]. Il secondo argomento ne esegue solo una parte, il terzo cambia i semi.
+// Uso: node scripts/prova-partite.ts [partite] [mappa | pacco | pressione | 1 | 2 | 4 | 6] [prima partita]. Il secondo argomento ne esegue solo una parte, il terzo cambia i semi.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Bot } from '../packages/sim/bot.ts';
 import { FLOOR_H, type Room } from '../packages/sim/mappa.ts';
-import { BTN, EV, EVENT_WORDS, M, MAX_ENEMIES, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS } from '../packages/sim/sim.ts';
+import { BTN, EV, EVENT_WORDS, M, MAX_ENEMIES, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS } from '../packages/sim/sim.ts';
 import { loadConfig } from '../packages/server/config.ts';
 
 const cfg = loadConfig();
@@ -49,12 +49,13 @@ if (!PART || PART === 'mappa') {
   const solids = [0, 1].map((k) => map.boxes.filter((q) => ['scrivania', 'armadio', 'tronco', 'ringhiera', 'telaio'].includes(q.kind) && q.flags & 1 && q.y1 >= k * FLOOR_H - 0.1 && q.y1 < k * FLOOR_H + 1.5 && q.y2 > k * FLOOR_H + 0.3));
   for (const zones of sets) {
     const visited = new Set<string>();
-    for (let i = 0; i < 4; i++) sim.x.join(i);
+    for (let i = 0; i < MAX_PLAYERS; i++) sim.x.join(i);
     openZones(sim, zones, 1);
     assert.equal(sim.site[S.zones], zones, 'zone aperte');
+    if (zones === 0b1) for (const [i, [sx, sz]] of map.spawns.entries()) assert.ok(sim.x.walkable(sx, sz, 0), `partenza ${i} (${sx.toFixed(2)}, ${sz.toFixed(2)}) non raggiungibile`);
     const inside = real.filter((r) => zones >> r.zone & 1), seats = inside.flatMap((r) => [[r.x1 + 0.7, r.z1 + 0.7], [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2], [r.x2 - 0.7, r.z2 - 0.7]].map(([x, z]) => ({ x: x!, z: z!, floor: r.floor })))
       .filter((s) => sim.x.walkable(s.x, s.z, s.floor));
-    for (let t = 0; t < 125_000 / 4; t++) for (let i = 0; i < 4; i++) {
+    for (let t = 0; t < Math.ceil(125_000 / MAX_PLAYERS); t++) for (let i = 0; i < MAX_PLAYERS; i++) {
       const b = i * PLAYER_WORDS;
       if (t % 1500 === i * 11) { // ogni tanto da un'altra stanza: così si provano tutti i muri
         const s = seats[(t / 7 + i * 5 | 0) % seats.length]!;
@@ -139,11 +140,11 @@ if (!PART || PART === 'pacco') {
 
 // 5. Partite con i bot.
 const table: Record<string, object> = {};
-for (const players of [1, 2, 4].filter((n) => !PART || PART === String(n))) {
+for (const players of [1, 2, 4, 6].filter((n) => !PART || PART === String(n))) {
   const waves: number[] = [], minutes: number[] = [], income = [0, 0, 0, 0, 0], early = [0, 0, 0, 0, 0], shotgun: number[] = [], firstDoor: number[] = [], upstairs: number[] = [], grid: number[] = [], afford: number[] = [];
   const opened: Record<string, number> = {}, weapons: Record<string, number> = {}, byGift = new Map<string, number[]>();
   let aids = 0, downs = 0, rescued = 0, escaped = 0, ticks = 0, spent = 0, most = 0, unfinished = 0, gifts = 0, badges = 0, spentKwh = 0, doors = 0;
-  const games = Math.ceil(GAMES / 3);
+  const games = Math.max(1, Math.ceil(GAMES / 4));
   const sim = await Sim.load(wasm, cfg);
   sim.match[M.authority] = 1;
   const { map } = sim;

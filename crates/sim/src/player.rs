@@ -53,7 +53,7 @@ fn walk(w: &World, p: &mut Player, b: u32) {
         r *= FRAC_1_SQRT_2;
     }
     // Senza fiato si riparte solo dopo averne recuperato un po': niente scatti a singhiozzo.
-    let wants = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM) == 0 && p.melee <= 0.0;
+    let wants = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM) == 0 && p.melee <= 0.0 && p.cook == 0.0;
     p.running = (wants && p.stamina > if p.running != 0 { 0.0 } else { 0.15 }) as u32;
     let running = p.running != 0;
     p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
@@ -101,7 +101,7 @@ fn walk(w: &World, p: &mut Player, b: u32) {
 }
 
 fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
-    for t in [&mut p.cooldown, &mut p.swap, &mut p.melee, &mut p.queued] {
+    for t in [&mut p.cooldown, &mut p.swap, &mut p.melee, &mut p.queued, &mut p.throw_t] {
         *t = (*t - DT).max(0.0);
     }
     p.bloom *= 1.0 - 8.0 * DT;
@@ -109,8 +109,48 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     let s = p.slot as usize;
     let wc = w.weapons[p.weapon[s] as usize];
     let up = p.alive == life::UP;
+    // Granata: tieni premuto G per cuocere la miccia, rilascia per lanciare.
+    if up && p.cook == 0.0 && p.throw_t == 0.0 && pressed & btn::GRENADE != 0 && p.grenades > 0 && p.helping == 0 {
+        p.cook = w.cfg.grenade_fuse;
+        p.reload = 0.0;
+        p.burst = 0;
+        p.queued = 0.0;
+    }
+    if up && p.cook > 0.0 {
+        p.aim = (p.aim - DT / w.cfg.aim_secs).max(0.0);
+        p.cook -= DT;
+        if p.cook <= 0.0 {
+            p.cook = 0.0;
+            p.grenades = p.grenades.saturating_sub(1);
+            p.throw_t = w.cfg.grenade_throw;
+            if w.m.authority != 0 {
+                w.players[i] = *p;
+                grenade::detonate(w, i, p.x, p.y + 1.2, p.z);
+                *p = w.players[i];
+            }
+        } else if b & btn::GRENADE == 0 {
+            let rem = p.cook;
+            p.cook = 0.0;
+            p.grenades = p.grenades.saturating_sub(1);
+            p.throw_t = w.cfg.grenade_throw;
+            if w.m.authority != 0 {
+                let (f, ..) = facing(p);
+                let o = [p.x, eye(p) - 0.08, p.z];
+                let ahead = (ray::map(&w.map, o, f, 0.42) - 0.1).max(0.0);
+                let spd = w.cfg.grenade_speed;
+                grenade::spawn(
+                    w, i,
+                    o[0] + f[0] * ahead, o[1] + f[1] * ahead, o[2] + f[2] * ahead,
+                    f[0] * spd + p.vx * 0.25, f[1] * spd + 2.4, f[2] * spd + p.vz * 0.25,
+                    rem,
+                );
+                w.event(ev::THROW, i as u32, 0, o[0], o[1], o[2]);
+            }
+        }
+        return;
+    }
     // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica.
-    let who = if up && b & btn::USE != 0 { fallen_near(w, i, p).map_or(0, |k| k as u32 + 1) } else { 0 };
+    let who = if up && b & btn::USE != 0 && p.cook == 0.0 { fallen_near(w, i, p).map_or(0, |k| k as u32 + 1) } else { 0 };
     if who != p.helping {
         p.helping = who;
         p.fix = 0.0;
@@ -138,7 +178,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
             p.mag[s] += 1;
         }
     }
-    if pressed & btn::SWAP != 0 && p.weapon[1 - s] != 0 && p.swap <= 0.0 {
+    if pressed & btn::SWAP != 0 && p.weapon[1 - s] != 0 && p.swap <= 0.0 && p.throw_t <= 0.15 {
         p.burst = 0;
         p.slot = 1 - p.slot;
         p.swap = SWAP_SECS;
@@ -147,10 +187,10 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         return;
     }
 
-    let wants_aim = b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0;
+    let wants_aim = b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0 && p.throw_t <= 0.15;
     p.aim = (p.aim + if wants_aim { DT } else { -DT } / w.cfg.aim_secs).clamp(0.0, 1.0);
 
-    if up && pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 {
+    if up && pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 {
         p.melee = w.cfg.melee_secs;
         p.reload = 0.0;
         melee(w, i, p);
@@ -158,7 +198,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     if pressed & btn::FIRE != 0 {
         p.queued = CLICK_MEMORY;
     }
-    let busy = p.reload > 0.0 || p.swap > 0.0 || p.run_out > 0.0 || p.melee > w.cfg.melee_secs * 0.35 || p.cooldown > 0.0;
+    let busy = p.reload > 0.0 || p.swap > 0.0 || p.run_out > 0.0 || p.melee > w.cfg.melee_secs * 0.35 || p.cooldown > 0.0 || p.throw_t > 0.0;
     let trigger = p.burst > 0 || if wc.auto != 0.0 { b & btn::FIRE != 0 } else { p.queued > 0.0 };
     if trigger && !busy && p.mag[s] > 0 {
         p.queued = 0.0;
@@ -168,7 +208,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         p.burst = 0;
     }
     let empty = p.mag[s] == 0 && p.cooldown == 0.0;
-    if (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
+    if (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
         p.reload = wc.reload * if site::has(p, site::badge::OVERTIME) { w.cfg.reload_fast } else { 1.0 };
         p.burst = 0;
     }

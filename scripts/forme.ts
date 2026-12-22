@@ -1,4 +1,4 @@
-// Le otto armi di BUIO NATALE, disegnate qui: profili, smussi, parti mobili e ombre di contatto.
+// Le otto armi di REGALO-GRIDO, disegnate qui: profili, smussi, parti mobili e ombre di contatto.
 // Si calcola tutto quando si costruisce il gioco. Canna lungo -Z, linea di mira a y = 0, metri.
 import { BufferAttribute, BufferGeometry, BoxGeometry, CatmullRomCurve3, Color, ExtrudeGeometry, LatheGeometry, Matrix4, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3 } from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -208,6 +208,16 @@ const DESIGN: Record<string, (f: Forge) => void> = {
   'x-noce'(f) { f.add('noce', '#8a5a30', { w: 0 }, ball(0.0145, 0, 0, 0, 1.15), turn([[-0.0165, 0.001], [-0.016, 0.0022], [0.016, 0.0022], [0.0165, 0.001]], 0, 0.0145, { n: 8 })); },
   // Torcia a manovella: si impugna e, all'occorrenza, si usa per colpire.
   'x-torcia'(f) { f.add('vernice', '#d3951c', {}, turn([[-0.1, 0.02], [-0.09, 0.0175], [0.075, 0.0175], [0.085, 0.014], [0.085, 0]], 0, 0)).add('nero', DARK, {}, turn([[-0.165, 0.026], [-0.168, 0.0315], [-0.135, 0.0315], [-0.1, 0.02]], 0, 0), box(0.012, 0.03, 0.012, 0, 0.026, 0.02)).add('vetro', '#fff2cc', { g: 1.4 }, rod(0.026, -0.1655, -0.15, 0, 0)).add('acciaio', STEEL, {}, wire([[0, 0.04, 0.02], [0.02, 0.043, 0.03], [0.035, 0.043, 0.02]], 0.003)); },
+  // Pallina esplosiva: addobbo cremisi con fascetta d'ottone, condensatore di rame, anello luminoso e spoletta.
+  'x-granata'(f) {
+    f.add('vernice', '#b81f1a', { w: 0.3 }, ball(0.048, 0, 0, 0, 0.96))
+      .add('acciaio', BRASS, {}, turn([[-0.008, 0.049], [0, 0.052], [0.008, 0.049]], 0, 0, { n: 22 }).rotateX(-Math.PI / 2))
+      .add('rame', COPPER, {}, turn([[0.042, 0.02], [0.05, 0.022], [0.058, 0.018], [0.068, 0.018], [0.072, 0.012], [0.072, 0]], 0, 0, { n: 18 }).rotateX(-Math.PI / 2))
+      .add('vetro', '#ffb845', { g: 1.2 }, turn([[0.051, 0.0225], [0.059, 0.0225]], 0, 0, { n: 18 }).rotateX(-Math.PI / 2))
+      .add('acciaio', STEEL, {}, turn([[-0.044, 0.018], [-0.052, 0.014], [-0.058, 0.005], [-0.064, 0]], 0, 0, { n: 14 }).rotateX(-Math.PI / 2))
+      .add('acciaio', BRASS, {}, wire([[0.014, 0.068, 0], [0.032, 0.076, 0], [0.038, 0.06, 0], [0.024, 0.05, 0], [0.014, 0.068, 0]], 0.0032, 8))
+      .add('vernice', '#c79a45', {}, box(0.016, 0.055, 0.008, -0.046, 0.032, 0, { rz: -0.35, r: 0.002 }));
+  },
   'x-rivetto'(f) { f.add('acciaio', STEEL, {}, turn([[-0.02, 0.0005], [-0.018, 0.0018], [0.012, 0.0018], [0.0125, 0.0034], [0.016, 0.0034], [0.0165, 0]], 0, 0, { n: 10 })); },
   // Il sole messo da parte: quattro celle a ventaglio attorno a una lente calda.
   mezzogiorno(f) {

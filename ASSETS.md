@@ -26,6 +26,7 @@ oggetti d'arredo generici, riprese sonore ed effetti, tutti **CC0** (uso libero,
 | Struttura della sede, vetri, varchi, neve | `scripts/stanze.ts`, luce e materiali in `packages/client/stanze.ts` |
 | Arredi e oggetti unici delle 34 stanze | `scripts/ambienti.ts`, `scripts/arredi.ts`, `scripts/pezzi.ts` |
 | Quadri, cartelli, scritte, brina, rami (`ritagli.webp`) | `scripts/disegni.ts` |
+| Grafiche dei menu (`menu-testata.webp`, `menu-brina.webp`, `menu-fine.webp`) | Artwork originali generati per il progetto (`assets/menu-*.webp`) |
 | Brinati (corpi, artigli, cavi, zampogna, skinning GPU), compagni, lucine | `scripts/brinati.ts`, `crates/sim/src/anim.rs`, `packages/client/scene.ts` |
 | Gli altri suoni non-nemico, e il timbro mescolato sotto ogni sparo | `packages/client/audio.ts`. Tutti i suoni dei Brinati sono registrazioni open-source in `assets/suoni.bin` (`scripts/suoni-brinati.ts`). Nessun brano esistente |
 

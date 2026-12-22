@@ -3,37 +3,696 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BUIO NATALE</title>
+<title>REGALO-GRIDO</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: dark; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; color: #e8eef4; background: #050b12;
-    --notte: #0c1824; --bordo: #2d4459; --ambra: #ffb454; --brina: #a9bccd; }
+  :root {
+    color-scheme: dark;
+    font: 16px/1.45 system-ui, "Segoe UI", sans-serif;
+    color: #e8eef4;
+    background: #040910;
+    --notte: #091420;
+    --bordo: #385a76;
+    --ghiaccio: #9fd4f5;
+    --ciano: #5ce1ff;
+    --ambra: #ffb454;
+    --ambra-scura: #c7621e;
+    --allarme: #ff1e2d;
+    --sangue: #8d0f1a;
+    --sangue-scuro: #4a070d;
+    --brina: #a9bccd;
+    --mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; overflow: hidden; user-select: none; }
+  body { margin: 0; overflow: hidden; user-select: none; background: #040910; }
   [hidden] { display: none !important; }
   #vista { display: block; width: 100vw; height: 100vh; }
-  .scheda { position: fixed; inset: 0; margin: auto; width: min(24rem, calc(100vw - 2rem)); height: fit-content; max-height: calc(100vh - 2rem); overflow: hidden auto;
-    display: grid; gap: .9rem; padding: 1.75rem; background: #0c1824f2; border: 1px solid var(--bordo); border-radius: 6px; }
-  h1, h2 { margin: 0; line-height: 1.15; }
-  h1 { font-size: 2rem; letter-spacing: .02em; }
-  h2 { font-size: 1.35rem; }
-  .scheda p { margin: 0; color: var(--brina); }
-  label { display: grid; gap: .3rem; font-size: .9rem; color: #c6d4e0; }
-  label.riga { grid-template-columns: 8rem minmax(0, 1fr) 3rem; align-items: center; }
-  label output { text-align: right; font-variant-numeric: tabular-nums; }
-  input, select, button { font: inherit; padding: .6rem .7rem; border-radius: 4px; border: 1px solid #3b556d; background: #08121b; color: inherit; }
-  input[type=range] { padding: 0; width: 100%; min-width: 0; accent-color: var(--ambra); }
-  button { background: var(--ambra); border-color: var(--ambra); color: #22160a; font-weight: 600; cursor: pointer; }
-  a { color: #ffd79a; }
-  :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
-  #messaggio:empty { display: none; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; margin: 0; font-size: .92rem; }
-  dt { font-weight: 600; } dd { margin: 0; color: var(--brina); }
-  #fine { width: min(40rem, calc(100vw - 2rem)); }
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { padding: .35rem .5rem; text-align: right; border-bottom: 1px solid #22364a; } th:first-child, td:first-child { text-align: left; }
-  th { font-size: .8rem; font-weight: 500; color: var(--brina); } .io td { color: #ffd79a; }
 
+  /* ---- Backdrop atmosferico dei menu (zero costo GPU durante la partita) ---- */
+  #menu-scena {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+    overflow: hidden;
+    display: none;
+  }
+  body:has(#ingresso:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #perso:not([hidden])) #menu-scena {
+    display: block;
+  }
+
+  .menu-vignetta {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 68% 64% at 50% 50%, rgba(4, 10, 18, 0.08) 0%, rgba(4, 10, 18, 0.56) 66%, rgba(2, 6, 12, 0.92) 100%),
+      radial-gradient(circle at 8% 12%, rgba(125, 10, 20, 0.36) 0%, transparent 38%),
+      radial-gradient(circle at 92% 10%, rgba(140, 12, 22, 0.34) 0%, transparent 36%),
+      radial-gradient(circle at 88% 92%, rgba(100, 8, 16, 0.28) 0%, transparent 34%),
+      radial-gradient(circle at 12% 90%, rgba(105, 8, 16, 0.26) 0%, transparent 32%);
+  }
+
+  .menu-brina {
+    position: absolute;
+    inset: 0;
+    background: url('/menu-brina.webp') center / cover no-repeat;
+    opacity: 0.94;
+  }
+
+  /* Allarme rosso lampeggiante */
+  #allarme-luce {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 46% 38% at 0% 0%, rgba(255, 24, 42, 0.42) 0%, transparent 70%),
+      radial-gradient(ellipse 46% 38% at 100% 0%, rgba(255, 24, 42, 0.36) 0%, transparent 70%),
+      inset 0 0 0 transparent;
+    box-shadow: inset 0 0 90px rgba(255, 22, 38, 0.26);
+    animation: allarme 2.6s ease-in-out infinite;
+  }
+  body:has(#fine:not([hidden]), #perso:not([hidden])) #allarme-luce {
+    animation-duration: 1.15s;
+    box-shadow: inset 0 0 130px rgba(255, 18, 34, 0.44);
+  }
+  @keyframes allarme {
+    0%, 100% { opacity: 0.28; }
+    18% { opacity: 0.88; }
+    32% { opacity: 0.36; }
+    52% { opacity: 0.72; }
+    68% { opacity: 0.22; }
+  }
+
+  /* Telemetria minimale agli angoli */
+  .telemetria {
+    position: absolute;
+    top: 0.95rem;
+    padding: 0.3rem 0.62rem;
+    border-radius: 3px;
+    font: 600 0.68rem/1 var(--mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(235, 244, 252, 0.9);
+    background: rgba(6, 10, 16, 0.78);
+    border: 1px solid rgba(255, 58, 72, 0.42);
+    text-shadow: 0 1px 4px #000, 0 0 12px rgba(255, 30, 45, 0.35);
+    display: flex;
+    align-items: center;
+    gap: 0.48rem;
+  }
+  .telemetria.sx { left: 1.25rem; }
+  .telemetria.dx { right: 1.25rem; color: rgba(202, 228, 248, 0.88); border-color: rgba(110, 174, 218, 0.36); text-shadow: 0 1px 4px #000; }
+  .led-rosso {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--allarme);
+    box-shadow: 0 0 8px var(--allarme), 0 0 16px rgba(255, 30, 45, 0.8);
+    animation: led-pulse 1.1s steps(2, end) infinite;
+  }
+  .led-ambra {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--ambra);
+    box-shadow: 0 0 7px rgba(255, 180, 84, 0.85);
+    animation: corto 3.4s linear infinite;
+  }
+  @keyframes led-pulse {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0.25; }
+  }
+
+  /* Sagome dei Brinati dietro vetro opaco ai lati */
+  #sagome-vetro {
+    position: absolute;
+    inset: 0;
+    opacity: 0.72;
+  }
+  .sagoma {
+    position: absolute;
+    bottom: -2%;
+    width: clamp(150px, 18vw, 270px);
+    height: auto;
+    filter: blur(4px);
+    transform-origin: bottom center;
+  }
+  .sagoma.sx {
+    left: -1.5vw;
+    animation: sagoma-sx 9s ease-in-out infinite;
+  }
+  .sagoma.dx {
+    right: -1.5vw;
+    transform: scaleX(-1);
+    animation: sagoma-dx 11s ease-in-out infinite;
+  }
+  @keyframes sagoma-sx {
+    0%, 100% { transform: translateX(0) rotate(-1.2deg); opacity: 0.58; }
+    50% { transform: translateX(10px) rotate(1.1deg); opacity: 0.82; }
+  }
+  @keyframes sagoma-dx {
+    0%, 100% { transform: scaleX(-1) translateX(0) rotate(-1deg); opacity: 0.52; }
+    50% { transform: scaleX(-1) translateX(12px) rotate(1.2deg); opacity: 0.78; }
+  }
+  .lucina-petto { animation: corto 2.9s linear infinite; }
+  .lucina-petto.b { animation-delay: -1.1s; animation-duration: 3.7s; }
+  .lucina-petto.c { animation-delay: -2.2s; animation-duration: 2.3s; }
+
+  /* Luminarie natalizie mezze bruciate sul bordo superiore */
+  #luminarie {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    width: 100%;
+    height: 92px;
+  }
+  .bulb { transform-box: fill-box; transform-origin: center; }
+  .bulb.on-a { animation: corto 3.1s linear infinite; }
+  .bulb.on-r { animation: corto 2.1s linear infinite; animation-delay: -0.7s; }
+  .bulb.on-c { animation: corto 4.2s linear infinite; animation-delay: -1.5s; }
+  .bulb.flick { animation: corto-forte 1.7s linear infinite; animation-delay: -0.4s; }
+  @keyframes corto {
+    0%, 18%, 22%, 63%, 66%, 100% { opacity: 0.95; }
+    20%, 64% { opacity: 0.25; }
+    41% { opacity: 0.6; }
+  }
+  @keyframes corto-forte {
+    0%, 12%, 18%, 24%, 52%, 58%, 85%, 100% { opacity: 0.95; }
+    14%, 20%, 54%, 56% { opacity: 0.12; }
+    22%, 86% { opacity: 0.4; }
+  }
+
+  /* Cenere e scintille elettriche leggere */
+  #cenere { position: absolute; inset: 0; overflow: hidden; }
+  #cenere i {
+    position: absolute;
+    display: block;
+    border-radius: 50%;
+    will-change: transform, opacity;
+  }
+  #cenere i.c {
+    width: 3px;
+    height: 3px;
+    background: rgba(190, 212, 232, 0.55);
+    animation: cade 11s linear infinite;
+  }
+  #cenere i.s {
+    width: 2.5px;
+    height: 7px;
+    border-radius: 2px;
+    background: linear-gradient(to top, #ff3444, #ffd278);
+    box-shadow: 0 0 6px rgba(255, 160, 60, 0.9);
+    animation: scintilla 4.4s ease-out infinite;
+  }
+  @keyframes cade {
+    0% { transform: translate3d(0, -6vh, 0) rotate(0deg); opacity: 0; }
+    15% { opacity: 0.72; }
+    85% { opacity: 0.42; }
+    100% { transform: translate3d(42px, 108vh, 0) rotate(260deg); opacity: 0; }
+  }
+  @keyframes scintilla {
+    0% { transform: translate3d(0, 104vh, 0) scaleY(1); opacity: 0; }
+    12% { opacity: 0.95; }
+    65% { opacity: 0.55; }
+    100% { transform: translate3d(-28px, 18vh, 0) scaleY(0.4); opacity: 0; }
+  }
+
+  /* Posizioni sfalsate di cenere e scintille */
+  #cenere i:nth-child(1)  { left: 6%;  animation-duration: 12s; animation-delay: -1s; }
+  #cenere i:nth-child(2)  { left: 14%; animation-duration: 9.5s; animation-delay: -4s; }
+  #cenere i:nth-child(3)  { left: 23%; animation-duration: 14s; animation-delay: -8s; }
+  #cenere i:nth-child(4)  { left: 37%; animation-duration: 10.5s; animation-delay: -2s; }
+  #cenere i:nth-child(5)  { left: 52%; animation-duration: 13s; animation-delay: -6s; }
+  #cenere i:nth-child(6)  { left: 64%; animation-duration: 11s; animation-delay: -9s; }
+  #cenere i:nth-child(7)  { left: 76%; animation-duration: 12.5s; animation-delay: -3s; }
+  #cenere i:nth-child(8)  { left: 88%; animation-duration: 9s; animation-delay: -5s; }
+  #cenere i:nth-child(9)  { left: 94%; animation-duration: 13.5s; animation-delay: -7s; }
+  #cenere i:nth-child(10) { left: 11%; animation-duration: 4.8s; animation-delay: -1.4s; }
+  #cenere i:nth-child(11) { left: 29%; animation-duration: 3.9s; animation-delay: -2.8s; }
+  #cenere i:nth-child(12) { left: 68%; animation-duration: 5.1s; animation-delay: -0.6s; }
+  #cenere i:nth-child(13) { left: 82%; animation-duration: 4.2s; animation-delay: -3.2s; }
+  #cenere i:nth-child(14) { left: 91%; animation-duration: 3.6s; animation-delay: -1.9s; }
+
+  /* ---- Schede menu: vetro ghiacciato + modulo fotovoltaico crepato ---- */
+  .scheda {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    margin: auto;
+    width: min(29rem, calc(100vw - 2rem));
+    height: fit-content;
+    max-height: calc(100vh - 2rem);
+    overflow: hidden auto;
+    display: grid;
+    gap: 0.78rem;
+    padding: 1.35rem 1.55rem 1.4rem;
+    background:
+      radial-gradient(circle at 0% 0%, rgba(145, 14, 24, 0.24) 0%, transparent 40%),
+      radial-gradient(circle at 100% 100%, rgba(120, 10, 20, 0.2) 0%, transparent 38%),
+      radial-gradient(ellipse at 50% 0%, rgba(92, 225, 255, 0.08) 0%, transparent 55%),
+      repeating-linear-gradient(0deg, rgba(140, 195, 235, 0.045) 0 1px, transparent 1px 28px),
+      repeating-linear-gradient(90deg, rgba(140, 195, 235, 0.04) 0 1px, transparent 1px 36px),
+      linear-gradient(165deg, rgba(10, 20, 32, 0.88) 0%, rgba(6, 12, 20, 0.92) 100%);
+    backdrop-filter: blur(12px) saturate(1.18);
+    -webkit-backdrop-filter: blur(12px) saturate(1.18);
+    border: 1px solid rgba(110, 162, 198, 0.44);
+    border-top: 2px solid rgba(255, 58, 70, 0.72);
+    border-radius: 7px;
+    box-shadow:
+      0 22px 60px rgba(0, 0, 0, 0.76),
+      0 0 0 1px rgba(4, 9, 16, 0.85),
+      inset 0 1px 0 rgba(180, 228, 255, 0.22),
+      inset 0 0 38px rgba(45, 120, 168, 0.14),
+      0 0 36px rgba(255, 26, 40, 0.12);
+  }
+  /* Striscia industriale diagonale alta tensione sul bordo superiore */
+  .scheda::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 4px;
+    background: repeating-linear-gradient(
+      -52deg,
+      rgba(255, 42, 54, 0.92) 0 10px,
+      #140c0d 10px 18px,
+      rgba(255, 180, 84, 0.82) 18px 24px,
+      #140c0d 24px 32px
+    );
+    pointer-events: none;
+    z-index: 3;
+  }
+  /* Crepe sottili agli angoli della scheda (dietro testi e campi) */
+  .scheda::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260' fill='none'%3E%3Cpath d='M0 24 L24 38 L34 20 M24 38 L44 52 M12 0 L22 22' stroke='%23b9e6ff' stroke-opacity='.34' stroke-width='1.1'/%3E%3Cpath d='M400 236 L372 220 L360 238 M372 220 L350 202 M386 260 L376 234' stroke='%23ff8a90' stroke-opacity='.28' stroke-width='1'/%3E%3Cpath d='M0 232 L26 218 L18 202 M16 260 L26 230' stroke='%23b9e6ff' stroke-opacity='.24' stroke-width='1'/%3E%3C/svg%3E")
+      center / 100% 100% no-repeat;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.85;
+  }
+  .scheda > * { position: relative; z-index: 1; }
+
+  /* Testata con artwork fotografico */
+  .banner {
+    margin: -1.35rem -1.55rem 0;
+    position: relative;
+    height: 150px;
+    overflow: hidden;
+    border-bottom: 1px solid rgba(118, 174, 210, 0.34);
+    background: #060a10;
+  }
+  .banner::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    filter: contrast(1.06) saturate(1.08);
+  }
+  #ingresso .banner::before { background-image: url('/menu-testata.webp'); background-position: center 42%; }
+  #fine .banner { height: 142px; }
+  #fine .banner::before { background-image: url('/menu-fine.webp'); background-position: center 50%; }
+  .banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to bottom, rgba(4, 9, 16, 0.38) 0%, rgba(4, 9, 16, 0.08) 42%, rgba(7, 15, 24, 0.88) 88%, rgba(7, 15, 24, 0.98) 100%),
+      radial-gradient(circle at 86% 24%, rgba(255, 28, 42, 0.24) 0%, transparent 45%);
+  }
+
+  .stato-riga {
+    position: absolute;
+    left: 1rem;
+    right: 1rem;
+    top: 0.72rem;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    font: 600 0.66rem/1 var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(255, 224, 226, 0.9);
+    text-shadow: 0 1px 4px #000;
+  }
+  .stato-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.28rem 0.55rem;
+    border-radius: 3px;
+    background: rgba(14, 6, 8, 0.78);
+    border: 1px solid rgba(255, 56, 70, 0.5);
+  }
+  .stato-v {
+    padding: 0.26rem 0.5rem;
+    border-radius: 3px;
+    background: rgba(6, 16, 26, 0.76);
+    border: 1px solid rgba(110, 178, 222, 0.36);
+    color: #b7dcf5;
+  }
+
+  .titolo-box {
+    margin-top: -2.65rem;
+    z-index: 3;
+    text-align: center;
+  }
+  h1, h2 { margin: 0; line-height: 1.08; }
+  h1 {
+    font-size: clamp(1.95rem, 5vw, 2.45rem);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #f3f9ff;
+    text-shadow:
+      0 2px 0 #1f060a,
+      0 0 14px rgba(108, 214, 255, 0.48),
+      0 0 28px rgba(255, 36, 52, 0.36),
+      0 6px 18px rgba(0, 0, 0, 0.9);
+    animation: tensione 6.2s linear infinite;
+  }
+  @keyframes tensione {
+    0%, 44%, 47%, 79%, 81%, 100% {
+      text-shadow: 0 2px 0 #1f060a, 0 0 14px rgba(108, 214, 255, 0.48), 0 0 28px rgba(255, 36, 52, 0.36), 0 6px 18px rgba(0, 0, 0, 0.9);
+      opacity: 1;
+    }
+    45.5% {
+      text-shadow: 0 2px 0 #1f060a, -2px 0 8px rgba(255, 42, 58, 0.85), 2px 0 10px rgba(92, 225, 255, 0.72);
+      opacity: 0.9;
+    }
+    80% {
+      opacity: 0.84;
+    }
+  }
+  .sottotitolo-azienda {
+    margin-top: 0.32rem;
+    font: 600 0.67rem/1 var(--mono);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #ff9c9f;
+    text-shadow: 0 1px 4px #000;
+  }
+
+  /* Divisore ad arco voltaico SVG */
+  .arco-divisore {
+    display: block;
+    width: 100%;
+    height: 14px;
+    margin: -0.15rem 0;
+    overflow: visible;
+  }
+  .arco-linea {
+    stroke-dasharray: 90 14;
+    animation: arco 2.4s linear infinite;
+  }
+  @keyframes arco {
+    0% { stroke-dashoffset: 0; opacity: 0.92; }
+    48% { opacity: 0.42; }
+    52% { opacity: 1; }
+    100% { stroke-dashoffset: -104; opacity: 0.88; }
+  }
+
+  .scheda p {
+    margin: 0;
+    color: #bdd1e2;
+    font-size: 0.92rem;
+    line-height: 1.44;
+  }
+  #intro { text-align: center; }
+
+  label {
+    display: grid;
+    gap: 0.28rem;
+    font: 600 0.78rem/1.2 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #a8cbe6;
+  }
+  #campo-ruolo {
+    --ruolo-colore: #ffb454;
+    position: relative;
+  }
+  #campo-ruolo::after {
+    content: "";
+    position: absolute;
+    right: 2.15rem;
+    bottom: 0.98rem;
+    width: 0.62rem;
+    height: 0.62rem;
+    border-radius: 50%;
+    background: var(--ruolo-colore);
+    box-shadow: 0 0 8px var(--ruolo-colore), 0 0 0 2px rgba(4, 10, 16, 0.85);
+    pointer-events: none;
+  }
+  label.riga {
+    grid-template-columns: 7.5rem minmax(0, 1fr) 3.4rem;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.76rem;
+  }
+  label output {
+    text-align: right;
+    font: 700 0.82rem/1 var(--mono);
+    color: #ffd089;
+    font-variant-numeric: tabular-nums;
+  }
+
+  input, select, button {
+    font: inherit;
+    padding: 0.6rem 0.78rem;
+    border-radius: 4px;
+    border: 1px solid #3f6686;
+    background: rgba(5, 13, 21, 0.92);
+    color: #eef6fc;
+    transition: border-color 140ms ease, box-shadow 140ms ease, transform 100ms ease, filter 140ms ease;
+  }
+  input, select {
+    font-family: system-ui, "Segoe UI", sans-serif;
+    font-size: 0.96rem;
+    text-transform: none;
+    letter-spacing: 0;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+  }
+  input:hover, select:hover { border-color: #6396be; }
+  input:focus, select:focus {
+    border-color: var(--ciano);
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(92, 225, 255, 0.25);
+  }
+  select#ruolo { padding-right: 3.1rem; }
+
+  /* Slider da quadro elettrico */
+  input[type=range] {
+    padding: 0;
+    width: 100%;
+    min-width: 0;
+    height: 6px;
+    appearance: none;
+    background: linear-gradient(90deg, rgba(66, 118, 152, 0.55), rgba(255, 166, 68, 0.55));
+    border: 1px solid rgba(110, 162, 198, 0.35);
+    border-radius: 99px;
+    accent-color: var(--ambra);
+    box-shadow: inset 0 1px 3px #000;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #ffe0a8 0%, #f59a32 100%);
+    border: 1px solid #2b1304;
+    box-shadow: 0 0 10px rgba(255, 180, 84, 0.65);
+    cursor: pointer;
+  }
+
+  /* Pulsante alta tensione */
+  button {
+    position: relative;
+    padding: 0.76rem 1.1rem;
+    font: 800 0.96rem/1.1 var(--mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #1f0d04;
+    background: linear-gradient(180deg, #ffd17d 0%, #f0952b 54%, #c64f1b 100%);
+    border: 1px solid #ffe4ad;
+    box-shadow:
+      0 6px 20px rgba(214, 72, 24, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      inset 0 -2px 0 rgba(78, 18, 6, 0.45);
+    cursor: pointer;
+  }
+  button:hover {
+    filter: brightness(1.08);
+    box-shadow:
+      0 8px 26px rgba(255, 108, 36, 0.52),
+      0 0 18px rgba(255, 180, 84, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+  button:active { transform: translateY(1px); }
+
+  a {
+    color: #a9dbff;
+    text-decoration-color: rgba(169, 219, 255, 0.45);
+    text-underline-offset: 3px;
+  }
+  a:hover { color: #ffd79a; text-decoration-color: #ffd79a; }
+  :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
+
+  #messaggio {
+    padding: 0.52rem 0.72rem;
+    border-radius: 4px;
+    font: 600 0.84rem/1.3 var(--mono);
+    color: #ffd0cc;
+    background: rgba(94, 14, 20, 0.72);
+    border: 1px solid rgba(255, 68, 82, 0.62);
+    text-align: center;
+  }
+  #messaggio:empty { display: none; }
+  #link-visita {
+    text-align: center;
+    font: 600 0.78rem/1.2 var(--mono);
+    letter-spacing: 0.05em;
+    padding-top: 0.15rem;
+  }
+
+  /* ---- Menu Pausa ---- */
+  #pausa { width: min(30rem, calc(100vw - 2rem)); }
+  .pausa-testa {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding-bottom: 0.15rem;
+  }
+  .emblema-fv {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    filter: drop-shadow(0 0 10px rgba(255, 40, 56, 0.4));
+  }
+  .emblema-anello {
+    transform-origin: 24px 24px;
+    animation: allarme 2.4s ease-in-out infinite;
+  }
+  .pausa-testa h2 {
+    font-size: 1.55rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #f0f7fe;
+    text-shadow: 0 0 12px rgba(92, 225, 255, 0.34);
+  }
+  .pausa-kicker {
+    display: block;
+    font: 600 0.64rem/1.2 var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #ff9c9f;
+    margin-bottom: 0.18rem;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.42rem 0.85rem;
+    margin: 0;
+    padding: 0.72rem 0.82rem;
+    font-size: 0.85rem;
+    align-items: center;
+    background: rgba(4, 10, 17, 0.62);
+    border: 1px solid rgba(92, 144, 180, 0.32);
+    border-radius: 5px;
+  }
+  dt {
+    justify-self: start;
+    font: 700 0.74rem/1.2 var(--mono);
+    padding: 0.24rem 0.52rem;
+    color: #ffe2b0;
+    background: linear-gradient(180deg, #1b2c3d 0%, #0d1824 100%);
+    border: 1px solid #486e8e;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  dd { margin: 0; color: #bed1e1; line-height: 1.3; }
+  .opzioni-blocco {
+    display: grid;
+    gap: 0.6rem;
+    padding-top: 0.1rem;
+  }
+  .avviso-pausa {
+    padding: 0.48rem 0.72rem;
+    text-align: center;
+    font: 600 0.76rem/1.3 var(--mono);
+    color: #ffb8bc !important;
+    background: rgba(88, 12, 18, 0.42);
+    border: 1px solid rgba(255, 58, 70, 0.36);
+    border-radius: 4px;
+  }
+
+  /* ---- Riepilogo Fine Partita ---- */
+  #fine { width: min(44rem, calc(100vw - 2rem)); gap: 0.85rem; }
+  #fine .titolo-box { margin-top: -2.9rem; }
+  .badge-blackout {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    margin-bottom: 0.42rem;
+    padding: 0.24rem 0.62rem;
+    border-radius: 3px;
+    font: 700 0.68rem/1 var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #ffd5d8;
+    background: rgba(96, 10, 18, 0.84);
+    border: 1px solid rgba(255, 56, 70, 0.68);
+    box-shadow: 0 0 14px rgba(255, 24, 38, 0.35);
+  }
+  #fine-titolo {
+    font-size: clamp(1.38rem, 3.2vw, 1.78rem);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #fff4df;
+    text-shadow: 0 2px 10px #000, 0 0 18px rgba(255, 42, 56, 0.45);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    background: rgba(4, 10, 18, 0.66);
+    border: 1px solid rgba(92, 144, 180, 0.34);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  th, td {
+    padding: 0.46rem 0.56rem;
+    text-align: right;
+    border-bottom: 1px solid rgba(64, 102, 134, 0.28);
+  }
+  th:first-child, td:first-child { text-align: left; }
+  th {
+    font: 700 0.7rem/1.2 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8fb8d6;
+    background: rgba(14, 28, 42, 0.85);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:nth-child(even) { background: rgba(18, 36, 54, 0.24); }
+  .io td {
+    color: #ffd79a;
+    font-weight: 700;
+    background: rgba(255, 168, 64, 0.11);
+  }
+  .io td:first-child { box-shadow: inset 3px 0 0 var(--ambra); }
+
+  /* Nascondi gli elementi dell'HUD dietro il riepilogo finale */
+  body:has(#fine:not([hidden])) #gioco > :not(#perso) { opacity: 0; }
+
+  /* ---- HUD in partita (invariato) ---- */
   #gioco { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000c; }
   #gelo { position: absolute; inset: 0; opacity: var(--gelo, 0); background: radial-gradient(ellipse at center, transparent 42%, #bfe4ff59 78%, #e6f5ffcc 100%); }
   /* L'ondata è una casella del calendario dell'avvento. */
@@ -43,6 +702,12 @@
   #stanza { position: absolute; left: 1.5rem; bottom: 7.6rem; color: #cfdeea; }
   #arma { position: absolute; right: 1.5rem; bottom: 1.4rem; text-align: right; font-variant-numeric: tabular-nums; }
   #colpi { font-size: 2.6rem; font-weight: 700; line-height: 1; } #riserva { color: var(--brina); font-size: 1.2rem; margin-left: .3rem; }
+  #granate { display: flex; justify-content: flex-end; gap: .32rem; margin-top: .22rem; }
+  #granate i { width: .68rem; height: .68rem; border-radius: 50%; border: 1.5px solid #ffb45466; background: transparent; display: block; box-shadow: 0 0 0 1px #0006; }
+  #granate i.on { background: radial-gradient(circle at 35% 32%, #ffe8a8 0%, #ffb454 45%, #b81f1a 100%); border-color: #ffe2b0; box-shadow: 0 0 6px #ffb45488; }
+  #granate i.cuoce { animation: corto .35s linear infinite; }
+  #miccia { position: absolute; left: 50%; top: calc(50% + 28px); width: 72px; height: 4px; margin-left: -36px; background: #0009; border-radius: 2px; overflow: hidden; }
+  #miccia i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff3b30, #ffb454); transform-origin: left; transform: scaleX(var(--miccia, 1)); }
   #kwh { font-size: 1.35rem; font-weight: 600; color: #ffd79a; }
   #guadagni { position: absolute; right: 9rem; bottom: 6.4rem; margin: 0; padding: 0; list-style: none; text-align: right; color: #ffd79a; font-weight: 600; }
   #guadagni li { animation: sale .8s ease-out forwards; } @keyframes sale { to { transform: translateY(-1.6rem); opacity: 0; } }
@@ -68,22 +733,156 @@
   #terra i { position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: #ff6a55; transform-origin: left; transform: scaleX(var(--resta, 1)); } #terra.aiuto i { background: #7fd9a2; }
   .soccorso { position: absolute; left: 0; top: 0; width: max-content; padding: .15rem .5rem; font-weight: 600; color: #fff; background: #a32c22e0; border: 2px solid #ffd9d2; border-radius: 3px; will-change: transform; }
   .soccorso::before { content: "+"; margin-right: .35rem; font-weight: 800; }
-  #perso { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 1.4rem; font-weight: 600; background: #050b12b3; }
+
+  /* ---- Overlay connessione persa (nessun figlio HTML dentro #perso!) ---- */
+  #perso {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: auto;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.9rem;
+    padding: 2rem;
+    text-align: center;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: #fff2f2;
+    text-shadow: 0 2px 12px #000, 0 0 18px rgba(255, 28, 42, 0.55);
+    background:
+      radial-gradient(ellipse 60% 54% at 50% 50%, rgba(74, 6, 12, 0.52) 0%, rgba(6, 8, 14, 0.86) 64%, rgba(3, 5, 9, 0.95) 100%);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  #perso::before {
+    content: "SEGNALE INTERROTTO · BLACKOUT";
+    display: inline-block;
+    padding: 0.38rem 0.92rem;
+    border-radius: 4px;
+    font: 800 0.78rem/1 var(--mono);
+    letter-spacing: 0.18em;
+    color: #ffe1e3;
+    background: rgba(112, 12, 20, 0.92);
+    border: 1px solid rgba(255, 68, 82, 0.88);
+    box-shadow: 0 0 24px rgba(255, 24, 38, 0.5);
+    animation: badge-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes badge-pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 26px rgba(255, 28, 42, 0.62); }
+    50% { opacity: 0.74; box-shadow: 0 0 12px rgba(255, 28, 42, 0.32); }
+  }
+  #perso::after {
+    content: "";
+    width: min(22rem, 72vw);
+    height: 6px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 76, 88, 0.65);
+    background: repeating-linear-gradient(
+      -52deg,
+      #ff1e2d 0 10px,
+      #1b0507 10px 20px
+    );
+    background-size: 28px 28px;
+    box-shadow: 0 0 18px rgba(255, 24, 40, 0.6);
+    animation: striscia-allarme 1.2s linear infinite;
+  }
+  @keyframes striscia-allarme {
+    from { background-position: 0 0; }
+    to { background-position: 28px 0; }
+  }
+
   #misure { position: absolute; top: 1rem; left: 1rem; margin: 0; padding: .6rem .8rem; background: #000a; font: 12px/1.5 ui-monospace, Consolas, monospace; }
-  @media (prefers-reduced-motion: reduce) { #guadagni li { animation-timing-function: steps(1, end); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    #allarme-luce, .led-rosso, .led-ambra, .sagoma, .lucina-petto, .bulb, #cenere i, h1, .arco-linea, .emblema-anello, #perso::before, #perso::after {
+      animation: none !important;
+    }
+    #cenere { display: none; }
+    #allarme-luce { opacity: 0.42; }
+    #guadagni li { animation-timing-function: steps(1, end); }
+  }
 </style>
 </head>
 <body>
 <canvas id="vista"></canvas>
+
+<div id="menu-scena" aria-hidden="true">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="arco-g1" x1="0" x2="1">
+        <stop offset="0%" stop-color="#ff2e3d" stop-opacity="0"/>
+        <stop offset="28%" stop-color="#ff3b4a" stop-opacity=".9"/>
+        <stop offset="50%" stop-color="#7ee8ff" stop-opacity="1"/>
+        <stop offset="72%" stop-color="#ffb454" stop-opacity=".92"/>
+        <stop offset="100%" stop-color="#ffb454" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+  </svg>
+  <div class="menu-vignetta"></div>
+  <div class="menu-brina"></div>
+  <div id="allarme-luce"></div>
+
+  <div id="sagome-vetro">
+    <svg class="sagoma sx" viewBox="0 0 220 420" fill="none">
+      <path d="M98 46c-18 0-30 14-31 34-1 13 3 25 8 34-26 14-43 44-49 82l-16 86 24 8 18-62 6 88-10 104h42l14-110 14 110h42l-10-108 6-84 18 58 24-12-18-88c-7-36-25-64-50-78 6-9 9-20 9-33 0-21-13-35-31-35Z" fill="#04080e"/>
+      <path d="M74 148c18 14 42 20 68 8M64 196c24 18 58 14 82-8M76 238c18 12 40 16 62 4" stroke="#18222c" stroke-width="4" stroke-linecap="round"/>
+      <circle class="lucina-petto" cx="90" cy="158" r="4" fill="#ff3b4a"/>
+      <circle class="lucina-petto b" cx="122" cy="162" r="3.5" fill="#ffb454"/>
+      <circle class="lucina-petto c" cx="104" cy="202" r="4" fill="#6ae0ff"/>
+      <circle class="lucina-petto" cx="136" cy="194" r="3" fill="#ff3b4a"/>
+      <circle class="lucina-petto b" cx="94" cy="242" r="3.5" fill="#ffb454"/>
+    </svg>
+    <svg class="sagoma dx" viewBox="0 0 220 420" fill="none">
+      <path d="M108 58c-16 0-28 13-29 31-1 14 4 26 9 35-24 12-40 38-46 74l-26 94 22 10 22-68 4 86-12 100h40l16-102 18 102h42l-12-104 8-82 22 72 22-8-14-92c-7-42-26-72-54-86 5-10 8-22 7-35-2-19-14-31-31-31Z" fill="#04080e"/>
+      <path d="M84 166c22 10 46 6 66-8M78 214c22 14 48 12 68-4" stroke="#18222c" stroke-width="4" stroke-linecap="round"/>
+      <circle class="lucina-petto c" cx="102" cy="168" r="4" fill="#ff3b4a"/>
+      <circle class="lucina-petto" cx="132" cy="162" r="3.5" fill="#6ae0ff"/>
+      <circle class="lucina-petto b" cx="114" cy="216" r="4" fill="#ffb454"/>
+    </svg>
+  </div>
+
+  <svg id="luminarie" viewBox="0 0 1440 92" preserveAspectRatio="none">
+    <path d="M-10 8 Q 140 66, 290 18 T 610 22 T 940 20 T 1260 22 T 1450 10" stroke="#101820" stroke-width="4" fill="none"/>
+    <path d="M-10 14 Q 200 48, 420 12 T 860 32 T 1280 14 T 1450 28" stroke="#1c2732" stroke-width="2" fill="none"/>
+    <g>
+      <circle class="bulb on-r" cx="88" cy="34" r="5" fill="#ff3b47"/>
+      <circle class="bulb on-a" cx="182" cy="40" r="5" fill="#ffbe5c"/>
+      <circle class="bulb" cx="272" cy="25" r="4.5" fill="#232c35"/>
+      <circle class="bulb on-c" cx="364" cy="30" r="5" fill="#7be5ff"/>
+      <circle class="bulb flick" cx="468" cy="44" r="5" fill="#ff3b47"/>
+      <circle class="bulb" cx="566" cy="24" r="4.5" fill="#232c35"/>
+      <circle class="bulb on-a" cx="668" cy="32" r="5" fill="#ffbe5c"/>
+      <circle class="bulb on-r" cx="764" cy="45" r="5" fill="#ff3b47"/>
+      <circle class="bulb" cx="852" cy="34" r="4.5" fill="#232c35"/>
+      <circle class="bulb on-c" cx="956" cy="26" r="5" fill="#7be5ff"/>
+      <circle class="bulb flick" cx="1062" cy="42" r="5" fill="#ffbe5c"/>
+      <circle class="bulb" cx="1164" cy="28" r="4.5" fill="#232c35"/>
+      <circle class="bulb on-r" cx="1264" cy="28" r="5" fill="#ff3b47"/>
+      <circle class="bulb on-a" cx="1364" cy="36" r="5" fill="#ffbe5c"/>
+    </g>
+  </svg>
+
+  <div id="cenere">
+    <i class="c"></i><i class="c"></i><i class="c"></i><i class="c"></i><i class="c"></i>
+    <i class="c"></i><i class="c"></i><i class="c"></i><i class="c"></i>
+    <i class="s"></i><i class="s"></i><i class="s"></i><i class="s"></i><i class="s"></i>
+  </div>
+
+  <div class="telemetria sx"><span class="led-rosso"></span>Allarme rete &middot; 0 kW</div>
+  <div class="telemetria dx"><span class="led-ambra"></span>Batteria sede &middot; 24 Dic</div>
+</div>
+
 <div id="gioco" hidden>
   <div id="gelo"></div>
   <div id="ondata"><small>ondata</small><span id="numero">–</span></div>
   <div id="stanza"></div>
   <div id="batteria" hidden></div>
-  <div id="arma"><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span></div>
+  <div id="arma"><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span><div id="granate" aria-label="Palline esplosive"><i></i><i></i><i></i><i></i></div></div>
   <ul id="guadagni"></ul>
   <div id="fiato"><i></i></div>
   <div id="centro"><b></b><b></b><b></b><b></b></div>
+  <div id="miccia" hidden><i></i></div>
   <svg id="segno" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 2l6 6M24 2l-6 6M2 24l6-6M24 24l-6-6"/></svg>
   <div id="direzione" hidden></div>
   <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
@@ -94,8 +893,21 @@
   <div id="perso" role="alert" hidden></div>
   <pre id="misure" hidden></pre>
 </div>
+
 <form id="ingresso" class="scheda">
-  <h1>BUIO NATALE</h1>
+  <div class="banner" aria-hidden="true">
+    <div class="stato-riga">
+      <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
+      <span class="stato-v">Riserva 230V</span>
+    </div>
+  </div>
+  <div class="titolo-box">
+    <h1>REGALO-GRIDO</h1>
+    <div class="sottotitolo-azienda">Sede Regalgrid &middot; Emergenza energetica</div>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
+  </svg>
   <p id="intro">È la vigilia e la corrente c'è solo qui dentro. Difendete la sede dai Brinati, più a lungo che potete.</p>
   <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off" autofocus></label>
   <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
@@ -103,26 +915,59 @@
   <p id="messaggio" role="status"></p>
   <p id="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
 </form>
+
 <div id="pausa" class="scheda" hidden>
-  <h2 id="pausa-titolo">Clicca per giocare</h2>
+  <div class="pausa-testa">
+    <svg class="emblema-fv" viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="21" fill="#091522" stroke="#477396" stroke-width="1.5"/>
+      <circle class="emblema-anello" cx="24" cy="24" r="19" fill="none" stroke="#ff2838" stroke-width="1.6" stroke-dasharray="10 6"/>
+      <path d="M12 18 H36 M12 30 H36 M18 12 V36 M30 12 V36" stroke="#2c5372" stroke-width="1"/>
+      <path d="M27 7 L15 26 H24 L21 41 L33 22 H24 Z" fill="#ffb454" stroke="#ffe7bd" stroke-width="1" stroke-linejoin="round"/>
+      <circle cx="13" cy="13" r="2.2" fill="#ff3644"/>
+      <circle cx="35" cy="35" r="2" fill="#6ae0ff"/>
+    </svg>
+    <div>
+      <span class="pausa-kicker">Quadro di controllo</span>
+      <h2 id="pausa-titolo">Clicca per giocare</h2>
+    </div>
+  </div>
   <button id="riprendi" type="button">Gioca</button>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H135 L148 3 L162 11 L178 6 L194 9 L212 3 L228 10 L246 7 H400" stroke="url(#arco-g1)" stroke-width="1.4" fill="none" class="arco-linea"/>
+  </svg>
   <dl>
     <dt>WASD, Maiusc, Spazio</dt><dd>muoviti, scatta, salta</dd>
     <dt>Mouse</dt><dd>sinistro spara, destro mira</dd>
     <dt>F</dt><dd>tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere</dd>
-    <dt>R, V, Q</dt><dd>ricarica, colpo di torcia, cambia arma</dd>
+    <dt>R, V, Q, G</dt><dd>ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)</dd>
     <dt>Esc, F3</dt><dd>pausa, misure</dd>
   </dl>
-  <label class="riga">Sensibilità <input id="sens" type="range" min="0.2" max="3" step="0.05"><output></output></label>
-  <label class="riga">Campo visivo <input id="fov" type="range" min="70" max="110" step="1"><output></output></label>
-  <label class="riga">Volume <input id="volume" type="range" min="0" max="1" step="0.05"><output></output></label>
-  <p>La partita non si ferma mentre sei in pausa.</p>
+  <div class="opzioni-blocco">
+    <label class="riga">Sensibilità <input id="sens" type="range" min="0.2" max="3" step="0.05"><output></output></label>
+    <label class="riga">Campo visivo <input id="fov" type="range" min="70" max="110" step="1"><output></output></label>
+    <label class="riga">Volume <input id="volume" type="range" min="0" max="1" step="0.05"><output></output></label>
+  </div>
+  <p class="avviso-pausa">La partita non si ferma mentre sei in pausa.</p>
 </div>
+
 <div id="fine" class="scheda" hidden>
-  <h2 id="fine-titolo"></h2>
+  <div class="banner" aria-hidden="true">
+    <div class="stato-riga">
+      <span class="stato-pill"><span class="led-rosso"></span>Rete collassata</span>
+      <span class="stato-v">0.0 kWh residui</span>
+    </div>
+  </div>
+  <div class="titolo-box">
+    <span class="badge-blackout"><span class="led-rosso"></span>Batterie esaurite &middot; Blackout totale</span>
+    <h2 id="fine-titolo"></h2>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H105 L120 2 L134 12 L152 4 L172 9 L190 2 L208 11 L226 5 L246 10 L264 3 L280 7 H400" stroke="url(#arco-g1)" stroke-width="1.5" fill="none" class="arco-linea"/>
+  </svg>
   <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>kWh spesi</th></tr></thead><tbody id="fine-righe"></tbody></table>
   <button id="rigioca" type="button">Un'altra partita</button>
 </div>
+
 <script type="module" src="/client.js"></script>
 </body>
 </html>

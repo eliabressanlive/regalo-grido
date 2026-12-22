@@ -25,6 +25,7 @@ pub mod what {
     pub const GIFT: u32 = 8;
     /// L'arma di sinistra o di destra nel pacco aperto.
     pub const TAKE: u32 = 9;
+    pub const GRENADE: u32 = 10;
 }
 
 /// Tipi di `Point`.
@@ -33,6 +34,8 @@ mod kind {
     pub const SWITCH: u32 = 2;
     pub const BADGE: u32 = 3;
     pub const TRAP: u32 = 4;
+    pub const EXT: u32 = 5;
+    pub const GRENADE: u32 = 6;
 }
 
 pub mod badge {
@@ -58,7 +61,7 @@ pub mod trap {
 
 // ---- Quote ----
 
-fn on_stairs(m: &Map, x: f32, z: f32) -> bool {
+pub(crate) fn on_stairs(m: &Map, x: f32, z: f32) -> bool {
     let s = &m.stairs;
     x > s.x1 && x < s.x2 && z > s.z1 && z < s.z2
 }
@@ -310,7 +313,9 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             kind::SWITCH => what::SWITCH,
             kind::BADGE => what::BADGE,
             kind::TRAP => what::TRAP,
-            _ => what::EXT,
+            kind::EXT => what::EXT,
+            kind::GRENADE => what::GRENADE,
+            _ => continue,
         };
         offer(q.x, q.z, q.floor, kind, k);
     }
@@ -364,11 +369,19 @@ fn give(w: &World, p: &mut Player, id: u32) {
     p.burst = 0;
 }
 
-/// Premuto «usa». Le armi alle rastrelliere si anticipano sul client; ciò che è di tutti lo decide il server.
+/// Premuto «usa». Le armi alle rastrelliere e le granate si anticipano sul client; ciò che è di tutti lo decide il server.
 pub fn activate(w: &mut World, i: usize, p: &mut Player) {
     let (kind, k) = target(w, p);
     if kind == what::RACK {
         rack(w, i, p, k);
+        return;
+    }
+    if kind == what::GRENADE {
+        let max = w.cfg.grenade_max as u32;
+        if p.grenades < max && pay(w, i, p, w.cfg.grenade_cost as u32) {
+            p.grenades = max;
+            w.event(ev::BUY, i as u32, 0, p.x, p.y + 1.2, p.z);
+        }
         return;
     }
     if w.m.authority == 0 {

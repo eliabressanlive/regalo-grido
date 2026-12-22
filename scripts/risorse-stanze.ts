@@ -22,7 +22,7 @@ const LAYERS = [
 ];
 const N = 512, PER = 13;
 
-const page = await new Page().open(CHROME!, 400, 300), blank = join(tmpdir(), 'buio-natale-risorse.html');
+const page = await new Page().open(CHROME!, 400, 300), blank = join(tmpdir(), 'regalo-grido-risorse.html');
 writeFileSync(blank, '<script>window.prova={}</script>');
 await page.load(`file:///${blank.replaceAll('\\', '/')}`);
 await page.js(`window.N = ${N};

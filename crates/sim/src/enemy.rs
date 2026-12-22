@@ -35,6 +35,9 @@ fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     p.reserve = [start.reserve as u32, 0];
     p.kwh = if fresh { w.cfg.start_kwh as u32 } else { keep.kwh };
     p.badges = if fresh { [0; 3] } else { keep.badges };
+    p.grenades = if fresh { w.cfg.grenade_start as u32 } else { keep.grenades };
+    p.cook = 0.0;
+    p.throw_t = 0.0;
     p.shots = keep.shots;
     p.prev = keep.prev;
     w.players[i] = p;
@@ -87,6 +90,7 @@ pub fn start_match(w: &mut World, seed: u32) {
     w.m.timer = w.cfg.first_pause;
     w.panels = [PANELS; MAX_OPENINGS];
     site::reset(w);
+    grenade::reset(w);
     w.en.state = [st::FREE; MAX_ENEMIES];
     for i in 0..MAX_PLAYERS {
         if w.joined[i] != 0 {
@@ -110,6 +114,8 @@ pub fn begin_wave(w: &mut World, n: u32) {
         w.players[i].fixed = 0;
         if w.joined[i] != 0 && w.players[i].alive == 0 {
             spawn_player(w, i, false);
+        } else if n > 1 && w.joined[i] != 0 {
+            w.players[i].grenades = (w.players[i].grenades + w.cfg.grenade_wave as u32).min(w.cfg.grenade_max as u32);
         }
     }
     w.event(ev::WAVE, n, w.m.to_spawn, 0.0, 0.0, 0.0);
@@ -124,6 +130,7 @@ pub fn tick(w: &mut World) {
     heal(w);
     ground(w);
     site::tick(w);
+    grenade::tick(w);
     refresh_field(w);
     run_match(w);
     for e in 0..MAX_ENEMIES {
@@ -147,6 +154,8 @@ pub fn remember(w: &mut World) {
     h.hp = w.en.hp;
     h.state = w.en.state;
     h.generation = w.en.generation;
+    h.kind = w.en.kind;
+    h.buff = w.en.buff.map(|v| (v > 0.0) as u32);
 }
 
 fn heal(w: &mut World) {
@@ -198,9 +207,20 @@ fn fall(w: &mut World, i: usize) {
     if let Some(last) = p.badges.iter().rposition(|b| *b != 0) {
         p.badges[last] = 0;
     }
+    let dropped = if p.cook > 0.0 {
+        let rem = p.cook;
+        p.cook = 0.0;
+        p.grenades = p.grenades.saturating_sub(1);
+        Some((rem, p.x, p.y + 0.6, p.z))
+    } else {
+        None
+    };
     let (x, y, z, auto) = (p.x, p.y, p.z, p.auto);
     w.stats[i].downs += 1;
     w.event(ev::DOWN, i as u32, auto, x, y + 1.0, z);
+    if let Some((rem, gx, gy, gz)) = dropped {
+        grenade::spawn(w, i, gx, gy, gz, 0.0, 1.0, 0.0, rem);
+    }
 }
 
 /// `by`: chi lo ha rialzato, 255 se si è rialzato da solo.
@@ -227,7 +247,7 @@ pub fn rise(w: &mut World, i: usize, by: u32) {
     }
 }
 
-/// Al massimo un campo per tick: il costo resta piatto anche con quattro giocatori.
+/// Al massimo un campo per tick: il costo resta piatto anche con sei giocatori.
 fn refresh_field(w: &mut World) {
     for _ in 0..MAX_PLAYERS {
         let i = w.m.field_next as usize % MAX_PLAYERS;
@@ -285,25 +305,48 @@ fn spawn_enemy(w: &mut World) {
     let Some(e) = w.en.state.iter().position(|s| *s == st::FREE) else { return };
     let wave = w.m.wave as f32;
     let players = w.joined.iter().sum::<u32>().max(1) as f32;
+    let slot_seq = w.m.to_spawn;
     w.m.to_spawn -= 1;
     w.m.spawn_t = (w.cfg.gap * w.cfg.gap_decay.powf(wave - 1.0)).max(w.cfg.gap_min) / players.sqrt() * (0.7 + 0.6 * w.rand());
+
+    // Scelta deterministica della categoria in base all'ondata.
+    let zamp_cap = if w.m.wave >= 15 { 3 } else if w.m.wave >= 11 { 2 } else { 1 };
+    let zamp_live = (0..MAX_ENEMIES).filter(|k| w.en.state[*k] != st::FREE && w.en.kind[*k] == kind::ZAMPOGNARO).count();
+    let e_kind = if wave >= w.cfg.zampognaro_wave && slot_seq % 9 == 4 && zamp_live < zamp_cap {
+        kind::ZAMPOGNARO
+    } else if wave >= w.cfg.folata_wave && (slot_seq as f32 * 0.381_966).fract() < ((wave - w.cfg.folata_wave + 1.0) * 0.08).clamp(0.0, 0.30) {
+        kind::FOLATA
+    } else {
+        kind::BRINATO
+    };
 
     // La quota di veloci cresce con le ondate; la composizione resta la stessa a parità di ondata.
     let run = ((wave - 3.0) * 0.12).clamp(0.0, 0.8);
     let jog = ((wave - 1.0) * 0.22).clamp(0.0, 1.0 - run);
     // Posto nella sequenza dell'ondata, sparpagliato: non arrivano tutti i veloci insieme.
-    let mix = (w.m.to_spawn as f32 * 0.618_034).fract();
-    let speed = if mix < run { w.cfg.run } else if mix < run + jog { w.cfg.jog } else { w.cfg.slow };
-    let hp = wave_hp(&w.cfg, w.m.wave);
+    let mix = (slot_seq as f32 * 0.618_034).fract();
+    let base_speed = if mix < run { w.cfg.run } else if mix < run + jog { w.cfg.jog } else { w.cfg.slow };
+    let (hp_mult, speed) = match e_kind {
+        kind::FOLATA => (0.55, w.cfg.run * 1.18),
+        kind::ZAMPOGNARO => (2.6, w.cfg.jog * 0.72),
+        _ => (1.0, base_speed),
+    };
+    let hp = wave_hp(&w.cfg, w.m.wave) * hp_mult;
+    let skill_t = 1.5 + 1.5 * w.rand();
+    let vary = 0.92 + 0.16 * w.rand();
     let en = &mut w.en;
+    en.kind[e] = e_kind;
     en.hp[e] = hp;
     en.max[e] = hp;
     en.generation[e] = (en.generation[e] + 1) & 15;
     en.stagger[e] = 0.0;
     en.slow[e] = 0.0;
+    en.buff[e] = 0.0;
+    en.skill_t[e] = skill_t;
+    en.strafe[e] = if e.is_multiple_of(2) { 1.0 } else { -1.0 };
+    en.lunge_hit[e] = 0;
     en.target[e] = u32::MAX;
-    let vary = 0.92 + 0.16 * w.rand();
-    w.en.speed[e] = speed * vary;
+    en.speed[e] = speed * vary;
     place_outside(w, e);
 }
 
@@ -391,15 +434,19 @@ fn think(w: &mut World, e: usize) {
     let c = w.cfg;
     w.en.timer[e] -= DT;
     w.en.slow[e] = (w.en.slow[e] - DT).max(0.0);
+    w.en.buff[e] = (w.en.buff[e] - DT).max(0.0);
+    w.en.skill_t[e] = (w.en.skill_t[e] - DT).max(0.0);
     let y = w.en.y[e];
     let g = w.map.open[w.en.open[e] as usize];
     let o = w.en.open[e] as usize;
     let (x, z) = (w.en.x[e], w.en.z[e]);
+    let ek = w.en.kind[e];
     if w.en.stagger[e] > 0.0 {
+        let stag = w.en.stagger[e];
         w.en.stagger[e] -= DT;
-        // Un colpo pesante interrompe l'attacco.
-        if w.en.state[e] == st::WINDUP {
-            w.en.state[e] = w.en.back[e];
+        // Un colpo pesante interrompe l'attacco (o il canto dello Zampognaro se forte).
+        if matches!(w.en.state[e], st::WINDUP | st::LUNGE) || (w.en.state[e] == st::CHANT && stag > 0.25) {
+            w.en.state[e] = if w.en.back[e] == st::LUNGE { st::CHASE } else { w.en.back[e] };
         }
         // Chi scavalca o cade finisce comunque il movimento.
         if !matches!(w.en.state[e], st::CLIMB | st::DROP) {
@@ -425,7 +472,7 @@ fn think(w: &mut World, e: usize) {
                     start_climb(w, e);
                 } else if w.panels[o] > 0 && busy < TEARERS {
                     w.en.state[e] = st::TEAR;
-                    w.en.timer[e] = c.tear_secs;
+                    w.en.timer[e] = tear_time(&c, ek, w.tough[o] > 0, w.en.buff[e] > 0.0);
                 }
             }
         }
@@ -449,15 +496,20 @@ fn think(w: &mut World, e: usize) {
                 w.panels[o] -= 1;
                 w.tough[o] = w.tough[o].min(w.panels[o]);
                 // Quelli montati da un Manutentore sono in cima: cedono più piano.
-                w.en.timer[e] = c.tear_secs * if w.tough[o] > 0 { c.tough } else { 1.0 };
+                w.en.timer[e] = tear_time(&c, ek, w.tough[o] > 0, w.en.buff[e] > 0.0);
                 let left = w.panels[o];
                 w.event(ev::TORN, o as u32, left, g.x, 1.4, g.z);
             }
         }
         st::CLIMB => {
-            let f = 1.0 - (w.en.timer[e] / c.climb_secs).clamp(0.0, 1.0);
+            let climb_secs = climb_time(&c, ek);
+            let f = 1.0 - (w.en.timer[e] / climb_secs).clamp(0.0, 1.0);
             let d = -0.6 + 1.5 * f;
-            let side = ((w.en.check_x[e] - g.x) * g.nz.abs() + (w.en.check_z[e] - g.z) * g.nx.abs()).clamp(0.3 - g.half, g.half - 0.3);
+            let side = if g.nx.abs() > 0.5 {
+                (w.en.check_z[e] - g.z).clamp(0.3 - g.half, g.half - 0.3)
+            } else {
+                (w.en.check_x[e] - g.x).clamp(0.3 - g.half, g.half - 0.3)
+            };
             w.en.x[e] = g.x + g.nx * d + g.nz.abs() * side;
             w.en.z[e] = g.z + g.nz * d + g.nx.abs() * side;
             if w.en.timer[e] <= 0.0 {
@@ -482,34 +534,128 @@ fn think(w: &mut World, e: usize) {
                 let (dx, dz) = (w.players[i].x - x, w.players[i].z - z);
                 face(w, e, dx, dz);
                 if w.en.timer[e] <= 0.0 {
-                    if dx.hypot(dz) < c.reach && (w.players[i].y - y).abs() < site::SAME && w.players[i].alive == life::UP {
-                        strike(w, i, x, z);
+                    if w.en.back[e] == st::LUNGE {
+                        let d = dx.hypot(dz).max(0.01);
+                        w.en.vx[e] = dx / d * 9.4;
+                        w.en.vz[e] = dz / d * 9.4;
+                        w.en.yaw[e] = (-dx).atan2(-dz);
+                        w.en.state[e] = st::LUNGE;
+                        w.en.timer[e] = 0.32;
+                        w.en.skill_t[e] = 3.5;
+                        w.en.lunge_hit[e] = 0;
+                        w.en.back[e] = st::CHASE;
+                        return;
                     }
-                    w.en.state[e] = st::RECOVER;
-                    w.en.timer[e] = c.recover;
+                    match ek {
+                        kind::ZAMPOGNARO => {
+                            let reach = c.reach * 1.25;
+                            for p_idx in 0..MAX_PLAYERS {
+                                let p = w.players[p_idx];
+                                if p.alive == life::UP && (p.y - y).abs() < site::SAME && (p.x - x).hypot(p.z - z) < reach {
+                                    strike_dmg(w, p_idx, x, z, 55.0);
+                                }
+                            }
+                            w.en.state[e] = st::RECOVER;
+                            w.en.timer[e] = 0.95;
+                        }
+                        kind::FOLATA => {
+                            if dx.hypot(dz) < c.reach * 0.9 && (w.players[i].y - y).abs() < site::SAME && w.players[i].alive == life::UP {
+                                strike_dmg(w, i, x, z, 28.0);
+                            }
+                            w.en.state[e] = st::RECOVER;
+                            w.en.timer[e] = 0.55;
+                        }
+                        _ => {
+                            if dx.hypot(dz) < c.reach && (w.players[i].y - y).abs() < site::SAME && w.players[i].alive == life::UP {
+                                strike_dmg(w, i, x, z, c.hit);
+                            }
+                            w.en.state[e] = st::RECOVER;
+                            w.en.timer[e] = c.recover;
+                        }
+                    }
                 }
             } else {
-                w.en.state[e] = w.en.back[e];
+                w.en.state[e] = if w.en.back[e] == st::LUNGE { st::CHASE } else { w.en.back[e] };
             }
             drive(w, e, 0.0, 0.0, 7.0);
+        }
+        st::LUNGE => {
+            let (sy, cy) = w.en.yaw[e].sin_cos();
+            let spd = if w.en.timer[e] > 0.1 { 9.4 } else { 7.2 };
+            drive(w, e, -sy * spd, -cy * spd, 12.0);
+            if w.en.lunge_hit[e] == 0 {
+                if let Some(p_idx) = near_player(w, w.en.x[e], y, w.en.z[e], 1.25) {
+                    strike_dmg(w, p_idx, w.en.x[e], w.en.z[e], 28.0);
+                    w.en.lunge_hit[e] = 1;
+                    w.en.state[e] = st::RECOVER;
+                    w.en.timer[e] = 0.65;
+                    return;
+                }
+            }
+            if w.en.timer[e] <= 0.0 {
+                w.en.state[e] = st::RECOVER;
+                w.en.timer[e] = 0.65;
+            }
+        }
+        st::CHANT => {
+            let prev = w.en.timer[e] + DT;
+            drive(w, e, 0.0, 0.0, 8.0);
+            let i = w.en.target[e] as usize;
+            if i < MAX_PLAYERS {
+                face(w, e, w.players[i].x - x, w.players[i].z - z);
+            }
+            if (prev > 0.9 && w.en.timer[e] <= 0.9) || w.en.timer[e] <= 0.0 {
+                buff_allies(w, e);
+            }
+            if w.en.timer[e] <= 0.0 {
+                w.en.state[e] = st::CHASE;
+                w.en.check_t[e] = 0.0;
+            }
         }
         _ => {
             drive(w, e, 0.0, 0.0, 7.0);
             if w.en.timer[e] <= 0.0 {
                 w.en.state[e] = w.en.back[e];
-                w.en.timer[e] = c.tear_secs;
+                w.en.timer[e] = tear_time(&c, ek, w.tough[o] > 0, w.en.buff[e] > 0.0);
             }
         }
     }
 }
 
+fn tear_time(c: &Cfg, ek: u32, tough: bool, buffed: bool) -> f32 {
+    let kind_mult = match ek {
+        kind::ZAMPOGNARO => 0.65,
+        kind::FOLATA => 1.15,
+        _ => 1.0,
+    };
+    let buff_mult = if buffed { 0.75 } else { 1.0 };
+    c.tear_secs * if tough { c.tough } else { 1.0 } * kind_mult * buff_mult
+}
+
+fn climb_time(c: &Cfg, ek: u32) -> f32 {
+    c.climb_secs * match ek {
+        kind::FOLATA => 0.65,
+        kind::ZAMPOGNARO => 1.2,
+        _ => 1.0,
+    }
+}
+
+fn buff_allies(w: &mut World, e: usize) {
+    let (x, y, z) = (w.en.x[e], w.en.y[e], w.en.z[e]);
+    for k in 0..MAX_ENEMIES {
+        if k != e && w.en.state[k] != st::FREE && (w.en.y[k] - y).abs() < 2.2 && (w.en.x[k] - x).hypot(w.en.z[k] - z) <= 9.0 {
+            w.en.buff[k] = w.en.buff[k].max(5.0);
+        }
+    }
+}
+
 fn climbing(w: &World, o: usize) -> bool {
-    (0..MAX_ENEMIES).any(|k| w.en.state[k] == st::CLIMB && w.en.open[k] == o as u32 && w.en.timer[k] > w.cfg.climb_secs * 0.45)
+    (0..MAX_ENEMIES).any(|k| w.en.state[k] == st::CLIMB && w.en.open[k] == o as u32 && w.en.timer[k] > climb_time(&w.cfg, w.en.kind[k]) * 0.45)
 }
 
 fn start_climb(w: &mut World, e: usize) {
     w.en.state[e] = st::CLIMB;
-    w.en.timer[e] = w.cfg.climb_secs;
+    w.en.timer[e] = climb_time(&w.cfg, w.en.kind[e]);
     w.en.check_x[e] = w.en.x[e];
     w.en.check_z[e] = w.en.z[e];
     w.en.vx[e] = 0.0;
@@ -521,24 +667,26 @@ fn near_player(w: &World, x: f32, y: f32, z: f32, r: f32) -> Option<usize> {
 }
 
 fn windup(w: &mut World, e: usize, back: u32) {
-    if let Some(i) = near_player(w, w.en.x[e], w.en.y[e], w.en.z[e], w.cfg.reach) {
+    let ek = w.en.kind[e];
+    let reach = if ek == kind::ZAMPOGNARO { w.cfg.reach * 1.2 } else { w.cfg.reach };
+    if let Some(i) = near_player(w, w.en.x[e], w.en.y[e], w.en.z[e], reach) {
         w.en.target[e] = i as u32;
     }
     w.en.back[e] = back;
     w.en.check_t[e] = 0.0;
     w.en.state[e] = st::WINDUP;
-    w.en.timer[e] = w.cfg.windup;
+    w.en.timer[e] = if ek == kind::ZAMPOGNARO { 0.55 } else { w.cfg.windup };
     let (x, y, z) = (w.en.x[e], w.en.y[e], w.en.z[e]);
-    w.event(ev::WINDUP, e as u32, 0, x, y + 1.5, z);
+    w.event(ev::WINDUP, e as u32, ek, x, y + 1.5, z);
 }
 
-fn strike(w: &mut World, i: usize, x: f32, z: f32) {
+pub(crate) fn strike_dmg(w: &mut World, i: usize, x: f32, z: f32, dmg: f32) {
     let c = w.cfg;
     if w.m.god != 0 || w.players[i].safe > 0.0 {
         return;
     }
     let p = &mut w.players[i];
-    p.hp = (p.hp - c.hit).max(0.0);
+    p.hp = (p.hp - dmg).max(0.0);
     p.heal = c.heal_wait;
     let (hp, dead, y) = (p.hp as u32, p.hp <= 0.0, p.y);
     w.stats[i].hurts += 1;
@@ -550,6 +698,7 @@ fn strike(w: &mut World, i: usize, x: f32, z: f32) {
 
 fn chase(w: &mut World, e: usize) {
     let (x, y, z, floor) = (w.en.x[e], w.en.y[e], w.en.z[e], w.en.floor[e]);
+    let ek = w.en.kind[e];
     // Le decisioni costose dieci volte al secondo, sfasate tra i nemici.
     if (w.m.tick as usize + e).is_multiple_of(6) {
         let cur = w.en.target[e] as usize;
@@ -578,12 +727,55 @@ fn chase(w: &mut World, e: usize) {
     let (px, pz) = (w.players[i].x, w.players[i].z);
     let (dx, dz) = (px - x, pz - z);
     let d = dx.hypot(dz).max(0.01);
-    if d < w.cfg.reach * 0.78 && w.en.direct[e] != 0 {
+
+    // Zampognaro: suona la zampogna per potenziare i vicini.
+    if ek == kind::ZAMPOGNARO && w.en.skill_t[e] <= 0.0 {
+        let allies_near = (0..MAX_ENEMIES).any(|k| k != e && w.en.state[k] >= st::CHASE && (w.en.y[k] - y).abs() < 2.2 && (w.en.x[k] - x).hypot(w.en.z[k] - z) < 10.0);
+        if allies_near || d < 16.0 {
+            w.en.state[e] = st::CHANT;
+            w.en.timer[e] = 1.8;
+            w.en.skill_t[e] = 7.5;
+            w.en.back[e] = st::CHASE;
+            w.en.check_t[e] = 0.0;
+            w.event(ev::CHANT, e as u32, 0, x, y + 1.8, z);
+            buff_allies(w, e);
+            return;
+        }
+    }
+
+    // Folata: balzo/affondo a media distanza ravvicinata.
+    if ek == kind::FOLATA && w.en.direct[e] != 0 && w.en.skill_t[e] <= 0.0 && d > 1.8 && d < 3.8 {
+        w.en.back[e] = st::LUNGE;
+        w.en.state[e] = st::WINDUP;
+        w.en.timer[e] = 0.36;
+        w.en.check_t[e] = 0.0;
+        w.event(ev::WINDUP, e as u32, ek | 16, x, y + 1.5, z);
+        return;
+    }
+
+    let attack_reach = w.cfg.reach * if ek == kind::ZAMPOGNARO { 0.92 } else { 0.78 };
+    if d < attack_reach && w.en.direct[e] != 0 {
         windup(w, e, st::CHASE);
         return;
     }
-    let (ux, uz) = if w.en.direct[e] != 0 { (dx / d, dz / d) } else { w.nav.dir(i, x, z, floor) };
-    let s = w.en.speed[e] * if w.en.slow[e] > 0.0 { w.cfg.cloud_slow } else { 1.0 };
+
+    let (mut ux, mut uz) = if w.en.direct[e] != 0 { (dx / d, dz / d) } else { w.nav.dir(i, x, z, floor) };
+    // Folata serpeggia lateralmente quando vede il bersaglio tra 2.4 e 8.5 m.
+    if ek == kind::FOLATA && w.en.direct[e] != 0 && d > 2.4 && d < 8.5 {
+        if (w.m.tick as usize + e * 13).is_multiple_of(84) {
+            w.en.strafe[e] = -w.en.strafe[e];
+        }
+        let sx = -uz * w.en.strafe[e] * 0.48;
+        let sz = ux * w.en.strafe[e] * 0.48;
+        let nx = ux + sx;
+        let nz = uz + sz;
+        let l = nx.hypot(nz).max(0.01);
+        ux = nx / l;
+        uz = nz / l;
+    }
+    let boost = if w.en.buff[e] > 0.0 { 1.28 } else { 1.0 };
+    let slow_mult = if w.en.slow[e] > 0.0 { w.cfg.cloud_slow } else { 1.0 };
+    let s = (w.en.speed[e] * boost).min(6.05) * slow_mult;
     face(w, e, ux, uz);
     drive(w, e, ux * s, uz * s, 9.0);
 
@@ -671,7 +863,7 @@ fn separate(w: &mut World) {
                     w.en.z[e] -= g.nz * (0.5 - depth);
                 }
             }
-            st::CHASE | st::WINDUP | st::RECOVER if w.en.back[e] != st::TEAR || w.en.state[e] == st::CHASE => {
+            st::CHASE | st::WINDUP | st::RECOVER | st::LUNGE | st::CHANT if w.en.back[e] != st::TEAR || matches!(w.en.state[e], st::CHASE | st::LUNGE | st::CHANT) => {
                 let (mut x, mut z) = (w.en.x[e], w.en.z[e]);
                 let y = w.en.y[e];
                 for p in w.players.iter().filter(|p| p.alive == life::UP && (p.y - y).abs() < site::SAME) {

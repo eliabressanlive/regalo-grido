@@ -8,7 +8,7 @@ const base = process.argv[2] ?? 'http://127.0.0.1:8080';
 let ok = true;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const [name, exe] of [['Chrome', 'C:/Program Files/Google/Chrome/Application/chrome.exe'], ['Edge', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']]) {
-  const dir = mkdtempSync(join(tmpdir(), 'buio-natale-'));
+  const dir = mkdtempSync(join(tmpdir(), 'regalo-grido-'));
   spawn(exe, ['--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,720', `${base}/?nome=${name}&ruolo=it`], { stdio: 'ignore' });
   let ws, port; const wait = new Map(); let id = 1;
   const cmd = (method, params = {}) => new Promise((ok, ko) => { const i = id++; wait.set(i, ok); ws.send(JSON.stringify({ id: i, method, params })); setTimeout(() => ko(new Error(method + ' muto')), 4000); });

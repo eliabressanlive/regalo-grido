@@ -6,6 +6,7 @@
 
 mod anim;
 mod enemy;
+mod grenade;
 mod nav;
 mod player;
 mod ray;
@@ -14,7 +15,7 @@ mod site;
 use std::cell::UnsafeCell;
 use std::mem::offset_of;
 
-pub const MAX_PLAYERS: usize = 4;
+pub const MAX_PLAYERS: usize = 6;
 pub const MAX_ENEMIES: usize = 32;
 pub const MAX_BOXES: usize = 768;
 pub const MAX_OPENINGS: usize = 32;
@@ -26,6 +27,7 @@ pub const MAX_GATES: usize = 32;
 pub const MAX_POINTS: usize = 32;
 pub const MAX_GIFTS: usize = 20;
 pub const MAX_CLOUDS: usize = 4;
+pub const MAX_GRENADES: usize = 8;
 /// Altezza di un piano.
 pub const FLOOR: f32 = 4.0;
 pub const MAX_EVENTS: usize = 256;
@@ -50,6 +52,7 @@ pub mod btn {
     pub const MELEE: u32 = 512;
     pub const SWAP: u32 = 1024;
     pub const JUMP: u32 = 2048;
+    pub const GRENADE: u32 = 4096;
 }
 
 pub mod phase {
@@ -67,6 +70,13 @@ pub mod life {
     pub const DOWN: u32 = 2;
 }
 
+/// Categorie dei nemici.
+pub mod kind {
+    pub const BRINATO: u32 = 0;
+    pub const FOLATA: u32 = 1;
+    pub const ZAMPOGNARO: u32 = 2;
+}
+
 /// Stati di un nemico.
 pub mod st {
     pub const FREE: u32 = 0;
@@ -78,6 +88,10 @@ pub mod st {
     pub const RECOVER: u32 = 6;
     /// Cade da un lucernario.
     pub const DROP: u32 = 7;
+    /// Balzo/affondo della Folata.
+    pub const LUNGE: u32 = 8;
+    /// Zampognaro che suona e potenzia i vicini.
+    pub const CHANT: u32 = 9;
 }
 
 /// Eventi per suoni, effetti e conferme. `a` e `b` dipendono dal tipo.
@@ -110,6 +124,10 @@ pub mod ev {
     pub const EXT: u32 = 26; // a estintore, b giocatore
     pub const SKY: u32 = 27; // a ingresso: un lucernario cede
     pub const REFUSE: u32 = 28; // a giocatore, b motivo (site::why)
+    pub const CHANT: u32 = 29; // a nemico: lo Zampognaro suona
+    pub const THROW: u32 = 30; // a giocatore: lancia una granata
+    pub const BOUNCE: u32 = 31; // a slot granata: rimbalza
+    pub const BOOM: u32 = 32; // a giocatore: esplosione
 }
 
 #[repr(C)]
@@ -158,6 +176,8 @@ pub struct Cfg {
     pub reach: f32,
     pub tear_secs: f32,
     pub climb_secs: f32,
+    pub folata_wave: f32,
+    pub zampognaro_wave: f32,
     // economia
     pub start_kwh: f32,
     pub k_hit: f32,
@@ -199,6 +219,18 @@ pub struct Cfg {
     pub reload_fast: f32,
     pub fix_fast: f32,
     pub tough: f32,
+    // granate
+    pub grenade_start: f32,
+    pub grenade_max: f32,
+    pub grenade_wave: f32,
+    pub grenade_cost: f32,
+    pub grenade_fuse: f32,
+    pub grenade_speed: f32,
+    pub grenade_radius: f32,
+    pub grenade_dmg: f32,
+    pub grenade_self_radius: f32,
+    pub grenade_self_dmg: f32,
+    pub grenade_throw: f32,
 }
 
 #[repr(C)]
@@ -441,6 +473,10 @@ pub struct Player {
     pub badges: [u32; 3],
     /// 1 dal distacco all'atterraggio.
     pub air: u32,
+    /// Granate in tasca, miccia in cottura (s), recupero dopo il lancio (s).
+    pub grenades: u32,
+    pub cook: f32,
+    pub throw_t: f32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -521,6 +557,16 @@ pub struct Enemies {
     pub vy: [f32; MAX_ENEMIES],
     pub floor: [u32; MAX_ENEMIES],
     pub slow: [f32; MAX_ENEMIES],
+    /// Categoria: 0 Brinato, 1 Folata, 2 Zampognaro.
+    pub kind: [u32; MAX_ENEMIES],
+    /// Secondi rimasti di potenziamento dallo Zampognaro.
+    pub buff: [f32; MAX_ENEMIES],
+    /// Attesa per abilità (balzo Folata o suono Zampognaro).
+    pub skill_t: [f32; MAX_ENEMIES],
+    /// Segno/timer della schivata laterale della Folata.
+    pub strafe: [f32; MAX_ENEMIES],
+    /// Evita doppio colpo durante lo stesso balzo della Folata.
+    pub lunge_hit: [u32; MAX_ENEMIES],
 }
 
 /// Nemici come li vede chi agisce: riavvolti sul server, interpolati sul client.
@@ -534,6 +580,8 @@ pub struct View {
     pub hp: [f32; MAX_ENEMIES],
     pub state: [u32; MAX_ENEMIES],
     pub generation: [u32; MAX_ENEMIES],
+    pub kind: [u32; MAX_ENEMIES],
+    pub buff: [u32; MAX_ENEMIES],
 }
 
 #[repr(C)]
@@ -579,6 +627,21 @@ pub struct Match {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Grenade {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub vz: f32,
+    pub fuse: f32,
+    pub owner: u32,
+    pub id: u32,
+    pub bounce_cd: f32,
+}
+
+#[repr(C)]
 pub struct World {
     pub cfg: Cfg,
     pub weapons: [Weapon; MAX_WEAPONS],
@@ -599,6 +662,8 @@ pub struct World {
     pub shot_n: u32,
     pub events: [Event; MAX_EVENTS],
     pub event_n: u32,
+    pub grenades: [Grenade; MAX_GRENADES],
+    pub grenade_seq: u32,
     pub anim: anim::Anim,
     pub nav: nav::Nav,
 }
@@ -643,7 +708,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 61] = [
+    const O: [usize; 67] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -704,6 +769,12 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, anim.py),
         offset_of!(World, anim.sil_y),
         offset_of!(World, en.slow),
+        offset_of!(World, en.kind),
+        offset_of!(World, en.buff),
+        offset_of!(World, view.kind),
+        offset_of!(World, view.buff),
+        offset_of!(World, anim.bone_mats),
+        offset_of!(World, grenades),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)
@@ -814,13 +885,19 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits()].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits()].iter().for_each(|v| mix(*v));
+    }
+    for g in &w.grenades {
+        if g.fuse > 0.0 {
+            [g.x, g.y, g.z, g.fuse].iter().for_each(|v| mix(v.to_bits()));
+        }
     }
     for e in 0..MAX_ENEMIES {
         mix(w.en.x[e].to_bits());
         mix(w.en.z[e].to_bits());
         mix(w.en.hp[e].to_bits());
         mix(w.en.state[e]);
+        mix(w.en.kind[e]);
     }
     mix(w.m.wave);
     [w.site.zones, w.site.lit, w.site.gates, w.site.gift].iter().for_each(|v| mix(*v));
@@ -841,12 +918,15 @@ pub(crate) mod tests {
             base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
             first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
             slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
+            folata_wave: 5.0, zampognaro_wave: 8.0,
             start_kwh: 400.0, k_hit: 8.0, k_kill: 50.0, k_head: 90.0, k_panel: 8.0, k_panel_max: 80.0, fix_secs: 0.7,
             down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
             instalment: 250.0, per_head: 500.0, k_gift: 900.0, gift_open: 1.5, gift_wait: 10.0, lit_max: 3.0, lit_storm: 2.0, switch_wait: 20.0,
             storm_every: 4.0, storm_late: 8.0, lit_pull: 2.0, far: 30.0, k_trap: 800.0, trap_wait: 45.0, trap_secs: [15.0, 6.0, 20.0],
             cloud_secs: 6.0, cloud_slow: 0.5, cloud_r: 3.0, ext_every: 4.0, k_badge: [2000.0, 1800.0, 1500.0, 1500.0],
             aid_fast: 0.5, reload_fast: 0.6, fix_fast: 0.5, tough: 2.0,
+            grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
+            grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
@@ -874,7 +954,7 @@ pub(crate) mod tests {
         w.map.n_racks = 1;
         w.map.rooms[0] = Room { x1: 10.0, z1: 10.0, x2: 20.0, z2: 20.0, floor: 0, zone: 0 };
         w.map.n_rooms = 1;
-        w.map.spawn = [[15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0]];
+        w.map.spawn = [[15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0], [14.0, 17.0], [14.0, 18.0]];
         w.nav.build(&w.map);
         w.site.gift = u32::MAX;
         site::reset(&mut w);
@@ -916,8 +996,151 @@ pub(crate) mod tests {
         let n: Vec<u32> = [1, 2, 5, 10].iter().map(|w| enemy::wave_count(&c, *w, 1)).collect();
         assert_eq!(n, [8, 10, 17, 28]);
         assert_eq!(enemy::wave_count(&c, 1, 4), 22);
+        assert_eq!(enemy::wave_count(&c, 1, 6), 31);
         assert_eq!(enemy::wave_hp(&c, 1), 90.0);
         assert_eq!(enemy::wave_hp(&c, 10), 360.0);
         assert!((enemy::wave_hp(&c, 12) - 360.0 * 1.08 * 1.08).abs() < 0.1);
+    }
+
+    #[test]
+    fn six_players_can_join_step_and_finish_a_match() {
+        let mut w = test_world();
+        for i in 0..MAX_PLAYERS {
+            enemy::join(&mut w, i);
+        }
+        enemy::start_match(&mut w, 42);
+        assert_eq!(w.joined, [1; MAX_PLAYERS]);
+        for i in 0..MAX_PLAYERS {
+            assert_eq!(w.players[i].alive, life::UP);
+            assert_eq!([w.players[i].x, w.players[i].z], w.map.spawn[i]);
+            for j in i + 1..MAX_PLAYERS {
+                assert_ne!(w.map.spawn[i], w.map.spawn[j]);
+            }
+            w.cmd[i].view = w.m.tick * 16;
+            player::step(&mut w, i);
+        }
+        enemy::begin_wave(&mut w, 1);
+        assert_eq!(w.m.to_spawn, enemy::wave_count(&w.cfg, 1, MAX_PLAYERS as u32));
+        for i in 0..MAX_PLAYERS - 1 {
+            w.players[i].alive = life::DOWN;
+        }
+        enemy::tick(&mut w);
+        assert_eq!(w.m.phase, phase::WAVE);
+        w.players[MAX_PLAYERS - 1].alive = life::DEAD;
+        enemy::tick(&mut w);
+        assert_eq!(w.m.phase, phase::OVER);
+    }
+
+    #[test]
+    fn enemy_categories_spawn_progressively() {
+        let spawn_kinds = |wave: u32| -> Vec<u32> {
+            let mut w = test_world();
+            enemy::join(&mut w, 0);
+            enemy::start_match(&mut w, 42);
+            enemy::begin_wave(&mut w, wave);
+            let mut kinds = Vec::new();
+            let mut prev_alive = 0usize;
+            for _ in 0..60 * 30 {
+                w.m.spawn_t = 0.0;
+                enemy::tick(&mut w);
+                let alive = w.en.state.iter().filter(|s| **s != st::FREE).count();
+                if alive > prev_alive {
+                    for e in 0..MAX_ENEMIES {
+                        if w.en.state[e] != st::FREE && w.en.timer[e] <= 0.0 && w.en.state[e] == st::OUTSIDE {
+                            // count by scanning newly spawned slots
+                        }
+                    }
+                }
+                prev_alive = alive;
+                if w.m.to_spawn == 0 {
+                    break;
+                }
+            }
+            for e in 0..MAX_ENEMIES {
+                if w.en.state[e] != st::FREE {
+                    kinds.push(w.en.kind[e]);
+                }
+            }
+            kinds
+        };
+        let w1 = spawn_kinds(1);
+        assert!(!w1.is_empty() && w1.iter().all(|k| *k == kind::BRINATO), "ondata 1: solo Brinato");
+        let w5 = spawn_kinds(5);
+        assert!(w5.iter().any(|k| *k == kind::FOLATA), "ondata 5: deve comparire Folata");
+        assert!(w5.iter().all(|k| *k != kind::ZAMPOGNARO), "ondata 5: nessuno Zampognaro");
+        let w8 = spawn_kinds(8);
+        assert!(w8.iter().any(|k| *k == kind::ZAMPOGNARO), "ondata 8: deve comparire Zampognaro");
+        assert!(w8.iter().filter(|k| **k == kind::ZAMPOGNARO).count() <= 1, "ondata 8: cap vivi 1 Zampognaro");
+    }
+
+    #[test]
+    fn folata_lunges_and_zampognaro_buffs_allies() {
+        let mut w = test_world();
+        enemy::join(&mut w, 0);
+        enemy::start_match(&mut w, 13);
+        w.m.phase = phase::WAVE;
+        w.m.wave = 8;
+        w.m.to_spawn = 0;
+        // Posiziona il giocatore al centro della stanza
+        w.players[0].x = 15.0;
+        w.players[0].z = 15.0;
+        w.players[0].alive = life::UP;
+        w.players[0].hp = 100.0;
+
+        // Folata a 2.8 m: deve preparare e poi eseguire LUNGE
+        w.en.state[0] = st::CHASE;
+        w.en.kind[0] = kind::FOLATA;
+        w.en.x[0] = 15.0;
+        w.en.z[0] = 12.2;
+        w.en.hp[0] = 100.0;
+        w.en.max[0] = 100.0;
+        w.en.speed[0] = 5.4;
+        w.en.skill_t[0] = 0.0;
+
+        // Zampognaro vicino a un Brinato: deve entrare in CHANT e buffare il Brinato
+        w.en.state[1] = st::CHASE;
+        w.en.kind[1] = kind::ZAMPOGNARO;
+        w.en.x[1] = 17.5;
+        w.en.z[1] = 17.5;
+        w.en.hp[1] = 300.0;
+        w.en.max[1] = 300.0;
+        w.en.speed[1] = 2.1;
+        w.en.skill_t[1] = 0.0;
+
+        w.en.state[2] = st::CHASE;
+        w.en.kind[2] = kind::BRINATO;
+        w.en.x[2] = 18.5;
+        w.en.z[2] = 17.5;
+        w.en.hp[2] = 100.0;
+        w.en.max[2] = 100.0;
+        w.en.speed[2] = 2.0;
+
+        let (mut saw_lunge, mut saw_chant, mut saw_buff) = (false, false, false);
+        for _ in 0..80 {
+            enemy::tick(&mut w);
+            if w.en.state[0] == st::LUNGE { saw_lunge = true; }
+            if w.en.state[1] == st::CHANT { saw_chant = true; }
+            if w.en.buff[2] > 0.0 { saw_buff = true; }
+        }
+        assert!(saw_lunge, "la Folata deve eseguire il balzo LUNGE");
+        assert!(saw_chant, "lo Zampognaro deve entrare in CHANT");
+        assert!(saw_buff, "lo Zampognaro deve buffare il Brinato vicino");
+    }
+
+    #[test]
+    fn enemy_hitboxes_scale_by_kind() {
+        let mut w = test_world();
+        let o = [0.0, 1.88, 0.0];
+        let d = [0.0, 0.0, -1.0];
+        w.view.state[0] = st::CHASE;
+        w.view.x[0] = 0.0;
+        w.view.y[0] = 0.0;
+        w.view.z[0] = -3.0;
+
+        w.view.kind[0] = kind::FOLATA;
+        assert!(ray::enemy(&w.view, 0, o, d).is_none(), "a 1.88 m si passa sopra la testa della Folata");
+        w.view.kind[0] = kind::ZAMPOGNARO;
+        let hit = ray::enemy(&w.view, 0, o, d);
+        assert!(matches!(hit, Some((_, true))), "a 1.88 m si colpisce in testa lo Zampognaro");
     }
 }

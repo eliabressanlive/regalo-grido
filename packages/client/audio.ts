@@ -57,6 +57,10 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     aria: [0.5, (t, r) => x(r()) * Math.min(1, t * 60) * env(t, 0.06, 0.13) * 0.5],
     bossolo: [0.55, (t) => [[0, 5200, 1], [0.13, 5900, 0.55], [0.21, 5500, 0.3], [0.26, 6100, 0.18]].reduce((m, [at, hz, v]) => m + (ring(t, at!, hz!, 0.045) * 0.4 + ring(t, at!, hz! * 1.47, 0.025) * 0.2) * v!, 0)],
     respiro: [2.6, (t) => (ring(t, 0, 196, 0.9) + ring(t, 0.5, 147, 1.1)) * 0.28 + ring(t, 0.5, 588, 0.5) * 0.05],
+    spoletta: [0.22, (t, r) => ring(t, 0, 2900, 0.022) * 0.6 + ring(t, 0.028, 4300, 0.018) * 0.45 + q(r()) * env(t, 0.04, 0.04) * 0.5 + Math.sin(TAU * 680 * t) * env(t, 0.045, 0.055) * 0.22],
+    lancio: [0.24, (t, r) => u(r()) * Math.sin(Math.PI * Math.min(1, t / 0.24)) * 0.85],
+    rimbalzo: [0.16, (t, r) => (ring(t, 0, 2150, 0.028) * 0.55 + ring(t, 0, 3420, 0.022) * 0.35 + ring(t, 0, 485, 0.016) * 0.3) + q(r()) * env(t, 0, 0.008) * 0.35],
+    esplosione: [1.35, (t, r) => b(r()) * env(t, 0, 0.22) * 4.5 + Math.sin(TAU * (52 * t + 24 * (1 - Math.exp(-t * 18)))) * env(t, 0, 0.24) * 1.1 + p(r()) * env(t, 0.04, 0.34) * 2.2 + shards.reduce((m, [at, hz, dc]) => m + ring(t, at * 0.8 + 0.03, hz, dc) * 0.09, 0)],
   };
 }
 

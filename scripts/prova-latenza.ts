@@ -3,7 +3,7 @@
 import { constants, setPriority } from 'node:os';
 import assert from 'node:assert/strict';
 import ndc from 'node-datachannel';
-import { LIFE, P, PLAYER_WORDS } from '../packages/sim/sim.ts';
+import { LIFE, MAX_PLAYERS, P, PLAYER_WORDS } from '../packages/sim/sim.ts';
 import { startServer } from '../packages/server/server.ts';
 import { CHROME, EDGE, LAN_IP, Page, sleep } from './browser.ts';
 
@@ -22,7 +22,7 @@ try {
   const hide = 'document.querySelector("#pausa").hidden = true';
   await Promise.all([c.js(hide), e.js(hide)]);
   // Chi entra per secondo a ondata avviata aspetterebbe la prossima: qui servono tutti e due in piedi.
-  for (let i = 0; i < 4; i++) sim.playersU[i * PLAYER_WORDS + P.alive] = LIFE.UP;
+  for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU[i * PLAYER_WORDS + P.alive] = LIFE.UP;
   await sleep(7000); // il tempo che i Brinati entrino
 
   // Uno mira e spara, l'altro corre e curva: colpi e movimento sono le due cose che soffrono.

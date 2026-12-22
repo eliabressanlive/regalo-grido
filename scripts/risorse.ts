@@ -20,7 +20,7 @@ const SPRITES = ['muzzle_01', 'muzzle_02', 'muzzle_03', 'muzzle_04', 'muzzle_05'
 const MP3 = { cartuccia: 'doppietta/x/ShotgunSounds/Shell in Chamber.mp3', cartucce: 'doppietta/x/ShotgunSounds/First Shell.mp3', pompa: 'doppietta/x/ShotgunSounds/Rack.mp3' };
 
 // ---- Immagini: le riduce il browser, che sa leggere JPEG e scrivere WebP ----
-const page = await new Page().open(CHROME!, 400, 300), blank = join(tmpdir(), 'buio-natale-risorse.html');
+const page = await new Page().open(CHROME!, 400, 300), blank = join(tmpdir(), 'regalo-grido-risorse.html');
 writeFileSync(blank, '<script>window.prova={}</script>');
 await page.load(`file:///${blank.replaceAll('\\', '/')}`);
 await page.js(`window.px = async (url, n, turn) => { const i = new Image(); i.src = url; await i.decode(); const c = new OffscreenCanvas(n, n), g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; if (turn) { g.translate(0, n); g.rotate(-Math.PI / 2); } g.drawImage(i, 0, 0, n, n); return g.getImageData(0, 0, n, n).data; };

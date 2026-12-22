@@ -180,6 +180,8 @@ export class Hands {
   readonly #left: Mesh;
   readonly #torch: Mesh;
   readonly #held: Mesh;
+  readonly #grenade: Mesh;
+  readonly #gu: GunUniforms;
   readonly #styles: Style[];
   readonly #u: GunUniforms;
   readonly #ru: GunUniforms;
@@ -192,7 +194,7 @@ export class Hands {
   readonly #back = new Spring(); readonly #up = new Spring(); readonly #side = new Spring(); readonly #tilt = new Spring();
   readonly #swayX = new Spring(); readonly #swayY = new Spring(); readonly #drop = new Spring(); readonly #lean = new Spring();
   #since = 9; #flashT = 0; #step = 0; #run = 0; #idle = 0; #heat = 0; #open = 0;
-  #reloadT = 0; #reloadMax = 1; #lastId = -1; #air = false; #ejected = true; #pull = 0; #seen = 0;
+  #reloadT = 0; #reloadMax = 1; #lastId = -1; #air = false; #ejected = true; #pull = 0; #seen = 0; #cookVis = 0;
   readonly #t = new Float32Array(8);
   readonly #m = new Matrix4(); readonly #n = new Matrix4(); readonly #e = new Euler(0, 0, 0, 'YXZ'); readonly #q = new Quaternion(); readonly #p = new Vector3(); readonly #s = new Vector3(1, 1, 1);
   readonly #tint = new Color();
@@ -213,12 +215,15 @@ export class Hands {
     // Torcia a manovella: illumina e, all'occorrenza, colpisce.
     this.#torch = new Mesh(art.forms.get('x-torcia')!, gunMaterial(art, {}, light));
     this.#held = new Mesh(art.forms.get('x-noce')!, this.#torch.material);
-    this.#held.matrixAutoUpdate = this.#torch.matrixAutoUpdate = false;
+    const gm = gunMaterial(art, {}, light);
+    this.#gu = gm.uniforms;
+    this.#grenade = new Mesh(art.forms.get('x-granata')!, gm);
+    this.#held.matrixAutoUpdate = this.#torch.matrixAutoUpdate = this.#grenade.matrixAutoUpdate = false;
     this.#flash = new Sprites(art, 6, true);
     this.#puffs = new Sprites(art, PUFFS, false);
     const sm = gunMaterial(art, { ISTANZE: 1 }, light);
     for (const f of new Set(this.#styles.flatMap((s) => (s.shell ? [s.shell.form] : [])))) { const m = new InstancedMesh(art.forms.get(f)!, sm, SHELLS); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(DynamicDrawUsage); this.#shells.set(f, m); this.scene.add(m); }
-    for (const m of [...this.#guns, this.#right, this.#left, this.#torch, this.#held]) { m.frustumCulled = false; this.#root.add(m); }
+    for (const m of [...this.#guns, this.#right, this.#left, this.#torch, this.#held, this.#grenade]) { m.frustumCulled = false; this.#root.add(m); }
     this.#root.add(this.#flash.mesh);
     this.#flash.mesh.renderOrder = 3;
     this.#puffs.mesh.renderOrder = 2;
@@ -319,16 +324,19 @@ export class Hands {
     if (on) sample(rel.gun, rt, t); else t.fill(0);
 
     // ---- Radice: fianco → mira, più tutto il resto ----
+    const cookLeft = f[b + P.cook]!, throwT = f[b + P.throwT]!;
+    this.#cookVis += ((cookLeft > 0 ? 1 : 0) - this.#cookVis) * Math.min(1, dt * 14);
+    const cookDip = this.#cookVis * (1 - aim * 0.5);
     const m = f[b + P.melee]! > 0 ? 1 - f[b + P.melee]! / meleeSecs : 1, jab = m < 1 ? Math.sin(Math.PI * Math.min(1, m / 0.55)) : 0;
     const kick = 1 - aim * 0.35;
     this.#root.position.set(
-      s.hip[0] * free - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05,
-      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06,
-      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run,
+      s.hip[0] * free - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05 + cookDip * 0.04,
+      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06 - cookDip * 0.12,
+      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run + cookDip * 0.03,
     );
     this.#root.rotation.set(
-      this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob - 0.9 * dip - 0.3 * run + this.#drop.x * 1.4 + t[3]!,
-      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25,
+      this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob - 0.9 * dip - 0.3 * run + this.#drop.x * 1.4 + t[3]! - cookDip * 0.35,
+      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25 - cookDip * 0.18,
       this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob + 0.16 * run + 0.5 * dip + t[5]!,
     );
 
@@ -361,15 +369,34 @@ export class Hands {
     if (on) sample(rel.left, rt, t); else { for (let i = 0; i < 6; i++) t[i] = s.left[i]!; t[6] = s.grip; }
     // Colpo di torcia: la sinistra lascia l'arma e porta la torcia in avanti.
     const strike = m < 0.8, reach = strike ? Math.sin(Math.PI * Math.min(1, m / 0.8)) ** 0.5 : 0;
+    const cooking = cookLeft > 0 && !strike, throwing = !cooking && !strike && throwT > 0;
     if (strike) { const mix = (i: number, v: number) => { t[i] = t[i]! + (v - t[i]!) * reach; }; mix(0, -0.3 + jab * 0.18); mix(1, 0.02 + jab * 0.05); mix(2, 0.05 - jab * 0.3); mix(3, 0.5 - jab * 0.5); mix(4, -0.5 + jab * 0.35); mix(5, 1.4); mix(6, 1); }
+    else if (cooking) {
+      const shake = cookLeft < 1.2 ? Math.sin(this.#seen * 46) * (1.2 - cookLeft) * 0.006 * still : 0;
+      const cv = this.#cookVis;
+      const mix = (i: number, v: number) => { t[i] = t[i]! + (v - t[i]!) * cv; };
+      mix(0, -0.17 + shake); mix(1, 0.12 + shake * 0.6); mix(2, -0.02); mix(3, 0.42); mix(4, -0.2); mix(5, 1.75); mix(6, 1);
+    } else if (throwing) {
+      const tf = Math.sin(Math.PI * Math.min(1, throwT / 0.45));
+      const mix = (i: number, v: number) => { t[i] = t[i]! + (v - t[i]!) * tf; };
+      mix(0, -0.09); mix(1, 0.1); mix(2, -0.24); mix(3, -0.25); mix(4, -0.12); mix(5, 1.5); mix(6, 0.25);
+    }
     this.#left.position.set(t[0]!, t[1]!, t[2]!);
     this.#left.rotation.set(t[3]!, t[4]!, t[5]!, 'YXZ');
     this.#lu.uGrip.value = t[6]!;
     this.#torch.visible = strike;
     if (strike) { this.#left.updateMatrix(); this.#torch.matrix.copy(this.#left.matrix).multiply(this.#m.makeRotationY(Math.PI / 2)); }
 
+    this.#grenade.visible = cooking;
+    if (cooking) {
+      this.#left.updateMatrix();
+      this.#grenade.matrix.copy(this.#left.matrix).multiply(this.#m.makeTranslation(0.028, 0.028, -0.095));
+      const rate = cookLeft < 1 ? 26 : 9;
+      this.#gu.uGlow.value = 1.2 + Math.sin(this.#seen * rate) * 0.65 * still + Math.max(0, 1.5 - cookLeft) * 0.7;
+    }
+
     this.#held.visible = false;
-    if (on && rel.held && !strike) for (const [from, to] of rel.held) if (rt > from && rt < to) { this.#held.visible = true; this.#left.updateMatrix(); this.#held.matrix.copy(this.#left.matrix).multiply(this.#m.makeTranslation(0.03, 0.012, -0.1)); }
+    if (on && rel.held && !strike && !cooking) for (const [from, to] of rel.held) if (rt > from && rt < to) { this.#held.visible = true; this.#left.updateMatrix(); this.#held.matrix.copy(this.#left.matrix).multiply(this.#m.makeTranslation(0.03, 0.012, -0.1)); }
 
     // ---- Luce ----
     const U = this.#u, e = world.elements;
@@ -436,7 +463,7 @@ export class Hands {
   /** Tutto visibile una volta: gli shader si preparano prima di giocare. */
   warm(all: boolean): void {
     for (const m of this.#guns) m.visible = all;
-    this.#torch.visible = this.#held.visible = this.#flash.mesh.visible = this.#puffs.mesh.visible = all;
+    this.#torch.visible = this.#held.visible = this.#grenade.visible = this.#flash.mesh.visible = this.#puffs.mesh.visible = all;
     for (const m of this.#shells.values()) m.count = all ? 1 : 0;
   }
 }

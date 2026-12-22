@@ -70,7 +70,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
   ]);
   // Il resto si comprime una volta sola, all'avvio.
   const packed = new Set(['/client.js', '/sim.wasm', '/armi.bin', '/suoni.bin', '/brinati.bin', '/stanze.bin']);
-  for (const f of ['superfici', 'effetti', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
+  for (const f of ['superfici', 'effetti', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli', 'menu-testata', 'menu-brina', 'menu-fine']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
   for (const f of ['armi.bin', 'suoni.bin', 'brinati.bin', 'stanze.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
   for (const f of packed) files.get(f)![1] = gzipSync(files.get(f)![1], { level: 6 });
 
@@ -144,7 +144,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         if (c.len === QUEUE) { c.head = (c.head + 1) % QUEUE; c.len--; }
         const at = (c.head + c.len++) % QUEUE, o = INPUT_HEAD + k * CMD_BYTES;
         c.seqs[at] = seq;
-        c.buttons[at] = b.readUInt16LE(o) & 0xfff;
+        c.buttons[at] = b.readUInt16LE(o) & 0x1fff;
         c.yaws[at] = b.readUInt16LE(o + 2);
         c.pitches[at] = b.readInt16LE(o + 4);
         c.views[at] = b.readUInt32LE(o + 6);

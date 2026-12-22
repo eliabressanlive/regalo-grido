@@ -31,7 +31,7 @@ export const DOOR_H = 2.35;
 export const SILL_H = 0.95;
 
 /** Tipi di punto, nell'ordine di `kind` in site.rs. */
-export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, estintore: 5 } as const;
+export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, estintore: 5, granate: 6 } as const;
 export const BADGES = ['sicurezza', 'straordinari', 'manutentore', 'contatori'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
@@ -206,6 +206,11 @@ export function buildMap(j: MapJson): GameMap {
   rooms.forEach((r, i) => {
     if (r.over >= 0) map.portals.push({ a: r.over, b: i, x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, gate: -1, up: true });
     else if (r.floor === 1) box(r.x1, r.z1, i === above ? sx1 : r.x2, r.z2, FLOOR_H - 0.15, FLOOR_H, BOX.BULLET, 'telaio', []);
+    else if (r.floor === 0 && i !== below) {
+      // Soffitto del piano terra dove non c'è un primo piano né un vuoto sopra: ferma colpi e rimbalza granate.
+      const covered = rooms.some((u) => u.floor === 1 && u.x1 < r.x2 - 0.05 && u.x2 > r.x1 + 0.05 && u.z1 < r.z2 - 0.05 && u.z2 > r.z1 + 0.05);
+      if (!covered) box(r.x1, r.z1, r.x2, r.z2, FLOOR_H, FLOOR_H + 0.15, BOX.BULLET, 'telaio', []);
+    }
   });
   for (const w of j.ingressi) if (w.lucernario) {
     const [x, z] = w.lucernario as [number, number], room = at(w.stanza);

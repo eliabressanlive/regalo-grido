@@ -1,10 +1,10 @@
-// Cooperativa senza browser: quattro client veri, rialzo, rete che cade, posto riservato, partita in attesa.
+// Cooperativa senza browser: sei client veri, rialzo, rete che cade, posto riservato, partita in attesa.
 import { constants, setPriority } from 'node:os';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import ndc from 'node-datachannel';
 import { readFileSync } from 'node:fs';
-import { BTN, LIFE, M, P, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
+import { BTN, LIFE, M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
 import { loadConfig } from '../packages/server/config.ts';
 import { CMD_BYTES, INPUT_HEAD, MATE, MOVED, MSG, PLAYER_BYTES, SnapRing, type RosterEntry, type ServerJson, type Summary } from '../packages/proto/proto.ts';
 import { startServer } from '../packages/server/server.ts';
@@ -75,12 +75,12 @@ const F = (i: number, k: number) => i * PLAYER_WORDS + k;
 let failed = false;
 const ok = (s: string) => console.log('OK  ', s);
 try {
-  const [a, b, c, d] = await Promise.all(['Ada', 'Bruno', 'Carla', 'Dario'].map((n) => new Mate().join(n))) as [Mate, Mate, Mate, Mate];
-  assert.equal(new Set([a, b, c, d].map((x) => x.id)).size, 4);
-  const fifth = await new Mate().join('Quinto');
-  assert.ok(fifth.full, 'il quinto deve trovare la squadra al completo');
-  await until('tutti vedono gli altri tre', () => [a, b, c, d].every((x) => x.ring.mates.flags.filter((f) => f & MATE.HERE).length === 3));
-  ok('quattro giocatori, il quinto resta fuori');
+  const [a, b, c, d, e, f] = await Promise.all(['Ada', 'Bruno', 'Carla', 'Dario', 'Elena', 'Franco'].map((n) => new Mate().join(n))) as [Mate, Mate, Mate, Mate, Mate, Mate];
+  assert.equal(new Set([a, b, c, d, e, f].map((x) => x.id)).size, 6);
+  const seventh = await new Mate().join('Settimo');
+  assert.ok(seventh.full, 'il settimo deve trovare la squadra al completo');
+  await until('tutti vedono gli altri cinque', () => [a, b, c, d, e, f].every((x) => x.ring.mates.flags.filter((fl) => fl & MATE.HERE).length === 5));
+  ok('sei giocatori, il settimo resta fuori');
 
   sim.x.jump_to_wave(2);
   // Ada cade accanto a Bruno, che tiene premuto F.
@@ -107,7 +107,7 @@ try {
   sim.site[S.zones] = 0b11101; // la scala è raggiungibile
   sim.x.jump_to_wave(2);
   const due = sim.site[S.due]!;
-  assert.equal(due, 1000 + 500 * 4, 'il prezzo della scala segue la squadra');
+  assert.equal(due, sim.map.zones[sim.map.zones.length - 1]!.costo + cfg.gioco.sede.scalaPerGiocatore * 6, 'il prezzo della scala segue la squadra');
   for (const x of [a, b]) { front(x.id, st[0] - 0.7, st[4] + 0.9 - x.id * 0.3, 0); x.buttons = BTN.USE; }
   for (let n = 0; n < 40 && !(sim.site[S.zones]! >> 6 & 1); n++) { await sleep(60); for (const x of [a, b]) x.buttons = x.buttons ? 0 : BTN.USE; }
   a.buttons = b.buttons = 0;
@@ -117,9 +117,9 @@ try {
   sim.site[S.grid] = 1;
   sim.site[S.lit] = 0b1000001;
   await sleep(150);
-  for (const x of [a, b, c, d]) for (const w of [S.zones, S.lit, S.gates, S.due, S.grid, S.gift, S.giftState, S.ext]) assert.equal(x.sim.site[w], sim.site[w], `sede diversa per ${x.id}, parola ${w}`);
+  for (const x of [a, b, c, d, e, f]) for (const w of [S.zones, S.lit, S.gates, S.due, S.grid, S.gift, S.giftState, S.ext]) assert.equal(x.sim.site[w], sim.site[w], `sede diversa per ${x.id}, parola ${w}`);
   assert.ok(SITE_WORDS > 40);
-  const at = ((c.ring.len - 1) % SnapRing.SIZE) * 4 + d.id;
+  const at = ((c.ring.len - 1) % SnapRing.SIZE) * MAX_PLAYERS + d.id;
   assert.equal(c.ring.pY[at], 4, 'chi è di sopra si vede di sopra');
   sim.players[F(d.id, P.y)] = 0; sim.playersU[F(d.id, P.floor)] = 0; sim.players[F(d.id, P.x)] = sim.players[F(c.id, P.x)]!; sim.players[F(d.id, P.z)] = sim.players[F(c.id, P.z)]!;
   ok('scala pagata a rate in due, sede e quote uguali per tutti');
@@ -150,7 +150,7 @@ try {
 
   // Tutti fuori: la partita aspetta, ferma.
   const wave = sim.match[M.wave];
-  for (const x of [a, b, c3, d]) x.cut();
+  for (const x of [a, b, c3, d, e, f]) x.cut();
   await until('nessuno collegato', () => server.stats().giocatori.length === 0);
   await sleep(100);
   const frozen = sim.match[M.tick];
@@ -163,9 +163,9 @@ try {
 
   // Scaduto il tempo i posti si liberano.
   await until('i posti scadono', () => server.stats().attesi === 0, SEAT_MS + 3000);
-  const e = await new Mate().join('Elena');
-  assert.equal(e.full, false);
-  assert.equal(e.u[P.kwh] === 1234, false);
+  const g = await new Mate().join('Giulia');
+  assert.equal(g.full, false);
+  assert.equal(g.u[P.kwh] === 1234, false);
   ok('scaduto il tempo il posto si libera');
 
   // Collegamento muto ma non chiuso: niente risposta ai segnali di vita.
@@ -174,13 +174,13 @@ try {
   ok('un collegamento muto viene staccato da solo');
 
   // Cadono tutti: riepilogo, anche per chi arriva dopo.
-  for (let i = 0; i < 4; i++) if (sim.playersU[F(i, P.alive)]) sim.playersU[F(i, P.alive)] = LIFE.DEAD;
+  for (let i = 0; i < MAX_PLAYERS; i++) if (sim.playersU[F(i, P.alive)]) sim.playersU[F(i, P.alive)] = LIFE.DEAD;
   await until('riepilogo', () => a2.end !== null);
   assert.ok(a2.end!.righe.every((q) => Number.isInteger(q.rialzi) && Number.isInteger(q.spesi)));
   const last = await new Mate().join('Ultimo');
   await until('riepilogo anche per chi arriva dopo', () => last.end !== null);
   ok('fine partita con rialzi e kWh spesi');
-  for (const x of [a2, e, last]) x.cut();
+  for (const x of [a2, g, last]) x.cut();
   await until('tutto torna libero', () => sim.match[M.phase] === PHASE.IDLE);
   console.log('PROVA COOPERATIVA SUPERATA');
 } catch (err) {

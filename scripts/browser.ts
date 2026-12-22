@@ -15,7 +15,7 @@ export const LAN_IP = Object.entries(networkInterfaces())
   .flatMap(([, a]) => a ?? []).find((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))?.address;
 
 export class Page {
-  readonly dir = mkdtempSync(join(tmpdir(), 'buio-natale-'));
+  readonly dir = mkdtempSync(join(tmpdir(), 'regalo-grido-'));
   readonly errors: string[] = [];
   readonly trace: any[] = [];
   #proc!: ChildProcess;

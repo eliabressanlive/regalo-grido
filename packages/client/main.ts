@@ -1,4 +1,4 @@
-import { BTN, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
@@ -6,7 +6,7 @@ import { Sound } from './audio.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Net } from './net.ts';
-import { View } from './scene.ts';
+import { loadBrinati, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
 import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
 
@@ -22,16 +22,17 @@ const params = new URLSearchParams(location.search);
 const visita = params.has('visita');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const [wasm, config, art, clips, site] = await Promise.all([
+const [wasm, config, art, clips, site, brinati] = await Promise.all([
   fetch('/sim.wasm').then((r) => r.arrayBuffer()),
   fetch('/config.json').then((r) => r.json()) as Promise<Config & { squadra: { id: string; nome: string; colore: string }[] }>,
   loadArt(),
   fetch('/suoni.bin').then((r) => r.arrayBuffer()),
   loadSite(),
+  loadBrinati(),
 ]);
 const sim = await Sim.load(wasm, config, visita);
 const canvas = $<HTMLCanvasElement>('vista');
-const view = new View(canvas, sim, config, calm, art, site);
+const view = new View(canvas, sim, config, calm, art, site, brinati);
 const hands = new Hands(config.armi.map((a) => a.id), calm, art);
 if (visita) sim.x.sync_site(sim.site[S.gates]!, 0xffffffff); // il pacco va trovato giocando
 const sound = new Sound(sim, clips);
@@ -40,7 +41,7 @@ const hud = new Hud();
 
 // ---- Opzioni ----
 
-const opt = { sens: 1, fov: 80, volume: 0.8, ...JSON.parse(localStorage.getItem('buio-natale') ?? '{}') as object };
+const opt = { sens: 1, fov: 80, volume: 0.8, ...JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as object };
 for (const k of ['sens', 'fov', 'volume'] as const) {
   const el = $<HTMLInputElement>(k), out = el.nextElementSibling as HTMLOutputElement;
   el.value = String(opt[k]);
@@ -48,7 +49,7 @@ for (const k of ['sens', 'fov', 'volume'] as const) {
     opt[k] = Number(el.value);
     out.value = k === 'fov' ? `${opt.fov}°` : k === 'volume' ? `${Math.round(opt.volume * 100)}%` : opt.sens.toFixed(2);
     sound.volume = opt.volume;
-    localStorage.setItem('buio-natale', JSON.stringify(opt));
+    localStorage.setItem('regalo-grido', JSON.stringify(opt));
   };
   el.addEventListener('input', apply);
   apply();
@@ -69,8 +70,14 @@ view.warm(hands);
 
 const role = $<HTMLSelectElement>('ruolo');
 for (const r of config.squadra) role.add(new Option(r.nome, r.id));
+const syncRoleColor = () => {
+  const c = config.squadra.find((s) => s.id === role.value)?.colore ?? '#ffb454';
+  $('campo-ruolo').style.setProperty('--ruolo-colore', c);
+};
+role.addEventListener('change', syncRoleColor);
 $<HTMLInputElement>('nome').value = params.get('nome') ?? '';
 if (params.has('ruolo')) role.value = params.get('ruolo')!;
+syncRoleColor();
 if (visita) {
   $('intro').textContent = 'Tutte le porte sono aperte e non c\'è nessun nemico: serve a riconoscere le stanze.';
   for (const id of ['campo-nome', 'campo-ruolo', 'link-visita']) $(id).hidden = true;
@@ -81,11 +88,12 @@ if (visita) {
 const bad = params.has('ritardo') || params.has('perdita')
   ? { ritardo: Number(params.get('ritardo') ?? 0), jitter: Number(params.get('jitter') ?? 0), perdita: Number(params.get('perdita') ?? 0) / 100 } : null;
 /** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto. */
-const SEAT = 'buio-natale-posto';
+const SEAT = 'regalo-grido-posto';
 let seat: { chiave: string; nome: string; ruolo: string } | null = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null');
 if (seat && !visita) {
   $<HTMLInputElement>('nome').value ||= seat.nome;
   if (!params.has('ruolo')) role.value = seat.ruolo;
+  syncRoleColor();
   $('entra').textContent = 'Rientra';
 }
 
@@ -133,7 +141,7 @@ function connect(): void {
     else if (m.t === 'fine') { document.exitPointerLock(); hud.show('pausa', false); hud.summary(m, me); }
     else if (m.t === 'via') { view.refresh(); hud.show('fine', false); $('pausa').hidden = document.pointerLockElement === canvas; }
     else if (m.t === 'pieno') {
-      $('messaggio').textContent = 'La squadra è al completo: siete già in quattro.';
+      $('messaggio').textContent = 'La squadra è al completo: siete già in sei.';
       if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la squadra è al completo.');
       n.onClose = () => {};
       net = null;
@@ -187,7 +195,7 @@ function roster(list: RosterEntry[]): void {
 
 const KEYS: Record<string, number> = {
   KeyW: BTN.FWD, ArrowUp: BTN.FWD, KeyS: BTN.BACK, ArrowDown: BTN.BACK, KeyA: BTN.LEFT, ArrowLeft: BTN.LEFT, KeyD: BTN.RIGHT, ArrowRight: BTN.RIGHT,
-  ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.RELOAD, KeyF: BTN.USE, KeyV: BTN.MELEE, KeyQ: BTN.SWAP, Space: BTN.JUMP,
+  ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.RELOAD, KeyF: BTN.USE, KeyV: BTN.MELEE, KeyQ: BTN.SWAP, Space: BTN.JUMP, KeyG: BTN.GRENADE,
 };
 let buttons = 0;
 let tapped = 0; // premuto e rilasciato tra due passi: vale comunque
@@ -244,9 +252,9 @@ document.addEventListener('pointerlockchange', () => {
 const pf = sim.players, pu = sim.playersU;
 const histB = new Uint16Array(HIST), histYaw = new Uint16Array(HIST), histPitch = new Int16Array(HIST), histView = new Uint32Array(HIST);
 /** Nemici visti a ogni comando: ripetendolo si devono urtare quelli, non quelli di adesso. Il posto in più conserva il presente. */
-const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES) }));
-function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.state.set(v.state); }
-function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.state.set(s.state); }
+const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES), kind: new Uint32Array(MAX_ENEMIES) }));
+function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.state.set(v.state); s.kind.set(v.kind); }
+function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.state.set(s.state); v.kind.set(s.kind); }
 const packet = new Uint8Array(INPUT_HEAD + INPUT_REPEAT * CMD_BYTES);
 const packetView = new DataView(packet.buffer);
 const own = new Uint8Array(PLAYER_BYTES);
@@ -275,9 +283,16 @@ function stepLocal(): void {
   prevY = pf[base + P.y]!;
   prevZ = pf[base + P.z]!;
   const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!, air = pu[base + P.air]!;
+  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
   if (pu[base + P.shots]! > shots) onMyShot();
+  const cookNow = pf[base + P.cook]!, throwNow = pf[base + P.throwT]!;
+  if (cook === 0 && cookNow > 0) sound.flat('spoletta', 0.65);
+  else if (cookNow > 0) {
+    const step = cookNow < 1.0 ? 0.2 : 0.5;
+    if (Math.floor(cookNow / step) !== Math.floor(cook / step)) sound.flat('scatto', cookNow < 1.0 ? 0.35 : 0.2, cookNow < 1.0 ? 1.5 : 1.15);
+  } else if (cook > 0.05 && throwNow > throwT) sound.flat('lancio', 0.65);
   // Grilletto a vuoto: niente nel caricatore e niente di riserva.
   const pulled = (histB[h]! & BTN.FIRE) !== 0;
   if (pulled && !trigger && pu[base + P.mag + pu[base + P.slot]!] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
@@ -437,11 +452,21 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       const e = b >>> 24, killed = (b & 2) !== 0;
       if (mine) { hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
       if (!killed) break;
+      const ek = sim.view.kind[e]!;
       if (sim.view.state[e]) { fallen[e] = sim.view.gen[e]!; x = sim.view.x[e]!; y = sim.view.y[e]!; z = sim.view.z[e]!; } else y -= 1;
-      // Si frantuma: ghiaccio e lampadine, niente sangue.
-      view.burst(x, y + 1, z, 26, 4.2, 0.07, 0.6, 0.78, 0.88, 1.6);
-      view.burst(x, y + 1.2, z, 5, 4, 0.03, 1.8, 0.7, 0.2, 1.4);
-      if (mine) { hud.hit('uccisione'); sound.flat('uccisione', 0.55, vary); } else sound.at('uccisione', x, y, z, 0.6, vary);
+      // Si frantuma: ghiaccio e lampadine, niente sangue. Varianti visive per categoria.
+      if (ek === 2) {
+        view.burst(x, y + 1.15, z, 36, 4.8, 0.085, 0.52, 0.72, 0.86, 1.8);
+        view.burst(x, y + 1.3, z, 12, 4.6, 0.04, 1.9, 0.88, 0.25, 1.6);
+      } else if (ek === 1) {
+        view.burst(x, y + 0.9, z, 24, 4.6, 0.06, 0.72, 0.94, 1.12, 1.4);
+        view.burst(x, y + 1.1, z, 6, 4.2, 0.028, 0.5, 1.1, 1.6, 1.2);
+      } else {
+        view.burst(x, y + 1, z, 26, 4.2, 0.07, 0.6, 0.78, 0.88, 1.6);
+        view.burst(x, y + 1.2, z, 5, 4, 0.03, 1.8, 0.7, 0.2, 1.4);
+      }
+      if (mine) { hud.hit('uccisione'); sound.flat('uccisione', ek === 2 ? 0.68 : 0.55, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary); }
+      else sound.at('uccisione', x, y, z, ek === 2 ? 0.75 : 0.6, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary);
       break;
     }
     case EV.HURT:
@@ -462,7 +487,17 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       hud.note(b === 255 ? 'La batteria tampone ti ha rimesso in piedi' : b === me ? `Hai rialzato ${mateName(a)}` : mine ? `${mateName(b)} ti ha rialzato` : `${mateName(b)} ha rialzato ${mateName(a)}`, 3);
       break;
     case EV.DEAD: if ($('fine').hidden) hud.note(mine ? 'Rientri con la prossima ondata' : `${mateName(a)} rientra con la prossima ondata`, 4); break;
-    case EV.WINDUP: sound.at('avviso', x, y, z, 0.9, vary, true); break;
+    case EV.WINDUP: {
+      const ek = b & 15;
+      const clip = ek === 1 ? 'folata_balzo' : ek === 2 ? 'zampogna_colpo' : 'avviso';
+      sound.at(clip, x, y, z, ek === 2 ? 1 : 0.9, vary, true);
+      break;
+    }
+    case EV.CHANT:
+      sound.at('zampogna_canto', x, y, z, 1, 0.94 + Math.random() * 0.12, true, 38);
+      view.burst(x, y, z, 18, 2.8, 0.04, 1.6, 0.82, 0.25, 1.1);
+      view.puff(x, y - 0.3, z, 0.9, 0.95, 0.72, 0.42, 0.35, 1.0);
+      break;
     case EV.BUY: if (mine) sound.flat('compra', 0.7); break;
     case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
     case EV.DENY: if (mine) { sound.flat('negato', 0.6); hud.note(`Servono ${b} kWh`, 1.5); } break;
@@ -485,9 +520,25 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.TRAP: sound.at(a === 2 ? 'tapparella' : 'scarica', x, y, z, 1, 1, true); hud.note(TRAP_NAMES[a]!, 2); break;
     case EV.EXT: sound.at('estintore', x, y, z, 0.9, vary, true); view.burst(x, y, z, 24, 3, 0.05, 0.7, 0.78, 0.84, 1.3); break;
     case EV.SKY: sound.at('scricchiolio', x, FLOOR_H + 3.5, z, 1, vary, true); view.burst(x, FLOOR_H * 2 - 0.3, z, 16, 2, 0.05, 0.6, 0.75, 0.82, 1.6); break;
+    case EV.THROW: if (!mine) sound.at('lancio', x, y, z, 0.7, vary); break;
+    case EV.BOUNCE: sound.at('rimbalzo', x, y, z, 0.65, 0.9 + Math.random() * 0.25); break;
+    case EV.BOOM:
+      sound.at('esplosione', x, y, z, 1, 0.94 + Math.random() * 0.12, true, 42);
+      view.flash(x, y + 0.3, z, calm ? 1.5 : 4.5);
+      view.burst(x, y + 0.25, z, calm ? 16 : 42, 6.2, 0.065, 1.8, 0.95, 0.25, 0.95);
+      view.burst(x, y + 0.25, z, calm ? 10 : 24, 5.2, 0.055, 0.95, 0.18, 0.14, 1.2);
+      view.puff(x, y + 0.3, z, 1.45, 1.0, 0.65, 0.25, 0.65, 0.5);
+      view.puff(x, y + 0.6, z, 1.9, 0.38, 0.4, 0.44, 0.5, 1.25);
+      if (!calm) {
+        const dist = Math.hypot(x - pf[base + P.x]!, y - pf[base + P.y]!, z - pf[base + P.z]!);
+        if (dist < 10) kick += (1 - dist / 10) * 0.09;
+      }
+      break;
   }
 }
 
+const gOut = new Float32Array(MAX_GRENADES * 4);
+let gSparkT = 0;
 const mixAngle = (a: number, b: number, f: number) => { const d = b - a; return a + (d - Math.round(d / TAU) * TAU) * f; };
 
 /** Mette nemici e compagni dove stavano 66 ms fa, tra i due snapshot vicini a quell'istante. */
@@ -516,7 +567,7 @@ function interpolate(now: number): void {
     fallen[e] = -1;
     const x = ring.eX[ia]! + (ring.eX[ib]! - ring.eX[ia]!) * f, z = ring.eZ[ia]! + (ring.eZ[ib]! - ring.eZ[ia]!) * f;
     const y = ring.eY[ia]! + (ring.eY[ib]! - ring.eY[ia]!) * f;
-    if (v.state[e]) footsteps(e, Math.hypot(x - v.x[e]!, z - v.z[e]!), x, y, z);
+    if (v.state[e]) footsteps(e, ring.eKind[ia]!, Math.hypot(x - v.x[e]!, z - v.z[e]!), x, y, z);
     v.x[e] = x;
     v.y[e] = y;
     v.z[e] = z;
@@ -524,6 +575,8 @@ function interpolate(now: number): void {
     v.hp[e] = ring.eHp[ib]!;
     v.state[e] = state;
     v.gen[e] = ring.eGen[ia]!;
+    v.kind[e] = ring.eKind[ia]!;
+    v.buff[e] = ring.eBuff[ib]!;
   }
   for (let i = 0; i < MAX_PLAYERS; i++) {
     let ia = a * MAX_PLAYERS + i, ib = b * MAX_PLAYERS + i;
@@ -535,26 +588,53 @@ function interpolate(now: number): void {
     an.pyaw[i] = mixAngle(ring.pYaw[ia]!, ring.pYaw[ib]!, f);
     an.ppitch[i] = ring.pPitch[ib]!;
   }
+  const gA = a * MAX_GRENADES, gB = b * MAX_GRENADES, nA = ring.gCount[a]!, nB = ring.gCount[b]!;
+  for (let k = 0; k < nB; k++) {
+    const ib = gB + k, gid = ring.gId[ib]!;
+    let gx = ring.gX[ib]!, gy = ring.gY[ib]!, gz = ring.gZ[ib]!, gf = ring.gFuse[ib]!;
+    for (let j = 0; j < nA; j++) {
+      const ia = gA + j;
+      if (ring.gId[ia] === gid) {
+        gx = ring.gX[ia]! + (gx - ring.gX[ia]!) * f;
+        gy = ring.gY[ia]! + (gy - ring.gY[ia]!) * f;
+        gz = ring.gZ[ia]! + (gz - ring.gZ[ia]!) * f;
+        gf = ring.gFuse[ia]! + (gf - ring.gFuse[ia]!) * f;
+        break;
+      }
+    }
+    gOut[k * 4] = gx; gOut[k * 4 + 1] = gy; gOut[k * 4 + 2] = gz; gOut[k * 4 + 3] = gf;
+    if (now > gSparkT && Math.random() < 0.35) view.burst(gx, gy + 0.06, gz, 1, 1.4, 0.016, 1.7, 0.85, 0.25, 0.22);
+  }
+  if (now > gSparkT) gSparkT = now + 70;
+  view.setGrenades(nB, gOut);
 }
 
-// I passi dei Brinati, più il loro respiro: servono a sentirli arrivare alle spalle.
+// I passi dei Brinati, più il loro respiro/richiamo: servono a sentirli arrivare alle spalle e da lontano.
 const walked = new Float32Array(MAX_ENEMIES);
 let stepT = 0, groanT = 0;
-function footsteps(e: number, d: number, x: number, y: number, z: number): void {
-  if ((walked[e]! += Math.min(d, 0.3)) < 0.75) return;
+function footsteps(e: number, ek: number, d: number, x: number, y: number, z: number): void {
+  const stepLen = ek === 2 ? 0.95 : ek === 1 ? 0.65 : 0.75;
+  if ((walked[e]! += Math.min(d, 0.35)) < stepLen) return;
   if (stepT > 0) return;
   walked[e] = 0;
+  const maxD = ek === 2 ? 18 : 14;
   const near = Math.hypot(x - pf[base + P.x]!, (y - pf[base + P.y]!) * 1.5, z - pf[base + P.z]!);
-  if (near > 14) return;
+  if (near > maxD) return;
   stepT = 0.045;
-  sound.at('passo', x, y + 0.1, z, 0.55, 0.75 + (e % 5) * 0.06, near < 4);
+  if (ek === 2) sound.at('zampogna_passo', x, y + 0.1, z, 0.85, 0.82 + (e % 4) * 0.05, near < 6, 18);
+  else if (ek === 1) sound.at('passo', x, y + 0.1, z, 0.45, 1.22 + (e % 4) * 0.04, near < 4);
+  else sound.at('passo', x, y + 0.1, z, 0.55, 0.82 + (e % 5) * 0.05, near < 4);
 }
 function groans(dt: number): void {
   stepT -= dt;
   if ((groanT -= dt) > 0) return;
   groanT = 0.35 + Math.random() * 0.9;
   const e = Math.floor(Math.random() * MAX_ENEMIES);
-  if (sim.view.state[e]) sound.at('gemito', sim.view.x[e]!, sim.view.y[e]! + 1.5, sim.view.z[e]!, 0.6, 0.75 + (e % 7) * 0.08);
+  if (!sim.view.state[e]) return;
+  const ek = sim.view.kind[e]!, x = sim.view.x[e]!, y = sim.view.y[e]! + 1.5, z = sim.view.z[e]!;
+  if (ek === 2) sound.at('zampogna_canto', x, y, z, 0.35, 0.86 + (e % 3) * 0.06, false, 38);
+  else if (ek === 1) sound.at('folata_verso', x, y, z, 0.5, 0.92 + (e % 5) * 0.06);
+  else sound.at('gemito', x, y, z, 0.6, 0.78 + (e % 7) * 0.06);
 }
 
 let tuneT = 0;
@@ -599,6 +679,7 @@ function useText(): string {
       return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `F: ${name}, ${SEDE.trappola} kWh`;
     }
     case USE.EXT: return site[S.ext]! >>> k & 1 ? 'F: svuota l\'estintore' : 'Estintore scarico';
+    case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `F: Palline esplosive (${config.gioco.granate.massime}), ${config.gioco.granate.costo} kWh` : '';
     case USE.GIFT: return `F: apri il pacco, ${SEDE.pacco} kWh`;
     case USE.TAKE: {
       const by = site[S.giftBy] === me;
@@ -609,7 +690,8 @@ function useText(): string {
   return '';
 }
 
-let roomNow = -1, litNow = -1, stormNow = false;
+let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false;
+const gPips = [...$('granate').children] as HTMLElement[];
 function refreshHud(): void {
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
   const floor = pu[base + P.floor]!, r = sim.map.rooms.findIndex((k) => k.floor === floor && x >= k.x1 && x <= k.x2 && z >= k.z1 && z <= k.z2);
@@ -639,6 +721,16 @@ function refreshHud(): void {
   hud.text('nome-arma', w.nome);
   hud.text('colpi', String(pu[base + P.mag + slot]));
   hud.text('riserva', `/ ${pu[base + P.reserve + slot]}`);
+  const gN = pu[base + P.grenades]!, gCook = pf[base + P.cook]!;
+  if (gN !== gShown || (gCook > 0) !== gCookShown) {
+    gShown = gN; gCookShown = gCook > 0;
+    for (let k = 0; k < gPips.length; k++) {
+      gPips[k]!.classList.toggle('on', k < gN);
+      gPips[k]!.classList.toggle('cuoce', gCookShown && k === gN - 1);
+    }
+  }
+  hud.show('miccia', gCook > 0);
+  if (gCook > 0) hud.style('miccia', '--miccia', (gCook / config.gioco.granate.miccia).toFixed(2));
   hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / config.gioco.giocatore.vita).toFixed(2));
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
   const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim));

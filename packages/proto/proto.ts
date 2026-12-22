@@ -1,5 +1,5 @@
 // Messaggi binari ad alta frequenza. Quelli rari (ingresso, squadra, segnalazione) sono JSON su WebSocket.
-import { CLOUDS, EVENT_WORDS, LIFE, M, MAX_ENEMIES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
+import { CLOUDS, EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
 
 export const MSG = { INPUT: 1, PING: 2, SNAP: 3, PONG: 4, EVENTS: 5 } as const;
 
@@ -11,8 +11,9 @@ export const EVENT_BYTES = 12;
 export const PLAYER_BYTES = PLAYER_WORDS * 4;
 const OTHER_BYTES = 15;
 const ENEMY_BYTES = 10;
+const GRENADE_BYTES = 8;
 const SITE_BYTES = 64;
-export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES;
+export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES;
 
 // Posizioni in 1/512 di metro (2 mm), da -20 a 108 m: copre la sede e la tormenta intorno.
 const q = (v: number) => Math.max(0, Math.min(65535, Math.round((v + 20) * 512)));
@@ -142,6 +143,20 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     n++;
   }
   v.setUint8(count, n);
+  const gCount = o++;
+  n = 0;
+  for (let k = 0; k < MAX_GRENADES; k++) {
+    const go = k * GRENADE_WORDS, fuse = sim.grenades[go + 6]!;
+    if (fuse <= 0) continue;
+    v.setUint8(o, sim.grenadesU[go + 8]! & 255);
+    v.setUint16(o + 1, q(sim.grenades[go]!), true);
+    v.setUint16(o + 3, q(sim.grenades[go + 1]!), true);
+    v.setUint16(o + 5, q(sim.grenades[go + 2]!), true);
+    v.setUint8(o + 7, Math.min(255, Math.ceil(fuse * 50)));
+    o += GRENADE_BYTES;
+    n++;
+  }
+  v.setUint8(gCount, n);
   return o;
 }
 
@@ -165,6 +180,12 @@ export class SnapRing {
   readonly eY = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eYaw = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly eHp = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
+  readonly gCount = new Uint8Array(SnapRing.SIZE);
+  readonly gId = new Uint8Array(SnapRing.SIZE * MAX_GRENADES);
+  readonly gX = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
+  readonly gY = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
+  readonly gZ = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
+  readonly gFuse = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
   readonly mates = { flags: new Uint8Array(MAX_PLAYERS), hp: new Uint8Array(MAX_PLAYERS), kwh: new Uint16Array(MAX_PLAYERS), weapon: new Uint8Array(MAX_PLAYERS) };
   len = 0;
   ack = 0;
@@ -215,6 +236,16 @@ export class SnapRing {
       const kb = v.getUint8(o + 9);
       this.eKind[at] = kb & 3;
       this.eBuff[at] = (kb >>> 2) & 1;
+    }
+    const gn = o < v.byteLength ? v.getUint8(o++) : 0;
+    this.gCount[s] = gn;
+    for (let k = 0; k < gn; k++, o += GRENADE_BYTES) {
+      const at = s * MAX_GRENADES + k;
+      this.gId[at] = v.getUint8(o);
+      this.gX[at] = uq(v.getUint16(o + 1, true));
+      this.gY[at] = uq(v.getUint16(o + 3, true));
+      this.gZ[at] = uq(v.getUint16(o + 5, true));
+      this.gFuse[at] = v.getUint8(o + 7) / 50;
     }
   }
 }

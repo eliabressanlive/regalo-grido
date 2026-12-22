@@ -1,0 +1,361 @@
+//! Granate festive («Palline esplosive»): cottura, rimbalzi 3D, esplosione e danni.
+
+use crate::*;
+
+const RADIUS: f32 = 0.08;
+const REST_FLOOR: f32 = 0.42;
+const REST_WALL: f32 = 0.52;
+const FRIC_FLOOR: f32 = 0.84;
+const FRIC_WALL: f32 = 0.88;
+const STOP_VY: f32 = 1.2;
+const BOUNCE_MIN: f32 = 1.4;
+const BOUNCE_CD: f32 = 0.09;
+
+pub fn reset(w: &mut World) {
+    // SAFETY: `Grenade` contiene solo numeri: tutti zeri è un valore valido.
+    w.grenades = unsafe { std::mem::zeroed() };
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn spawn(w: &mut World, owner: usize, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, fuse: f32) {
+    let slot = (0..MAX_GRENADES)
+        .find(|&k| w.grenades[k].fuse <= 0.0)
+        .unwrap_or_else(|| (0..MAX_GRENADES).min_by(|&a, &b| w.grenades[a].fuse.total_cmp(&w.grenades[b].fuse)).unwrap_or(0));
+    w.grenade_seq = w.grenade_seq.wrapping_add(1);
+    if w.grenade_seq == 0 {
+        w.grenade_seq = 1;
+    }
+    w.grenades[slot] = Grenade { x, y, z, vx, vy, vz, fuse: fuse.max(DT), owner: owner as u32, id: w.grenade_seq, bounce_cd: 0.0 };
+}
+
+pub fn tick(w: &mut World) {
+    if w.m.authority == 0 {
+        return;
+    }
+    let h = DT * 0.5;
+    for k in 0..MAX_GRENADES {
+        if w.grenades[k].fuse <= 0.0 {
+            continue;
+        }
+        let mut g = w.grenades[k];
+        g.fuse -= DT;
+        g.bounce_cd = (g.bounce_cd - DT).max(0.0);
+        g.vy -= site::GRAVITY * DT;
+
+        let mut bounced = 0.0f32;
+        for _ in 0..2 {
+            g.x += g.vx * h;
+            g.y += g.vy * h;
+            g.z += g.vz * h;
+
+            // Pavimento e scale.
+            if site::on_stairs(&w.map, g.x, g.z) {
+                let fl = (g.z < w.map.stairs.mid) as u32;
+                let gy = site::ground(&w.map, g.x, g.z, fl);
+                if g.y < gy + RADIUS && g.vy <= 0.0 && g.y > gy - 0.6 {
+                    g.y = gy + RADIUS;
+                    bounced = bounced.max(-g.vy);
+                    if g.vy.abs() < STOP_VY {
+                        g.vy = 0.0;
+                        g.vx *= 1.0 - 4.5 * h;
+                        g.vz *= 1.0 - 4.5 * h;
+                    } else {
+                        g.vy = -g.vy * REST_FLOOR;
+                        g.vx *= FRIC_FLOOR;
+                        g.vz *= FRIC_FLOOR;
+                    }
+                }
+            } else if g.y < RADIUS {
+                g.y = RADIUS;
+                bounced = bounced.max(-g.vy);
+                if g.vy.abs() < STOP_VY {
+                    g.vy = 0.0;
+                    g.vx *= 1.0 - 4.5 * h;
+                    g.vz *= 1.0 - 4.5 * h;
+                } else {
+                    g.vy = -g.vy * REST_FLOOR;
+                    g.vx *= FRIC_FLOOR;
+                    g.vz *= FRIC_FLOOR;
+                }
+            }
+
+            // Tetto del primo piano.
+            let roof = 2.0 * FLOOR - RADIUS;
+            if g.y > roof && g.vy > 0.0 {
+                g.y = roof;
+                bounced = bounced.max(g.vy);
+                g.vy = -g.vy * REST_FLOOR;
+                g.vx *= FRIC_FLOOR;
+                g.vz *= FRIC_FLOOR;
+            }
+
+            // Volumi che fermano i proiettili (muri, solai, soffitti, scrivanie, varchi chiusi).
+            for b in &w.map.boxes[..w.map.n_boxes as usize] {
+                if b.flags & BULLET == 0 {
+                    continue;
+                }
+                let cx = g.x.clamp(b.x1, b.x2);
+                let cy = g.y.clamp(b.y1, b.y2);
+                let cz = g.z.clamp(b.z1, b.z2);
+                let (dx, dy, dz) = (g.x - cx, g.y - cy, g.z - cz);
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if d2 >= RADIUS * RADIUS {
+                    continue;
+                }
+                let (nx, ny, nz, pen) = if d2 > 1e-10 {
+                    let d = d2.sqrt();
+                    (dx / d, dy / d, dz / d, RADIUS - d)
+                } else {
+                    let sides = [g.x - b.x1, b.x2 - g.x, g.y - b.y1, b.y2 - g.y, g.z - b.z1, b.z2 - g.z];
+                    let min = sides.iter().copied().fold(f32::MAX, f32::min);
+                    if min == sides[0] {
+                        (-1.0, 0.0, 0.0, min + RADIUS)
+                    } else if min == sides[1] {
+                        (1.0, 0.0, 0.0, min + RADIUS)
+                    } else if min == sides[2] {
+                        (0.0, -1.0, 0.0, min + RADIUS)
+                    } else if min == sides[3] {
+                        (0.0, 1.0, 0.0, min + RADIUS)
+                    } else if min == sides[4] {
+                        (0.0, 0.0, -1.0, min + RADIUS)
+                    } else {
+                        (0.0, 0.0, 1.0, min + RADIUS)
+                    }
+                };
+                g.x += nx * pen;
+                g.y += ny * pen;
+                g.z += nz * pen;
+                let vn = g.vx * nx + g.vy * ny + g.vz * nz;
+                if vn < 0.0 {
+                    bounced = bounced.max(-vn);
+                    let horiz = ny.abs() > 0.7;
+                    if horiz && ny > 0.7 && -vn < STOP_VY {
+                        g.vy = 0.0;
+                        g.vx *= 1.0 - 4.5 * h;
+                        g.vz *= 1.0 - 4.5 * h;
+                    } else {
+                        let rest = if horiz { REST_FLOOR } else { REST_WALL };
+                        let fric = if horiz { FRIC_FLOOR } else { FRIC_WALL };
+                        let (tx, ty, tz) = (g.vx - vn * nx, g.vy - vn * ny, g.vz - vn * nz);
+                        g.vx = tx * fric - vn * rest * nx;
+                        g.vy = ty * fric - vn * rest * ny;
+                        g.vz = tz * fric - vn * rest * nz;
+                    }
+                }
+            }
+        }
+
+        if bounced > BOUNCE_MIN && g.bounce_cd <= 0.0 {
+            g.bounce_cd = BOUNCE_CD;
+            w.event(ev::BOUNCE, k as u32, 0, g.x, g.y, g.z);
+        }
+
+        if g.fuse <= 0.0 {
+            g.fuse = 0.0;
+            w.grenades[k] = g;
+            detonate(w, g.owner as usize, g.x, g.y, g.z);
+        } else {
+            w.grenades[k] = g;
+        }
+    }
+}
+
+pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
+    w.event(ev::BOOM, owner as u32, 0, x, y, z);
+    let o = [x, y + 0.15, z];
+    let r = w.cfg.grenade_radius.max(0.1);
+    let c = w.cfg;
+
+    for e in 0..MAX_ENEMIES {
+        if w.en.state[e] == st::FREE {
+            continue;
+        }
+        let (ex, ey, ez) = (w.en.x[e], w.en.y[e], w.en.z[e]);
+        let (dx, dy, dz) = (ex - o[0], ey + 1.0 - o[1], ez - o[2]);
+        let d = (dx * dx + dy * dy + dz * dz).sqrt();
+        if d > r {
+            continue;
+        }
+        let clear = |ty: f32| {
+            let v = [ex - o[0], ty - o[1], ez - o[2]];
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.05);
+            ray::map(&w.map, o, v.map(|a| a / l), l) >= l - 0.15
+        };
+        if d >= 0.6 && !clear(ey + 1.0) && !clear(ey + 1.5) {
+            continue;
+        }
+        let falloff = 1.0 - (d / r) * 0.75;
+        let dmg = c.grenade_dmg * falloff;
+        let resist = if w.en.kind[e] == kind::ZAMPOGNARO { 0.45 } else { 1.0 };
+        let l = (ex - x).hypot(ez - z).max(0.1);
+        w.en.vx[e] += (ex - x) / l * 7.5 * falloff * resist;
+        w.en.vz[e] += (ez - z) / l * 7.5 * falloff * resist;
+        w.en.stagger[e] = w.en.stagger[e].max(0.85 * falloff * resist);
+        w.en.hp[e] -= dmg;
+        let killed = w.en.hp[e] <= 0.0;
+        let mut gain = 0u32;
+        if owner < MAX_PLAYERS {
+            gain = c.k_hit as u32;
+            let s = &mut w.stats[owner];
+            s.k_hits += gain;
+            if killed {
+                let k = c.k_kill as u32;
+                gain += k;
+                s.kills += 1;
+                s.k_kills += k;
+            }
+            w.players[owner].kwh += gain;
+        }
+        w.event(ev::HIT, owner as u32, (killed as u32) << 1 | gain << 8 | (e as u32) << 24, ex, ey + 1.1, ez);
+        if killed {
+            w.en.state[e] = st::FREE;
+        }
+    }
+
+    // Danno solo a chi la lancia, mai ai compagni.
+    if owner < MAX_PLAYERS && w.players[owner].alive == life::UP {
+        let p = w.players[owner];
+        let self_r = c.grenade_self_radius.max(0.1);
+        let (dx, dy, dz) = (p.x - o[0], p.y + 0.9 - o[1], p.z - o[2]);
+        let d = (dx * dx + dy * dy + dz * dz).sqrt();
+        if d < self_r {
+            let clear = |ty: f32| {
+                let v = [p.x - o[0], ty - o[1], p.z - o[2]];
+                let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.05);
+                ray::map(&w.map, o, v.map(|a| a / l), l) >= l - 0.15
+            };
+            if d < 0.6 || clear(p.y + 0.9) || clear(p.y + 1.5) {
+                let dmg = c.grenade_self_dmg * (1.0 - d / self_r);
+                if dmg >= 1.0 {
+                    enemy::strike_dmg(w, owner, x, z, dmg);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ready() -> Box<World> {
+        let mut w = crate::tests::test_world();
+        enemy::join(&mut w, 0);
+        enemy::start_match(&mut w, 1);
+        w.m.phase = phase::WAVE;
+        w.m.wave = 1;
+        w.m.to_spawn = 0;
+        w
+    }
+
+    #[test]
+    fn cook_throw_bounce_and_explode_kills_enemies() {
+        let mut w = ready();
+        w.en.state[0] = st::CHASE;
+        (w.en.x[0], w.en.y[0], w.en.z[0]) = (15.0, 0.0, 12.0);
+        (w.en.hp[0], w.en.max[0]) = (300.0, 300.0);
+        w.players[0].safe = 0.0;
+        let kwh_before = w.players[0].kwh;
+        let g_before = w.players[0].grenades;
+        assert_eq!(g_before, 2);
+
+        // Cook for 0.5 s holding G.
+        w.cmd[0] = Cmd { buttons: btn::GRENADE, yaw: 0, pitch: 0, view: 0 };
+        for _ in 0..30 {
+            player::step(&mut w, 0);
+        }
+        assert!(w.players[0].cook > 2.9 && w.players[0].cook < 3.1, "cook = {}", w.players[0].cook);
+
+        // Release G to throw toward north wall (-Z).
+        w.cmd[0].buttons = 0;
+        player::step(&mut w, 0);
+        assert_eq!(w.players[0].grenades, 1);
+        assert!(w.grenades[0].fuse > 2.9 && w.grenades[0].fuse < 3.1);
+
+        let (mut saw_throw, mut saw_bounce, mut saw_boom) = (false, false, false);
+        for _ in 0..240 {
+            enemy::tick(&mut w);
+            for e in &w.events[..w.event_n as usize] {
+                match e.kind {
+                    ev::THROW => saw_throw = true,
+                    ev::BOUNCE => saw_bounce = true,
+                    ev::BOOM => saw_boom = true,
+                    _ => {}
+                }
+            }
+            w.event_n = 0;
+            if saw_boom {
+                break;
+            }
+        }
+        assert!(saw_throw && saw_bounce && saw_boom, "throw={saw_throw} bounce={saw_bounce} boom={saw_boom}");
+        assert_eq!(w.en.state[0], st::FREE, "il nemico deve essere eliminato dall'esplosione");
+        assert_eq!(w.players[0].kwh - kwh_before, 58, "8 colpo + 50 uccisione");
+    }
+
+    #[test]
+    fn overcook_damages_owner_but_never_teammates() {
+        let mut w = ready();
+        enemy::join(&mut w, 1);
+        w.players[0].safe = 0.0;
+        w.players[1].safe = 0.0;
+        (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+        (w.players[1].x, w.players[1].z) = (15.5, 15.0);
+        w.cmd[0] = Cmd { buttons: btn::GRENADE, yaw: 0, pitch: 0, view: 0 };
+        for _ in 0..((w.cfg.grenade_fuse / DT) as usize + 5) {
+            player::step(&mut w, 0);
+        }
+        assert_eq!(w.players[0].grenades, 1);
+        assert!(w.players[0].hp < 100.0, "chi cuoce troppo si ferisce: hp={}", w.players[0].hp);
+        assert_eq!(w.players[1].hp, 100.0, "i compagni non subiscono fuoco amico");
+    }
+
+    #[test]
+    fn wallbuy_refills_grenades_and_waves_add_two() {
+        let mut w = ready();
+        let pk = w.map.n_points as usize;
+        w.map.points[pk] = Point { x: 10.2, z: 15.0, floor: 0, kind: 6, arg: 0, room: 0 };
+        w.map.n_points += 1;
+        w.players[0].grenades = 0;
+        w.players[0].kwh = 100;
+        (w.players[0].x, w.players[0].z, w.players[0].prev) = (10.9, 15.0, 0);
+        w.cmd[0] = Cmd { buttons: btn::USE, yaw: 16384, pitch: 0, view: 0 };
+        player::step(&mut w, 0);
+        assert_eq!(w.players[0].grenades, 0, "senza abbastanza kWh non si compra");
+
+        w.players[0].kwh = 400;
+        w.players[0].prev = 0;
+        player::step(&mut w, 0);
+        assert_eq!((w.players[0].grenades, w.players[0].kwh), (4, 150));
+
+        // Già pieno: non spende altri kWh.
+        w.players[0].prev = 0;
+        player::step(&mut w, 0);
+        assert_eq!((w.players[0].grenades, w.players[0].kwh), (4, 150));
+
+        // Nuova ondata: +2, con tetto a 4.
+        w.players[0].grenades = 1;
+        enemy::begin_wave(&mut w, 2);
+        assert_eq!(w.players[0].grenades, 3);
+        enemy::begin_wave(&mut w, 3);
+        assert_eq!(w.players[0].grenades, 4);
+    }
+
+    #[test]
+    fn going_down_while_cooking_drops_live_grenade() {
+        let mut w = ready();
+        enemy::join(&mut w, 1);
+        w.players[0].safe = 0.0;
+        (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+        w.cmd[0] = Cmd { buttons: btn::GRENADE, yaw: 0, pitch: 0, view: 0 };
+        for _ in 0..30 {
+            player::step(&mut w, 0);
+        }
+        assert!(w.players[0].cook > 2.9);
+        enemy::strike_dmg(&mut w, 0, 15.0, 14.0, 200.0);
+        assert_eq!(w.players[0].alive, life::DOWN);
+        assert_eq!(w.players[0].cook, 0.0);
+        assert_eq!(w.players[0].grenades, 1);
+        assert!(w.grenades[0].fuse > 2.9, "la granata resta accesa a terra");
+    }
+}

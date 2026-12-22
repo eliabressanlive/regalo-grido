@@ -12,7 +12,7 @@ export const CELLS = {
   fiocco: [0, 256, 256, 256], fiocco2: [256, 256, 256, 256], mani: [512, 256, 256, 256], graffi: [768, 256, 256, 256],
   macchia: [0, 512, 384, 384], impronte: [384, 512, 192, 384], fondale: [576, 512, 512, 384], videowall: [1088, 512, 576, 384], mappa: [1664, 512, 384, 384],
   calendario: [0, 896, 384, 512], gantt: [384, 896, 512, 288], planimetria: [896, 896, 512, 288], lavagna: [1408, 896, 384, 288], distributore: [1792, 896, 256, 512],
-  buio: [384, 1184, 1024, 160], fame: [384, 1344, 640, 72], coro: [384, 1416, 640, 72], spegni: [1024, 1344, 384, 144],
+  insegna: [384, 1184, 1024, 160], fame: [384, 1344, 640, 72], coro: [384, 1416, 640, 72], spegni: [1024, 1344, 384, 144],
   quadro1: [1408, 1184, 192, 144], quadro2: [1600, 1184, 192, 144], quadro3: [1408, 1328, 192, 144], codice: [1600, 1328, 192, 144],
   onda: [0, 1408, 192, 144], neve: [192, 1408, 192, 144], faldoni: [0, 1552, 384, 192], server: [1792, 1408, 256, 384], armadietto: [1664, 1472, 128, 320],
   foglio1: [384, 1488, 128, 176], foglio2: [512, 1488, 128, 176], foglio3: [640, 1488, 128, 176], lettera1: [768, 1488, 144, 192], lettera2: [912, 1488, 144, 192], lettera3: [1056, 1488, 144, 192],
@@ -140,8 +140,8 @@ function draw(CELLS: Record<string, number[]>, SHEET: number): Promise<string> {
   cell('pericolo', (w, h) => { g.fillStyle = '#14120c'; g.beginPath(); g.moveTo(w / 2, 6); g.lineTo(w - 5, h - 10); g.lineTo(5, h - 10); g.fill(); g.fillStyle = '#e8b92c'; g.beginPath(); g.moveTo(w / 2, 24); g.lineTo(w - 20, h - 19); g.lineTo(20, h - 19); g.fill(); g.fillStyle = '#14120c'; g.beginPath(); for (const [i, [x, y]] of [[0.53, 0.3], [0.37, 0.62], [0.49, 0.62], [0.43, 0.84], [0.64, 0.53], [0.52, 0.53], [0.6, 0.3]].entries()) (i ? g.lineTo(w * x!, h * y!) : g.moveTo(w * x!, h * y!)); g.fill(); });
   cell('orologio', (w) => { dot(w / 2, w / 2, w / 2 - 1, '#23282c'); dot(w / 2, w / 2, w / 2 - 7, '#e6e4da'); for (let k = 0; k < 12; k++) { const a = (k / 12) * T; line([[w / 2 + Math.cos(a) * 38, w / 2 + Math.sin(a) * 38], [w / 2 + Math.cos(a) * 44, w / 2 + Math.sin(a) * 44]], '#20262a', 4); } const at = (a: number, l: number, k: number, c: string) => line([[w / 2, w / 2], [w / 2 + Math.sin(a) * l, w / 2 - Math.cos(a) * l]], c, k); at(-0.03, 25, 6, '#20262a'); at(-0.31, 37, 4, '#20262a'); at(2.2, 38, 2, '#b5281c'); });
   cell('uscita', (w, h) => { fill('#0d7a4a', 0, 0, w, h); fill('#e8f6ee', 4, 4, w - 8, h - 8); fill('#0d7a4a', 7, 7, w - 14, h - 14); text('USCITA', w * 0.57, h / 2 + 1, `800 34px ${SANS}`, '#f0fff6', 'center'); line([[34, 36], [16, 36]], '#f0fff6', 7); line([[24, 24], [13, 36], [24, 48]], '#f0fff6', 7); });
-  cell('buio', (w, h) => { // «BUON NATALE» a cui manca qualche pezzo
-    g.font = `900 148px "Arial Black", ${SANS}`; const t = 'BUIO NATALE', k = (w - 30) / g.measureText(t).width; g.save(); g.scale(k, 1); g.textBaseline = 'middle'; g.fillStyle = '#7d1f18'; g.fillText(t, 15 / k + 4, h / 2 + 10); g.fillStyle = '#d8372a'; g.fillText(t, 15 / k, h / 2 + 5); g.restore(); g.globalCompositeOperation = 'source-atop'; for (let n = 0; n < 260; n++) dot(R(0, w), R(0, h * 0.42), R(2, 7), `rgba(236,244,248,${R(0.2, 0.9)})`); for (let n = 0; n < 40; n++) line([[R(0, w), R(0, h)], [R(0, w), R(0, h)]], 'rgba(40,12,8,.18)', R(1, 5));
+  cell('insegna', (w, h) => { // l'insegna del titolo, segnata dal gelo
+    g.font = `900 148px "Arial Black", ${SANS}`; const t = 'REGALO-GRIDO', k = (w - 30) / g.measureText(t).width; g.save(); g.scale(k, 1); g.textBaseline = 'middle'; g.fillStyle = '#7d1f18'; g.fillText(t, 15 / k + 4, h / 2 + 10); g.fillStyle = '#d8372a'; g.fillText(t, 15 / k, h / 2 + 5); g.restore(); g.globalCompositeOperation = 'source-atop'; for (let n = 0; n < 260; n++) dot(R(0, w), R(0, h * 0.42), R(2, 7), `rgba(236,244,248,${R(0.2, 0.9)})`); for (let n = 0; n < 40; n++) line([[R(0, w), R(0, h)], [R(0, w), R(0, h)]], 'rgba(40,12,8,.18)', R(1, 5));
   });
   const scrawl = (id: string, t: string, color: string, size: number) => cell(id, (w, h) => { g.font = `700 ${size}px ${HAND}`; const k = Math.min(1, (w - 24) / g.measureText(t).width); g.scale(k, 1); text(t, 12 / k, h * 0.42, `700 ${size}px ${HAND}`, color); for (let n = 0; n < 12; n++) { const x = R(20, w / k - 20); line([[x, h * 0.5], [x + R(-1, 1), h * R(0.66, 0.98)]], color, R(1.5, 3.5)); } });
   scrawl('fame', 'HANNO FAME DI LUCE', '#b5281c', 50); scrawl('coro', 'NON APRITE AL CORO', '#b5281c', 50); scrawl('spegni', 'SPEGNI', '#a52218', 96);
@@ -172,7 +172,7 @@ function draw(CELLS: Record<string, number[]>, SHEET: number): Promise<string> {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { CHROME, Page } = await import('./browser.ts');
-  const page = await new Page().open(CHROME!, 1100, 1100), blank = join(tmpdir(), 'buio-natale-disegni.html');
+  const page = await new Page().open(CHROME!, 1100, 1100), blank = join(tmpdir(), 'regalo-grido-disegni.html');
   writeFileSync(blank, '<meta charset="utf-8"><script>window.prova={}</script><body style="margin:0;background:#345"><img id="i" style="width:1100px">');
   await page.load(`file:///${blank.replaceAll('\\', '/')}`);
   const b64 = await page.js(`window.__name = (f) => f; (${draw.toString()})(${JSON.stringify(CELLS)}, ${SHEET})`);

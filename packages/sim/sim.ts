@@ -1,8 +1,10 @@
 // Caricatore del core WASM, uguale per server, client e prove.
 import { buildMap, type GameMap, type MapJson } from './mappa.ts';
 
-export const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 6;
 export const MAX_ENEMIES = 32;
+export const MAX_GRENADES = 8;
+export const GRENADE_WORDS = 10;
 export const TICK_HZ = 60;
 export const EYE = 1.65;
 export const EYE_DOWN = 0.6;
@@ -11,16 +13,18 @@ export const PANELS = 5;
 export const USE_RANGE = 1.7;
 export const TAU = Math.PI * 2;
 export const BTN = {
-  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048,
+  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096,
 } as const;
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
-export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6, DROP: 7 } as const;
+export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6, DROP: 7, LUNGE: 8, CHANT: 9 } as const;
+export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
-  OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, EXT: 26, SKY: 27, REFUSE: 28,
+  OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, EXT: 26, SKY: 27, REFUSE: 28, CHANT: 29,
+  THROW: 30, BOUNCE: 31, BOOM: 32,
 } as const;
 /** Cosa si può usare: `what` in site.rs. */
-export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, EXT: 7, GIFT: 8, TAKE: 9 } as const;
+export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, EXT: 7, GIFT: 8, TAKE: 9, GRENADE: 10 } as const;
 export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'È scarico', 'Prima va attivato il quadro generale, al primo piano'] as const;
 /** Oltre questa differenza di quota si è su due piani diversi. */
 export const SAME_FLOOR = 1.5;
@@ -31,7 +35,8 @@ const FIELDS = [
   'ex', 'ez', 'eyaw', 'ehp', 'emax', 'estate', 'egen', 'vx', 'vz', 'vyaw', 'vhp', 'vstate', 'vgen',
   'panels', 'match', 'shots', 'shotN', 'events', 'eventN', 'mats', 'colors', 'parts', 'lightMats', 'lightColors', 'lights',
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
-  'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow', 'size',
+  'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
+  'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -41,9 +46,9 @@ export const P = {
   fix: 13, runOut: 14, queued: 15, alive: 16, running: 17, slot: 18, weapon: 19, mag: 21, reserve: 23, kwh: 25,
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
-  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46,
+  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49,
 } as const;
-export const PLAYER_WORDS = 47;
+export const PLAYER_WORDS = 50;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, ext: 8, gift: 9, giftState: 10, giftT: 11, giftBy: 12, giftW: 13,
@@ -60,12 +65,13 @@ const CFG = {
     'daScattoASparo', 'vita', 'attesaCura', 'curaAlSecondo', 'dannoTorcia', 'tempoTorcia', 'portataTorcia', 'altezzaSalto', 'fiatoSalto', 'controlloInAria'],
   ondate: ['base', 'perOndata', 'perGiocatore', 'vitaIniziale', 'vitaPerOndata', 'ondateLineari', 'crescitaVita', 'pausa',
     'primaPausa', 'intervallo', 'caloIntervallo', 'intervalloMinimo', 'attesaUltimo'],
-  nemici: ['lento', 'passo', 'corsa', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco'],
+  nemici: ['lento', 'passo', 'corsa', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco', 'folataOndata', 'zampognaroOndata'],
   economia: ['iniziale', 'colpo', 'uccisione', 'precisione', 'pannello', 'pannelloMassimo', 'tempoPannello'],
   cooperativa: ['tempoATerra', 'tempoRialzo', 'vitaRialzo', 'protezione', 'rialziDaSolo', 'attesaDaSolo', 'compenso'],
   sede: ['rata', 'scalaPerGiocatore', 'pacco', 'tempoPacco', 'attesaPacco', 'zoneAccese', 'zoneInTempesta', 'attesaQuadro', 'ogniTempesta', 'ritardoTempesta',
     'richiamoLuce', 'camminoMassimo', 'trappola', 'attesaTrappola', 'durataLuminarie', 'durataAlbero', 'durataTapparella', 'durataNuvola', 'lentezzaNuvola', 'raggioNuvola',
     'ogniEstintori', 'badgeSicurezza', 'badgeStraordinari', 'badgeManutentore', 'badgeContatori', 'rialzoRapido', 'ricaricaRapida', 'montaggioRapido', 'pannelloDuro'],
+  granate: ['iniziali', 'massime', 'perOndata', 'costo', 'miccia', 'velocita', 'raggio', 'danno', 'raggioGiocatore', 'dannoGiocatore', 'tempoLancio'],
 } as const;
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
   'ricarica', 'automatica', 'gittata', 'spinta', 'costo', 'costoMunizioni', 'rinculo',
@@ -103,6 +109,7 @@ interface Exports {
 export class Sim {
   readonly map: GameMap;
   readonly weapons: WeaponCfg[];
+  readonly rata: number;
   /** Numero dell'arma di ogni rastrelliera. */
   readonly weaponIds: number[];
   readonly x: Exports;
@@ -116,8 +123,8 @@ export class Sim {
   readonly playersU: Uint32Array;
   readonly playerBytes: Uint8Array[];
   readonly stats: Uint32Array;
-  readonly enemies: { x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; max: Float32Array; state: Uint32Array; gen: Uint32Array; y: Float32Array; slow: Float32Array };
-  readonly view: { y: Float32Array; x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; state: Uint32Array; gen: Uint32Array };
+  readonly enemies: { x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; max: Float32Array; state: Uint32Array; gen: Uint32Array; y: Float32Array; slow: Float32Array; kind: Uint32Array; buff: Float32Array };
+  readonly view: { y: Float32Array; x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; state: Uint32Array; gen: Uint32Array; kind: Uint32Array; buff: Uint32Array };
   readonly panels: Uint32Array;
   /** Stato della sede, letto come interi o come decimali. */
   readonly site: Uint32Array;
@@ -130,9 +137,12 @@ export class Sim {
   readonly events: Uint32Array;
   readonly eventsF: Float32Array;
   readonly eventN: Uint32Array;
+  readonly grenades: Float32Array;
+  readonly grenadesU: Uint32Array;
   readonly blocked: Uint8Array;
   readonly anim: {
     mats: Float32Array; colors: Float32Array; parts: Uint32Array; lightMats: Float32Array; lightColors: Float32Array; lights: Uint32Array;
+    boneMats: Float32Array;
     sil: Float32Array; silN: Uint32Array; px: Float32Array; pz: Float32Array; pyaw: Float32Array; ppitch: Float32Array; pshow: Uint32Array; pcolor: Float32Array;
     py: Float32Array; silY: Float32Array;
   };
@@ -178,9 +188,11 @@ export class Sim {
     f('stairs', 6).set(map.stairs);
     f('hole', 4).set(map.hole);
     f('jump', 4).set(map.jump);
-    f('spawn', 8).set(map.spawns.flat());
+    if (map.spawns.length < MAX_PLAYERS) throw new Error(`mappa.json: servono almeno ${MAX_PLAYERS} partenze`);
+    f('spawn', MAX_PLAYERS * 2).set(map.spawns.slice(0, MAX_PLAYERS).flat());
     u('mapN', 8).set([map.boxes.length, map.boxes.filter((b) => b.flags & 1).length, map.openings.length, map.racks.length, lived.length, map.gates.length, map.points.length, map.gifts.length]);
     this.weapons = cfg.armi;
+    this.rata = cfg.gioco.sede.rata;
     this.weaponIds = map.racks.map((r) => weaponId(cfg, r.arma));
     x.map_ready();
     if (visita) x.open_everything();
@@ -191,8 +203,8 @@ export class Sim {
     this.playersU = u('players', MAX_PLAYERS * PLAYER_WORDS);
     this.playerBytes = Array.from({ length: MAX_PLAYERS }, (_, i) => new Uint8Array(x.memory.buffer, this.#base + o.players + i * PLAYER_WORDS * 4, PLAYER_WORDS * 4));
     this.stats = u('stats', MAX_PLAYERS * STATS.length);
-    this.enemies = { x: f('ex', MAX_ENEMIES), z: f('ez', MAX_ENEMIES), yaw: f('eyaw', MAX_ENEMIES), hp: f('ehp', MAX_ENEMIES), max: f('emax', MAX_ENEMIES), state: u('estate', MAX_ENEMIES), gen: u('egen', MAX_ENEMIES), y: f('ey', MAX_ENEMIES), slow: f('eslow', MAX_ENEMIES) };
-    this.view = { y: f('vy', MAX_ENEMIES), x: f('vx', MAX_ENEMIES), z: f('vz', MAX_ENEMIES), yaw: f('vyaw', MAX_ENEMIES), hp: f('vhp', MAX_ENEMIES), state: u('vstate', MAX_ENEMIES), gen: u('vgen', MAX_ENEMIES) };
+    this.enemies = { x: f('ex', MAX_ENEMIES), z: f('ez', MAX_ENEMIES), yaw: f('eyaw', MAX_ENEMIES), hp: f('ehp', MAX_ENEMIES), max: f('emax', MAX_ENEMIES), state: u('estate', MAX_ENEMIES), gen: u('egen', MAX_ENEMIES), y: f('ey', MAX_ENEMIES), slow: f('eslow', MAX_ENEMIES), kind: u('ekind', MAX_ENEMIES), buff: f('ebuff', MAX_ENEMIES) };
+    this.view = { y: f('vy', MAX_ENEMIES), x: f('vx', MAX_ENEMIES), z: f('vz', MAX_ENEMIES), yaw: f('vyaw', MAX_ENEMIES), hp: f('vhp', MAX_ENEMIES), state: u('vstate', MAX_ENEMIES), gen: u('vgen', MAX_ENEMIES), kind: u('vkind', MAX_ENEMIES), buff: u('vbuff', MAX_ENEMIES) };
     this.panels = u('panels', map.openings.length);
     this.site = u('site', SITE_WORDS);
     this.siteF = f('site', SITE_WORDS);
@@ -204,13 +216,16 @@ export class Sim {
     this.events = u('events', 256 * EVENT_WORDS);
     this.eventsF = f('events', 256 * EVENT_WORDS);
     this.eventN = u('eventN', 1);
+    this.grenades = f('grenades', MAX_GRENADES * GRENADE_WORDS);
+    this.grenadesU = u('grenades', MAX_GRENADES * GRENADE_WORDS);
     this.blocked = new Uint8Array(x.memory.buffer, this.#base + o.blocked, 160 * 84 * 2);
     const bodies = MAX_ENEMIES + MAX_PLAYERS;
     this.anim = {
       mats: f('mats', bodies * 11 * 16), colors: f('colors', bodies * 11 * 3), parts: u('parts', 1),
       lightMats: f('lightMats', MAX_ENEMIES * 9 * 16), lightColors: f('lightColors', MAX_ENEMIES * 9 * 3), lights: u('lights', 1),
-      sil: f('sil', 12 * 4), silN: u('silN', 1), px: f('px', 4), pz: f('pz', 4), pyaw: f('pyaw', 4), ppitch: f('ppitch', 4), pshow: u('pshow', 4), pcolor: f('pcolor', 12),
-      py: f('py', 4), silY: f('silY', 12),
+      boneMats: f('boneMats', MAX_ENEMIES * 11 * 12),
+      sil: f('sil', 12 * 4), silN: u('silN', 1), px: f('px', MAX_PLAYERS), pz: f('pz', MAX_PLAYERS), pyaw: f('pyaw', MAX_PLAYERS), ppitch: f('ppitch', MAX_PLAYERS), pshow: u('pshow', MAX_PLAYERS), pcolor: f('pcolor', MAX_PLAYERS * 3),
+      py: f('py', MAX_PLAYERS), silY: f('silY', 12),
     };
   }
 

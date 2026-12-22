@@ -183,7 +183,13 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     else if (q.kind === POINT.quadro) { s.box(0.48, 0.65, 0.1, 0, 1, 0.05, 'vernice', '#8a949a', { r: 0.016 }).box(0.34, 0.3, 0.02, 0, 1.2, 0.105, 'lucido', '#141c22', { r: 0.006 }); for (const k of range(4)) s.box(0.05, 0.11, 0.03, -0.12 + k * 0.08, 1.26, 0.12, 'vernice', '#c8ced1', { r: 0.006 }); s.add(cyl(0.045, 0.05, 0.05, 14), 'vernice', '#c79a35', 0, 1.09, 0.12, { rx: Math.PI / 2 }).add(cyl(0.02, 0.02, 2.2, 8, true), 'acciaio', GREY, 0.12, 2.75, 0.05); }
     else if (q.kind === POINT.timbratrice) { const c = ['#2a5278', '#7a4028', '#3f6a3c', '#5c4076'][q.arg - 1]!; s.box(0.6, 1.45, 0.28, 0, 0, 0.15, 'vernice', c, { r: 0.05 }).box(0.44, 0.34, 0.03, 0, 0.98, 0.295, 'lucido', '#10161a', { r: 0.012 }).card('cruscotto', 0.36, 0.28, 0, 1.15, 0.314, { k: K.acceso, e: 1.2 }).box(0.3, 0.05, 0.05, 0, 0.78, 0.3, 'acciaio', STEEL, { r: 0.012 }).box(0.24, 0.012, 0.03, 0, 0.8, 0.325, 'liscio', '#040506', { r: 0 }).card('targhetta', 0.4, 0.1, 0, 0.6, 0.294); s.at(0.36, 1.5, 0.16, 0.3, () => s.card('fiocco2', 0.2, 0.2, 0, 0, 0)); }
     else if (q.kind === POINT.trappola) { s.box(0.42, 0.5, 0.1, 0, 1.03, 0.05, 'vernice', '#b8923c', { r: 0.02 }).card('striscia', 0.4, 0.07, 0, 1.47, 0.103).card('pericolo', 0.16, 0.16, 0, 1.12, 0.103).box(0.12, 0.05, 0.05, 0, 1.24, 0.12, 'acciaio', GREY, { r: 0.01 }).box(0.035, 0.2, 0.035, 0, 1.24, 0.17, 'vernice', '#a2241a', { r: 0.012, rx: 0.35 }).add(ball(0.035, 10), 'lucido', '#a2241a', 0, 1.42, 0.21); cable(s, [[0.1, 1.5, 0.05], [0.14, 2.3, 0.04], [0.1, 3.7, 0.05]], DARK, 0.014); }
-    else { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); }
+    else if (q.kind === POINT.estintore) { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); }
+    else if (q.kind === POINT.granate) {
+      s.box(0.96, 0.68, 0.04, 0, 1.14, 0.02, 'vernice', '#23483a', { r: 0.012 });
+      for (const k of [-1, 1]) s.box(1.0, 0.045, 0.06, 0, k < 0 ? 1.11 : 1.81, 0.03, 'noce', '#4a3020', { r: 0.01 }).box(0.045, 0.72, 0.06, k * 0.48, 1.12, 0.03, 'noce', '#4a3020', { r: 0.01, t: true });
+      s.box(0.94, 0.032, 0.2, 0, 1.24, 0.11, 'noce', '#4a3020', { r: 0.008 }).card('striscia', 0.86, 0.07, 0, 1.72, 0.044);
+      s.garland(droop([-0.5, 1.88, 0.08], [0.5, 1.88, 0.08], 0.06), { hues: [5, 0], h: 0.15, every: 0.2 });
+    }
   });
 
   // ---- Varchi ----

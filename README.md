@@ -1,8 +1,8 @@
 # REGALO-GRIDO
 
-Sparatutto cooperativo a ondate per 1–4 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md).
+Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md).
 
-Ora è a M3: si gioca in quattro in tutta la sede, su due piani, con 34 stanze arredate. Compagni e Brinati sono ancora a blocchi. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo kWh. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge, trappole ed estintori.
+Ora è a M3: si gioca fino in sei in tutta la sede, su due piani, con 34 stanze arredate. Compagni e Brinati sono ancora a blocchi. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo kWh. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge, trappole ed estintori.
 
 ## Giocare
 
@@ -40,10 +40,10 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, kWh
 |---|---|
 | `npm run check` | Tipi |
 | `npm run test:sim` | Regole del core: colpi, ondate, economia, percorsi, compensazione della latenza |
-| `npm run sim` | Mappa chiusa, stanze raggiungibili, pacco, lucernari, sagome e partite con bot. Per eseguirne una parte: `node scripts/prova-partite.ts 20 mappa`, `pacco`, `pressione`, `1`, `2` o `4` |
+| `npm run sim` | Mappa chiusa, stanze raggiungibili, pacco, lucernari, sagome e partite con bot. Per eseguirne una parte: `node scripts/prova-partite.ts 20 mappa`, `pacco`, `pressione`, `1`, `2`, `4` o `6` |
 | `npm run bench` | 32 Brinati a 1080p. Fallisce se supera i budget. Da eseguire da solo |
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
-| `npm run test:coop` | Quattro client: rialzo, posto riservato, partita in attesa, fine partita |
+| `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita |
 | `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |
 | `npm run test:browser` | Chrome ed Edge dall'IP locale, pagina ricaricata, ripiego su WebSocket |
 | `npm run test:vista` | Le stanze disegnate sono tutte quelle che si vedono |

@@ -1,5 +1,18 @@
 # Stato
 
+## Brinati rifatti: 3 categorie, modelli ibridi, moveset e suoni open-source
+
+| Categoria | Ingresso | Ruolo e moveset | Modello 3D (`assets/brinati.bin`) |
+|---|---|---|---|
+| **Brinato** | Ondata 1 | Massa base (lento→passo→corsa), artigliata (`40` danni), strappa barricate normalmente | Corpo low-poly chiuso ghiacciato (872 tri, 1,76 m), cristalli CC0 Quaternius, artigli e luminarie multicolore |
+| **Folata** | Ondata 5 | Snella e veloce (`0,55×` vita), serpeggia lateralmente in avvicinamento, scavalca più in fretta (`0,65×`), balzo/affondo `LUNGE` (`28` danni) | Corpo scarno e affilato (760 tri, 1,60 m), spine dorsali CC0 rivolte indietro, lunghe lame di ghiaccio, luminarie ciano |
+| **Zampognaro** | Ondata 8 | Raro e imponente (`2,6×` vita, resistente al contraccolpo `0,45×`), sfonda barricate più in fretta (`0,65×`), suona periodicamente (`CHANT`) accelerando i vicini entro 9 m (`+28%` velocità, `+25%` strappo, aura ambra) e colpisce ad area (`55` danni). Udibile fino a 38 m | Colosso (1.166 tri, 2,05 m), spallacci `ShoulderPads.glb` CC0, corona di cristalli, zampogna a 3 canne con otre pulsante e ghiere d'ottone |
+
+- **Skinning GPU a 11 ossa:** `anim.rs` scrive le matrici 3×4 in `tBones` (`33×32`), disegnate da 3 `InstancedMesh` con shader PBR che campiona `tSup`/`tRel` CC0 (`Ice003`, `snow_02`, `Fabric028`, `pine_bark`, `Metal027`) e culling rapido dietro la camera / oltre 34 m.
+- **Suoni 100% open-source:** tutte le 13 categorie audio dei Brinati (`passo`, `zampogna_passo`, `gemito`, `avviso`, `folata_verso`, `folata_balzo`, `zampogna_colpo`, `zampogna_canto`, `uccisione`, `corpo`, `testa`, `scricchiolio`, `strappo`) provengono da registrazioni OpenGameArt (CC0 / OGA-BY / CC-BY 3.0) impacchettate in `assets/suoni.bin` tramite `scripts/suoni-brinati.ts`, elencate in `ASSETS.md`. Le corrispondenti ricette sintetizzate sono state rimosse da `packages/client/audio.ts`.
+- **Verifiche (`22/12/2026`):** `npm run check`, `npm run build`, `npm run test:suoni`, `npm run test:rete` (622/0), `node scripts/prova-partite.ts 18`, `cargo check --tests`, verifica WASM di spawn progressivo/moveset e ispezione visiva con `node scripts/foto.ts dist/foto brinati`.
+- **Benchmark (`npm run bench`, 32 Brinati a 1080p):** tutti e 9 i controlli `OK` — `59` draw call, `272.940` triangoli max (limite 300.000), frame p50/p95/p99 `16,7 / 16,8 / 16,9 ms`, JS p95 `0,9 ms`, GC max `2,6 ms`, tick p99 `0,829 ms`, traffico `19,6 KB/s`, avvio `1,25 s`.
+
 ## Stanze rifatte: superfici, luce e un segno per ognuna
 
 | Cosa | Com'è adesso |

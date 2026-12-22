@@ -118,7 +118,7 @@ export class Bot {
     if (wave >= 2) {
       const zone = map.zones.findIndex((q, k) => !open(k) && map.gates.some((g) => g.buy === k + 1 && (open(g.za) || open(g.zb))) && [2, 3, 4, 6, 1, 5].includes(k) && this.#next() === k && q);
       if (zone > 0) {
-        const up = zone === map.zones.length - 1, price = up ? Math.min(250, site[S.due]!) : map.zones[zone]!.costo;
+        const up = zone === map.zones.length - 1, price = up ? Math.min(this.#sim.rata, site[S.due]!) : map.zones[zone]!.costo;
         const g = map.gates.find((q) => q.buy === zone + 1 && (open(q.za) || open(q.zb)))!;
         if (kwh >= price + (up ? 0 : this.#i * 60)) {
           const from = map.rooms[open(g.za) === (map.rooms[g.rooms[0]]!.zone === g.za) ? g.rooms[0] : g.rooms[1]]!;
