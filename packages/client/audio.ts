@@ -30,6 +30,11 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     rivettatrice: [0.26, (t, r) => ring(t, 0, 420, 0.025) * 0.8 + ring(t, 0.002, 1270, 0.03) * 0.35 + w(r()) * env(t, 0, 0.03) * 3 + x(r()) * env(t, 0.05, 0.05) * 0.18],
     puntale: [0.5, (t, r) => ring(t, 0, 172, 0.07) * 0.7 + ring(t, 0.004, 344, 0.05) * 0.3 + v(r()) * env(t, 0.01, 0.09) * 0.4 + ring(t, 0.02, 2640, 0.16) * 0.12],
     mezzogiorno: [0.17, (t, r) => (Math.sin(TAU * 330 * t) * 0.25 + Math.sin(TAU * 497 * t) * 0.18 + u(r()) * 0.7) * Math.sin(Math.PI * Math.min(1, t / 0.17))],
+    eliolancia: [0.65, (t, r) => p(r()) * env(t, 0, 0.16) * 2.2 + Math.sin(TAU * (62 * t + 18 * (1 - Math.exp(-t * 24)))) * env(t, 0, 0.18) * 1.1 + u(r()) * env(t, 0.02, 0.24) * 1.2],
+    fotone: [0.32, (t, r) => Math.sin(TAU * (980 * Math.exp(-t * 7) * t + 180 * t)) * env(t, 0, 0.09) * 0.8 + saw(t * 220) * env(t, 0, 0.06) * 0.45 + q(r()) * env(t, 0, 0.03) * 0.5],
+    eliostato: [0.58, (t, r) => o(r()) * env(t, 0, 0.04) * 1.3 + Math.sin(TAU * (110 * t + 28 * (1 - Math.exp(-t * 50)))) * env(t, 0, 0.12) * 1.0 + ring(t, 0.005, 1850, 0.09) * 0.3],
+    arco: [0.24, (t, r) => saw(t * 340) * env(t, 0, 0.045) * 0.65 + q(r()) * env(t, 0, 0.05) * 0.9 + ring(t, 0, 2400, 0.03) * 0.4],
+    accumulatore: [0.18, (t, r) => o(r()) * env(t, 0, 0.025) * 1.0 + Math.sin(TAU * (165 * t + 12 * (1 - Math.exp(-t * 60)))) * env(t, 0, 0.035) * 0.85 + ring(t, 0.004, 1420, 0.025) * 0.25],
     carillon: [6.2, (t) => tune.reduce((m, [at, n]) => { const hz = 880 * 2 ** ((n - 12) / 12); return m + ring(t, at, hz, 0.5) * 0.16 + ring(t, at, hz * 3.01, 0.12) * 0.05; }, 0)],
     cede: [1.6, (t, r) => w(r()) * (env(t, 0, 0.18) + env(t, 0.28, 0.12) * 0.8 + env(t, 0.55, 0.25)) * 3.4 + ring(t, 0, 96, 0.12) * 0.6 + ring(t, 0.3, 74, 0.16) * 0.6 + q(r()) * env(t, 0.55, 0.12) * 0.25],
     vetro: [1.1, (t, r) => shards.reduce((m, [at, hz, dc]) => m + ring(t, at, hz, dc) * 0.13, 0) + q(r()) * env(t, 0, 0.05) * 0.8 + w(r()) * env(t, 0, 0.08) * 2],
@@ -65,7 +70,10 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
 }
 
 /** Quanto del nostro suono sintetizzato resta sotto la registrazione: è ciò che dà un carattere a ogni arma. */
-export const BLEND: Record<string, [recorded: number, own: number]> = { fusibile: [0.8, 0.45], schiaccianoci: [0.9, 0.5], abete: [0.85, 0.4], sonaglio: [0.7, 0.55], trifase: [0.75, 0.5], rivettatrice: [0.5, 0.75] };
+export const BLEND: Record<string, [recorded: number, own: number]> = {
+  fusibile: [0.8, 0.45], schiaccianoci: [0.9, 0.5], abete: [0.85, 0.4], sonaglio: [0.7, 0.55], trifase: [0.75, 0.5], rivettatrice: [0.5, 0.75],
+  eliolancia: [0.85, 0.5], fotone: [0.82, 0.45], eliostato: [0.85, 0.45], arco: [0.78, 0.5], accumulatore: [0.75, 0.5],
+};
 
 /** Le registrazioni ritagliate da scripts/risorse.ts: nome e varianti. */
 export function readClips(bin: ArrayBuffer): { hz: number; clips: Map<string, Float32Array[]> } {

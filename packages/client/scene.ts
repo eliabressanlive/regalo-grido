@@ -300,7 +300,8 @@ export class View {
   #cloud = 0;
   readonly #giftGuns: Mesh[] = [];
   readonly #grenadeMesh: InstancedMesh;
-  readonly #gData = new Float32Array(MAX_GRENADES * 4);
+  readonly #rocketMesh: InstancedMesh;
+  readonly #gData = new Float32Array(MAX_GRENADES * 8);
   #gCount = 0;
   readonly #bg = new Float32Array(BITS);
   #signMesh!: Mesh;
@@ -488,6 +489,12 @@ export class View {
     this.#grenadeMesh.count = 0;
     this.#grenadeMesh.visible = false;
     this.scene.add(this.#grenadeMesh);
+    this.#rocketMesh = new InstancedMesh(art.forms.get('x-razzo')!, gunMaterial(art, { ISTANZE: 1 }, { uToWorld: this.#toWorld, uLit: { value: 1.0 }, uWarm: { value: 0.8 }, uGlow: { value: 2.2 } }), MAX_GRENADES);
+    this.#rocketMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.#rocketMesh.frustumCulled = false;
+    this.#rocketMesh.count = 0;
+    this.#rocketMesh.visible = false;
+    this.scene.add(this.#rocketMesh);
     this.scene.add(this.#signMesh = this.#signs());
     this.#trails = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending }), TRAILS);
     this.#trails.setColorAt(0, new Color());
@@ -601,7 +608,7 @@ export class View {
   flash(x: number, y: number, z: number, power: number): void { this.#u.uFlash.value.set(x, y, z, power); }
   setGrenades(count: number, data: Float32Array): void {
     this.#gCount = Math.min(MAX_GRENADES, count);
-    if (this.#gCount > 0) this.#gData.set(data.subarray(0, this.#gCount * 4));
+    if (this.#gCount > 0) this.#gData.set(data.subarray(0, this.#gCount * 8));
   }
   color(i: number, css: string): void { this.#sim.anim.pcolor.set(lin(css), i * 3); }
 
@@ -663,19 +670,37 @@ export class View {
       else if (q.kind === POINT.granate) light(x, y + 0.04, z, 0.026, 1, 0.68, 0.18);
     }
     const gm = this.#grenadeMesh.instanceMatrix.array as Float32Array;
+    const rm = this.#rocketMesh.instanceMatrix.array as Float32Array;
+    let gn = 0, rn = 0;
     for (let k = 0; k < this.#gCount; k++) {
-      const o = k * 4, gx = this.#gData[o]!, gy = this.#gData[o + 1]!, gz = this.#gData[o + 2]!, fuse = this.#gData[o + 3]!;
-      const spin = t * 5.2 + k * 1.7, c = Math.cos(spin) * 1.25, sn = Math.sin(spin) * 1.25, at = k * 16;
-      gm[at] = c; gm[at + 1] = 0; gm[at + 2] = -sn; gm[at + 3] = 0;
-      gm[at + 4] = 0; gm[at + 5] = 1.25; gm[at + 6] = 0; gm[at + 7] = 0;
-      gm[at + 8] = sn; gm[at + 9] = 0; gm[at + 10] = c; gm[at + 11] = 0;
-      gm[at + 12] = gx; gm[at + 13] = gy; gm[at + 14] = gz; gm[at + 15] = 1;
-      const pulse = fuse < 1.0 ? 0.6 + 0.4 * Math.sin(t * 32) : 0.75 + 0.25 * Math.sin(t * 10);
-      light(gx, gy + 0.07, gz, fuse < 1.0 ? 0.055 : 0.036, 1.2 * pulse, (fuse < 0.7 ? 0.25 : 0.65) * pulse, 0.15 * pulse);
+      const o = k * 8, gx = this.#gData[o]!, gy = this.#gData[o + 1]!, gz = this.#gData[o + 2]!, fuse = this.#gData[o + 3]!, kind = this.#gData[o + 4]!;
+      if (kind > 0.5) {
+        const dx = this.#gData[o + 5]!, dy = this.#gData[o + 6]!, dz = this.#gData[o + 7]!;
+        const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz) || 1);
+        const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), at = rn * 16;
+        rm[at] = cy * 1.15; rm[at + 1] = 0; rm[at + 2] = -sy * 1.15; rm[at + 3] = 0;
+        rm[at + 4] = sy * sp * 1.15; rm[at + 5] = cp * 1.15; rm[at + 6] = cy * sp * 1.15; rm[at + 7] = 0;
+        rm[at + 8] = sy * cp * 1.15; rm[at + 9] = -sp * 1.15; rm[at + 10] = cy * cp * 1.15; rm[at + 11] = 0;
+        rm[at + 12] = gx; rm[at + 13] = gy; rm[at + 14] = gz; rm[at + 15] = 1;
+        rn++;
+        light(gx, gy, gz, 0.085, 1.5, 0.72, 0.18);
+      } else {
+        const spin = t * 5.2 + k * 1.7, c = Math.cos(spin) * 1.25, sn = Math.sin(spin) * 1.25, at = gn * 16;
+        gm[at] = c; gm[at + 1] = 0; gm[at + 2] = -sn; gm[at + 3] = 0;
+        gm[at + 4] = 0; gm[at + 5] = 1.25; gm[at + 6] = 0; gm[at + 7] = 0;
+        gm[at + 8] = sn; gm[at + 9] = 0; gm[at + 10] = c; gm[at + 11] = 0;
+        gm[at + 12] = gx; gm[at + 13] = gy; gm[at + 14] = gz; gm[at + 15] = 1;
+        gn++;
+        const pulse = fuse < 1.0 ? 0.6 + 0.4 * Math.sin(t * 32) : 0.75 + 0.25 * Math.sin(t * 10);
+        light(gx, gy + 0.07, gz, fuse < 1.0 ? 0.055 : 0.036, 1.2 * pulse, (fuse < 0.7 ? 0.25 : 0.65) * pulse, 0.15 * pulse);
+      }
     }
-    this.#grenadeMesh.count = this.#gCount;
-    this.#grenadeMesh.visible = this.#gCount > 0;
-    if (this.#gCount > 0) this.#grenadeMesh.instanceMatrix.needsUpdate = true;
+    this.#grenadeMesh.count = gn;
+    this.#grenadeMesh.visible = gn > 0;
+    if (gn > 0) this.#grenadeMesh.instanceMatrix.needsUpdate = true;
+    this.#rocketMesh.count = rn;
+    this.#rocketMesh.visible = rn > 0;
+    if (rn > 0) this.#rocketMesh.instanceMatrix.needsUpdate = true;
     for (let a = 0; a < 2; a++) if (f[S.trapT + a]! > 0) { // la scarica riempie la stanza, da una parete all'altra
       const r = this.#trapRooms[a]!;
       for (let k = 0; k < 40; k++) {
@@ -874,7 +899,7 @@ export class View {
   warm(weapon: { scene: Scene; camera: PerspectiveCamera; warm(all: boolean): void }): void {
     weapon.warm(true);
     const [tx, tz] = this.#map.tree;
-    this.#bodies.count = this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = 1;
+    this.#bodies.count = this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = this.#rocketMesh.count = 1;
     for (const m of this.#foes) { m.count = 1; m.visible = true; }
     this.#tBones.needsUpdate = true;
     for (const o of this.scene.children) o.visible = true;

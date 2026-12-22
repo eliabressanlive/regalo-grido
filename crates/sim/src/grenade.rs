@@ -21,11 +21,29 @@ pub fn spawn(w: &mut World, owner: usize, x: f32, y: f32, z: f32, vx: f32, vy: f
     let slot = (0..MAX_GRENADES)
         .find(|&k| w.grenades[k].fuse <= 0.0)
         .unwrap_or_else(|| (0..MAX_GRENADES).min_by(|&a, &b| w.grenades[a].fuse.total_cmp(&w.grenades[b].fuse)).unwrap_or(0));
-    w.grenade_seq = w.grenade_seq.wrapping_add(1);
+    w.grenade_seq = (w.grenade_seq + 1) & 0x7f;
     if w.grenade_seq == 0 {
         w.grenade_seq = 1;
     }
-    w.grenades[slot] = Grenade { x, y, z, vx, vy, vz, fuse: fuse.max(DT), owner: owner as u32, id: w.grenade_seq, bounce_cd: 0.0 };
+    w.grenades[slot] = Grenade {
+        x, y, z, vx, vy, vz, fuse: fuse.max(DT), owner: owner as u32, id: w.grenade_seq, bounce_cd: 0.0,
+        kind: 0, dmg: w.cfg.grenade_dmg, radius: w.cfg.grenade_radius,
+    };
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_rocket(w: &mut World, owner: usize, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, radius: f32, dmg: f32) {
+    let slot = (0..MAX_GRENADES)
+        .find(|&k| w.grenades[k].fuse <= 0.0)
+        .unwrap_or_else(|| (0..MAX_GRENADES).min_by(|&a, &b| w.grenades[a].fuse.total_cmp(&w.grenades[b].fuse)).unwrap_or(0));
+    w.grenade_seq = (w.grenade_seq + 1) & 0x7f;
+    if w.grenade_seq == 0 {
+        w.grenade_seq = 1;
+    }
+    w.grenades[slot] = Grenade {
+        x, y, z, vx, vy, vz, fuse: 3.2, owner: owner as u32, id: w.grenade_seq, bounce_cd: 0.0,
+        kind: 1, dmg, radius,
+    };
 }
 
 pub fn tick(w: &mut World) {
@@ -40,6 +58,57 @@ pub fn tick(w: &mut World) {
         let mut g = w.grenades[k];
         g.fuse -= DT;
         g.bounce_cd = (g.bounce_cd - DT).max(0.0);
+
+        if g.kind == 1 {
+            // Razzo dritto senza gravità: esplode al primo urto con muri, pavimenti, soffitti o nemici.
+            let mut hit = g.fuse <= 0.0;
+            for _ in 0..2 {
+                if hit {
+                    break;
+                }
+                let spd = (g.vx * g.vx + g.vy * g.vy + g.vz * g.vz).sqrt().max(0.01);
+                let d = [g.vx / spd, g.vy / spd, g.vz / spd];
+                let step = spd * h;
+                let wall = ray::map(&w.map, [g.x, g.y, g.z], d, step + 0.14);
+                if wall <= step + 0.12 {
+                    let t = (wall - 0.08).max(0.0);
+                    g.x += d[0] * t;
+                    g.y += d[1] * t;
+                    g.z += d[2] * t;
+                    hit = true;
+                    break;
+                }
+                g.x += g.vx * h;
+                g.y += g.vy * h;
+                g.z += g.vz * h;
+                if g.y <= 0.08 || g.y >= 2.0 * FLOOR - 0.08 {
+                    g.y = g.y.clamp(0.08, 2.0 * FLOOR - 0.08);
+                    hit = true;
+                    break;
+                }
+                for e in 0..MAX_ENEMIES {
+                    if w.en.state[e] == st::FREE {
+                        continue;
+                    }
+                    let (ex, ey, ez) = (w.en.x[e], w.en.y[e], w.en.z[e]);
+                    let rad = if w.en.kind[e] == kind::ZAMPOGNARO { 0.62 } else { 0.45 };
+                    let top = if w.en.kind[e] == kind::ZAMPOGNARO { 2.2 } else { 1.9 };
+                    if g.y >= ey - 0.1 && g.y <= ey + top && (g.x - ex).hypot(g.z - ez) <= rad {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if hit {
+                g.fuse = 0.0;
+                w.grenades[k] = g;
+                detonate_at(w, g.owner as usize, g.x, g.y, g.z, g.radius, g.dmg, 3.2, 45.0);
+            } else {
+                w.grenades[k] = g;
+            }
+            continue;
+        }
+
         g.vy -= site::GRAVITY * DT;
 
         let mut bounced = 0.0f32;
@@ -161,9 +230,15 @@ pub fn tick(w: &mut World) {
 }
 
 pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
+    let c = w.cfg;
+    detonate_at(w, owner, x, y, z, c.grenade_radius, c.grenade_dmg, c.grenade_self_radius, c.grenade_self_dmg);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: f32, base_dmg: f32, self_radius: f32, self_dmg: f32) {
     w.event(ev::BOOM, owner as u32, 0, x, y, z);
     let o = [x, y + 0.15, z];
-    let r = w.cfg.grenade_radius.max(0.1);
+    let r = radius.max(0.1);
     let c = w.cfg;
 
     for e in 0..MAX_ENEMIES {
@@ -185,7 +260,7 @@ pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
             continue;
         }
         let falloff = 1.0 - (d / r) * 0.75;
-        let dmg = c.grenade_dmg * falloff;
+        let dmg = base_dmg * falloff;
         let resist = if w.en.kind[e] == kind::ZAMPOGNARO { 0.45 } else { 1.0 };
         let l = (ex - x).hypot(ez - z).max(0.1);
         w.en.vx[e] += (ex - x) / l * 7.5 * falloff * resist;
@@ -212,10 +287,10 @@ pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
         }
     }
 
-    // Danno solo a chi la lancia, mai ai compagni.
-    if owner < MAX_PLAYERS && w.players[owner].alive == life::UP {
+    // Danno solo a chi la lancia/spara, mai ai compagni.
+    if owner < MAX_PLAYERS && w.players[owner].alive == life::UP && self_dmg > 0.0 {
         let p = w.players[owner];
-        let self_r = c.grenade_self_radius.max(0.1);
+        let self_r = self_radius.max(0.1);
         let (dx, dy, dz) = (p.x - o[0], p.y + 0.9 - o[1], p.z - o[2]);
         let d = (dx * dx + dy * dy + dz * dz).sqrt();
         if d < self_r {
@@ -225,7 +300,7 @@ pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
                 ray::map(&w.map, o, v.map(|a| a / l), l) >= l - 0.15
             };
             if d < 0.6 || clear(p.y + 0.9) || clear(p.y + 1.5) {
-                let dmg = c.grenade_self_dmg * (1.0 - d / self_r);
+                let dmg = self_dmg * (1.0 - d / self_r);
                 if dmg >= 1.0 {
                     enemy::strike_dmg(w, owner, x, z, dmg);
                 }

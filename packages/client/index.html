@@ -721,6 +721,20 @@
   #segno { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; stroke: #fff; stroke-width: 2.5; fill: none; opacity: 0; }
   #centro[data-colpo] + #segno { opacity: 1; } #centro[data-colpo=testa] + #segno { stroke: #ffd35c; stroke-width: 4; }
   #centro[data-colpo=uccisione] + #segno { stroke: #ff6a55; stroke-width: 4; transform: scale(1.45); }
+  #ottica {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    background:
+      radial-gradient(circle at 50% 50%, transparent 28%, rgba(4, 10, 18, 0.94) 31%, rgba(2, 5, 10, 0.99) 62%),
+      linear-gradient(rgba(92, 225, 255, 0.55), rgba(92, 225, 255, 0.55)) center / 56vmin 1px no-repeat,
+      linear-gradient(rgba(92, 225, 255, 0.55), rgba(92, 225, 255, 0.55)) center / 1px 56vmin no-repeat;
+  }
+  #ottica::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 56vmin; height: 56vmin;
+    transform: translate(-50%, -50%); border-radius: 50%;
+    border: 2px solid rgba(92, 225, 255, 0.55);
+    box-shadow: inset 0 0 28px rgba(92, 225, 255, 0.16);
+  }
+  #ottica i { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #ffdb6e; box-shadow: 0 0 8px #ffdb6e; }
   #direzione { position: absolute; left: 50%; top: 50%; width: 0; height: 0; } #direzione::before { content: ""; position: absolute; left: -46px; top: -150px; width: 92px; height: 16px; border-top: 7px solid #ff6a55d9; border-radius: 50%; }
   #azione { position: absolute; inset: auto 0 27%; margin: auto; width: fit-content; padding: .35rem .8rem; background: #0c1824cc; border-radius: 4px; }
   #azione i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--ambra); transform-origin: left; transform: scaleX(var(--fatto, 0)); }
@@ -881,6 +895,7 @@
   <div id="arma"><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span><div id="granate" aria-label="Palline esplosive"><i></i><i></i><i></i><i></i></div></div>
   <ul id="guadagni"></ul>
   <div id="fiato"><i></i></div>
+  <div id="ottica" hidden><i></i></div>
   <div id="centro"><b></b><b></b><b></b><b></b></div>
   <div id="miccia" hidden><i></i></div>
   <svg id="segno" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 2l6 6M24 2l-6 6M2 24l6-6M24 24l-6-6"/></svg>

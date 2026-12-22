@@ -4,7 +4,7 @@ import { buildMap, type GameMap, type MapJson } from './mappa.ts';
 export const MAX_PLAYERS = 6;
 export const MAX_ENEMIES = 32;
 export const MAX_GRENADES = 8;
-export const GRENADE_WORDS = 10;
+export const GRENADE_WORDS = 13;
 export const TICK_HZ = 60;
 export const EYE = 1.65;
 export const EYE_DOWN = 0.6;
@@ -75,7 +75,8 @@ const CFG = {
 } as const;
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
   'ricarica', 'automatica', 'gittata', 'spinta', 'costo', 'costoMunizioni', 'rinculo',
-  'raffica', 'tempoRaffica', 'perfora', 'inchioda', 'cono', 'rallenta', 'solare', 'pacco'] as const;
+  'raffica', 'tempoRaffica', 'perfora', 'inchioda', 'cono', 'rallenta', 'solare', 'pacco',
+  'esplosione', 'razzo', 'catena'] as const;
 
 export type WeaponCfg = { id: string; nome: string } & Record<(typeof WEAPON)[number], number>;
 export type GameCfg = { [S in keyof typeof CFG]: Record<(typeof CFG)[S][number], number> };
@@ -163,7 +164,7 @@ export class Sim {
     const values = (Object.keys(CFG) as (keyof typeof CFG)[]).flatMap((s) => CFG[s].map((k) => number((cfg.gioco[s] as Record<string, number>)[k], `${s}.${k}`)));
     if (values.length * 4 !== o.weapons - o.cfg) throw new Error('Cfg: sim.wasm e sim.ts non sono allineati');
     f('cfg', values.length).set(values);
-    const weapons = f('weapons', WEAPON.length * 9);
+    const weapons = f('weapons', WEAPON.length * 16);
     cfg.armi.forEach((a, i) => WEAPON.forEach((k, j) => { weapons[(i + 1) * WEAPON.length + j] = number(a[k], `${a.id}.${k}`); }));
 
     // Mappa.

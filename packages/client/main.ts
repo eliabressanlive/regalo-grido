@@ -338,7 +338,10 @@ function takeAim(): void {
 }
 
 /** Colore della scia; il Mezzogiorno non ne ha, è già un fascio. */
-const TRAIL: Record<string, [number, number, number] | undefined> = { fusibile: [0.9, 0.55, 0.2], schiaccianoci: [0.5, 0.32, 0.14], abete: [1, 0.7, 0.35], sonaglio: [0.75, 0.5, 0.2], trifase: [0.35, 0.7, 1], rivettatrice: [0.5, 0.55, 0.6], puntale: [1, 0.8, 0.3] };
+const TRAIL: Record<string, [number, number, number] | undefined> = {
+  fusibile: [0.9, 0.55, 0.2], schiaccianoci: [0.5, 0.32, 0.14], abete: [1, 0.7, 0.35], sonaglio: [0.75, 0.5, 0.2], trifase: [0.35, 0.7, 1], rivettatrice: [0.5, 0.55, 0.6], puntale: [1, 0.8, 0.3],
+  eliolancia: [1, 0.55, 0.15], fotone: [0.22, 1.0, 0.48], eliostato: [1, 0.9, 0.5], arco: [0.25, 0.88, 1.0], accumulatore: [1, 0.72, 0.25],
+};
 
 /** Nello stesso frame del clic: vampata, rinculo, suono e impatto, senza attendere il server. */
 function onMyShot(): void {
@@ -355,11 +358,19 @@ function onMyShot(): void {
   const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE);
   const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id];
   let best = 0;
+  let lastArc: [number, number, number] = [mx, my, mz];
   for (let k = 0; k < sim.shotN[0]!; k++) {
     const o = k * 5, kind = sim.shotsU[o + 3]!, sx = sim.shots[o]!, sy = sim.shots[o + 1]!, sz = sim.shots[o + 2]!;
     best = Math.max(best, kind);
-    if (trail && k < 9) view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], w.id === 'puntale' ? 0.16 : 0.06);
-    if (kind === 1 && k < 4 && w.cono === 0) view.puff(sx, sy, sz, 0.34, 0.5, 0.56, 0.62, 0.42, 0.8);
+    if (trail && k < 9) {
+      if (w.id === 'arco' && k > 0) view.trace(lastArc[0], lastArc[1], lastArc[2], sx, sy, sz, 0.25, 0.92, 1.2, 0.12);
+      else view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], w.id === 'puntale' || w.id === 'eliostato' ? 0.18 : w.id === 'fotone' ? 0.11 : 0.06);
+      lastArc = [sx, sy, sz];
+    }
+    if (w.id === 'fotone' && k === 0 && kind > 0) {
+      view.puff(sx, sy, sz, 0.75, 0.25, 1.0, 0.52, 0.65, 0.45);
+      view.burst(sx, sy, sz, 10, 3.8, 0.032, 0.3, 1.6, 0.65, 0.55);
+    } else if (kind === 1 && k < 4 && w.cono === 0) view.puff(sx, sy, sz, 0.34, 0.5, 0.56, 0.62, 0.42, 0.8);
     else if (kind >= 2 && k < 3) view.puff(sx, sy, sz, kind === 3 ? 0.42 : 0.3, 0.72, 0.88, 1, 0.5, 0.45);
     if (kind === 1) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 5, 2.2, 0.016, 0.7, 0.8, 0.9, 0.5);
     else if (kind >= 2) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 6, 3, 0.022, 0.75, 0.92, 1, 0.6);
@@ -537,7 +548,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
   }
 }
 
-const gOut = new Float32Array(MAX_GRENADES * 4);
+const gOut = new Float32Array(MAX_GRENADES * 8);
 let gSparkT = 0;
 const mixAngle = (a: number, b: number, f: number) => { const d = b - a; return a + (d - Math.round(d / TAU) * TAU) * f; };
 
@@ -590,20 +601,27 @@ function interpolate(now: number): void {
   }
   const gA = a * MAX_GRENADES, gB = b * MAX_GRENADES, nA = ring.gCount[a]!, nB = ring.gCount[b]!;
   for (let k = 0; k < nB; k++) {
-    const ib = gB + k, gid = ring.gId[ib]!;
+    const ib = gB + k, gid = ring.gId[ib]!, gkind = ring.gKind[ib]!;
     let gx = ring.gX[ib]!, gy = ring.gY[ib]!, gz = ring.gZ[ib]!, gf = ring.gFuse[ib]!;
+    let dx = 0, dy = 0, dz = -1;
     for (let j = 0; j < nA; j++) {
       const ia = gA + j;
-      if (ring.gId[ia] === gid) {
-        gx = ring.gX[ia]! + (gx - ring.gX[ia]!) * f;
-        gy = ring.gY[ia]! + (gy - ring.gY[ia]!) * f;
-        gz = ring.gZ[ia]! + (gz - ring.gZ[ia]!) * f;
+      if (ring.gId[ia] === gid && ring.gKind[ia] === gkind) {
+        dx = gx - ring.gX[ia]!; dy = gy - ring.gY[ia]!; dz = gz - ring.gZ[ia]!;
+        gx = ring.gX[ia]! + dx * f;
+        gy = ring.gY[ia]! + dy * f;
+        gz = ring.gZ[ia]! + dz * f;
         gf = ring.gFuse[ia]! + (gf - ring.gFuse[ia]!) * f;
         break;
       }
     }
-    gOut[k * 4] = gx; gOut[k * 4 + 1] = gy; gOut[k * 4 + 2] = gz; gOut[k * 4 + 3] = gf;
-    if (now > gSparkT && Math.random() < 0.35) view.burst(gx, gy + 0.06, gz, 1, 1.4, 0.016, 1.7, 0.85, 0.25, 0.22);
+    const at = k * 8;
+    gOut[at] = gx; gOut[at + 1] = gy; gOut[at + 2] = gz; gOut[at + 3] = gf;
+    gOut[at + 4] = gkind; gOut[at + 5] = dx; gOut[at + 6] = dy; gOut[at + 7] = dz;
+    if (gkind === 1) {
+      view.puff(gx, gy, gz, 0.36, 0.88, 0.68, 0.45, 0.36, 0.28);
+      if (now > gSparkT) view.burst(gx, gy, gz, 2, 1.2, 0.025, 1.9, 0.9, 0.25, 0.18);
+    } else if (now > gSparkT && Math.random() < 0.35) view.burst(gx, gy + 0.06, gz, 1, 1.4, 0.016, 1.7, 0.85, 0.25, 0.22);
   }
   if (now > gSparkT) gSparkT = now + 70;
   view.setGrenades(nB, gOut);
@@ -880,9 +898,11 @@ function frame(now: number): void {
     if (mine && w) hands.update(s, pf, pu, base, w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
     view.roll = mine ? hands.roll : 0;
     turnX = turnY = 0;
-    const fov = opt.fov - 14 * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
+    const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;
+    hud.show('ottica', scopeOn);
+    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
-    view.draw(x, feet + eye - landed * 0.07, z, feet, look, pitch + kick, s, mine ? hands : null);
+    view.draw(x, feet + eye - landed * 0.07, z, feet, look, pitch + kick, s, mine && !scopeOn ? hands : null);
     sound.listen(x, feet, z, look);
     groans(s);
     musicBox(s, x, feet, z);

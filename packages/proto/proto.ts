@@ -148,7 +148,8 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
   for (let k = 0; k < MAX_GRENADES; k++) {
     const go = k * GRENADE_WORDS, fuse = sim.grenades[go + 6]!;
     if (fuse <= 0) continue;
-    v.setUint8(o, sim.grenadesU[go + 8]! & 255);
+    const gKind = sim.grenadesU[go + 10]! & 1;
+    v.setUint8(o, (sim.grenadesU[go + 8]! & 0x7f) | (gKind << 7));
     v.setUint16(o + 1, q(sim.grenades[go]!), true);
     v.setUint16(o + 3, q(sim.grenades[go + 1]!), true);
     v.setUint16(o + 5, q(sim.grenades[go + 2]!), true);
@@ -182,6 +183,7 @@ export class SnapRing {
   readonly eHp = new Float32Array(SnapRing.SIZE * MAX_ENEMIES);
   readonly gCount = new Uint8Array(SnapRing.SIZE);
   readonly gId = new Uint8Array(SnapRing.SIZE * MAX_GRENADES);
+  readonly gKind = new Uint8Array(SnapRing.SIZE * MAX_GRENADES);
   readonly gX = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
   readonly gY = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
   readonly gZ = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
@@ -241,7 +243,9 @@ export class SnapRing {
     this.gCount[s] = gn;
     for (let k = 0; k < gn; k++, o += GRENADE_BYTES) {
       const at = s * MAX_GRENADES + k;
-      this.gId[at] = v.getUint8(o);
+      const rawId = v.getUint8(o);
+      this.gId[at] = rawId & 0x7f;
+      this.gKind[at] = rawId >>> 7;
       this.gX[at] = uq(v.getUint16(o + 1, true));
       this.gY[at] = uq(v.getUint16(o + 3, true));
       this.gZ[at] = uq(v.getUint16(o + 5, true));

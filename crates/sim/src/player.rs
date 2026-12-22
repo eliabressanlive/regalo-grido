@@ -283,8 +283,27 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     let spread = base * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim));
     p.bloom += wc.bloom;
 
+    // Lanciarazzi fotovoltaico: proiettile fisico dritto senza gravità.
+    if wc.rocket > 0.0 {
+        if w.m.authority != 0 {
+            let ahead = (ray::map(&w.map, o, f, 0.55) - 0.14).max(0.0);
+            let spd = wc.rocket;
+            grenade::spawn_rocket(
+                w, i,
+                o[0] + f[0] * ahead, o[1] + f[1] * ahead - 0.04, o[2] + f[2] * ahead,
+                f[0] * spd, f[1] * spd, f[2] * spd,
+                wc.splash.max(2.5), wc.damage,
+            );
+            w.stats[i].shots += 1;
+            w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
+        }
+        return;
+    }
+
     let mut damage = [0.0f32; MAX_ENEMIES];
     let mut heads = 0u32;
+    let mut first_hit: Option<(usize, f32, f32, f32)> = None;
+    let mut splash_pos: Option<[f32; 3]> = None;
     if wc.cone > 0.0 {
         for e in 0..MAX_ENEMIES {
             if w.view.state[e] == st::FREE {
@@ -332,13 +351,78 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
             (past, open) = (t, wc.pierce > 1.0);
             damage[who] += through * if kind == 3 { wc.head } else { 1.0 };
             heads |= ((kind == 3) as u32) << who;
+            if first_hit.is_none() {
+                first_hit = Some((who, o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t));
+            }
+            if splash_pos.is_none() {
+                splash_pos = Some([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]);
+            }
             through *= 0.85;
             mark(w, o, d, t, kind, who);
         }
         if open {
             mark(w, o, d, wall, (wall < wc.range) as u32, 0);
+            if splash_pos.is_none() {
+                splash_pos = Some([o[0] + d[0] * wall, o[1] + d[1] * wall, o[2] + d[2] * wall]);
+            }
         }
     }
+
+    // Arco voltaico: rimbalza fino a `chain` nemici vicini entro 4,5 m dall'ultimo colpito.
+    if wc.chain > 0.0
+        && let Some((start_e, sx, sy, sz)) = first_hit
+    {
+        let mut last = (start_e, sx, sy, sz);
+        let mut hit_mask = 1u32 << start_e;
+        let chain_dmg = wc.damage * 0.65;
+        for _ in 0..(wc.chain as usize).min(MAX_ENEMIES) {
+            let mut best = (4.5f32, None);
+            for e in 0..MAX_ENEMIES {
+                if hit_mask >> e & 1 != 0 || w.view.state[e] == st::FREE {
+                    continue;
+                }
+                let (ex, ey, ez) = (w.view.x[e], w.view.y[e] + 1.1, w.view.z[e]);
+                if (ey - last.2).abs() > 2.0 {
+                    continue;
+                }
+                let dist = (ex - last.1).hypot(ez - last.3);
+                if dist < best.0 {
+                    best = (dist, Some((e, ex, ey, ez)));
+                }
+            }
+            let Some((ne, nx, ny, nz)) = best.1 else { break };
+            hit_mask |= 1 << ne;
+            damage[ne] += chain_dmg;
+            if (w.shot_n as usize) < MAX_SHOTS {
+                w.shots[w.shot_n as usize] = Shot { x: nx, y: ny, z: nz, kind: 2, enemy: ne as u32 };
+                w.shot_n += 1;
+            }
+            last = (ne, nx, ny, nz);
+        }
+    }
+
+    // Pistola a raggi gamma: esplosione radiale plasma al punto d'impatto.
+    if wc.splash > 0.0 && wc.rocket == 0.0
+        && let Some(sp) = splash_pos
+    {
+        let r = wc.splash.max(0.2);
+        for e in 0..MAX_ENEMIES {
+            if w.view.state[e] == st::FREE || damage[e] > 0.0 {
+                continue;
+            }
+            let (ex, ey, ez) = (w.view.x[e], w.view.y[e] + 1.0, w.view.z[e]);
+            let (dx, dy, dz) = (ex - sp[0], ey - sp[1], ez - sp[2]);
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            if dist <= r {
+                let d_vec = [dx / dist.max(0.05), dy / dist.max(0.05), dz / dist.max(0.05)];
+                if dist < 0.6 || ray::map(&w.map, sp, d_vec, dist) >= dist - 0.15 {
+                    let falloff = 1.0 - (dist / r) * 0.7;
+                    damage[e] += wc.damage * 0.65 * falloff;
+                }
+            }
+        }
+    }
+
     if w.m.authority == 0 {
         return;
     }

@@ -20,7 +20,7 @@ pub const MAX_ENEMIES: usize = 32;
 pub const MAX_BOXES: usize = 768;
 pub const MAX_OPENINGS: usize = 32;
 pub const MAX_RACKS: usize = 8;
-pub const MAX_WEAPONS: usize = 9;
+pub const MAX_WEAPONS: usize = 16;
 pub const MAX_ZONES: usize = 8;
 pub const MAX_ROOMS: usize = 40;
 pub const MAX_GATES: usize = 32;
@@ -267,6 +267,12 @@ pub struct Weapon {
     pub solar: f32,
     /// Peso nel pacco di Natale.
     pub gift: f32,
+    /// Raggio di esplosione ad area (0 = nessuna).
+    pub splash: f32,
+    /// Velocità del razzo dritto senza gravità (0 = hitscan).
+    pub rocket: f32,
+    /// Numero di salti di arco elettrico verso nemici vicini (0 = nessuno).
+    pub chain: f32,
 }
 
 pub const MOVE: u32 = 1;
@@ -639,6 +645,10 @@ pub struct Grenade {
     pub owner: u32,
     pub id: u32,
     pub bounce_cd: f32,
+    /// 0 = granata/pallina, 1 = razzo dritto senza gravità.
+    pub kind: u32,
+    pub dmg: f32,
+    pub radius: f32,
 }
 
 #[repr(C)]
@@ -932,6 +942,7 @@ pub(crate) mod tests {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
             reload: 1.3, auto: 0.0, range: 60.0, knock: 0.0, cost: 0.0, ammo_cost: 150.0, kick: 0.0,
             burst: 1.0, burst_gap: 0.0, pierce: 1.0, pin: 0.0, cone: 0.0, slow: 0.0, solar: 0.0, gift: 1.0,
+            splash: 0.0, rocket: 0.0, chain: 0.0,
         };
         w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, ..w.weapons[1] };
         let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET, full: MOVE | BULLET, tag: 0 };

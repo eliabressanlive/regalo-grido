@@ -105,6 +105,56 @@ export const STYLES: Record<string, Style> = {
     hip: [0.13, -0.115, -0.34], aim: 0, low: 0.03, tip: [-0.335, -0.07], right: fist(-0.166, 0.034, 0.22), left: under(-0.148, -0.19, -0.6), grip: 0.3,
     kick: [0.22, 0.7, 0.9, 0.6], spring: [260, 16], flash: { color: '#ffc46a', size: 0.12, jets: 0, smoke: 0 }, pivot: { 1: [-0.036, -0.034, 0], 2: [0.036, -0.034, 0] },
   },
+  eliolancia: {
+    hip: [0.155, -0.125, -0.34], aim: -0.05, low: 0.088, tip: [-0.56, -0.042], right: fist(-0.145, 0.04, 0.24), left: under(-0.118, -0.25, -0.65), grip: 0.2,
+    kick: [4.2, 17, 2.4, 5.2], spring: [155, 13.5], flash: { color: '#ff8828', size: 0.26, jets: 4, smoke: 4 },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.16, -0.03, 0.01, 0.04, 0.42, 0.22, -0.26], [0.64, -0.035, 0.01, 0.04, 0.36, 0.24, -0.24], [0.76, -0.015, 0.02, 0.02, 0.18, 0.1, -0.08], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.118, -0.25, 0.42, -0.65, Math.PI, 0.2], [0.26, ...POCKET], [0.54, -0.01, -0.06, -0.44, 0.5, -0.3, 2.1, 0.9], [0.72, -0.01, -0.08, -0.36, 0.45, -0.4, 2.3, 0.6], [1, 0, -0.118, -0.25, 0.42, -0.65, Math.PI, 0.2]],
+      parts: { 2: [[0, ...DOWN], [0.46, ...DOWN], [0.52, 0, 0, -0.22, 0, 0, 0], [0.72, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.14, 'leva', 0.7, 0.75], [0.58, 'fucile-dentro', 0.85, 0.82], [0.78, 'canne-chiudi', 0.85, 0.85]], drop: 0.78,
+    },
+  },
+  fotone: {
+    hip: [0.118, -0.095, -0.34], aim: -0.06, low: 0.004, tip: [-0.24, -0.032], right: fist(-0.144, 0.03, 0.28), left: [-0.014, -0.15, 0.02, 0.1, -0.32, 1.85], grip: 1,
+    kick: [1.9, 10.5, 1.8, 3.2], spring: [300, 19.5], cycle: { travel: 0.026, time: 0.11 }, flash: { color: '#38ff7a', size: 0.15, jets: 3, smoke: 1 },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.16, -0.02, 0.02, 0.03, 0.4, 0.22, -0.46], [0.56, -0.02, 0.02, 0.03, 0.36, 0.22, -0.44], [0.72, -0.01, 0.01, 0.02, 0.2, 0.08, -0.18], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, -0.014, -0.15, 0.02, 0.1, -0.32, 1.85, 1], [0.28, ...POCKET], [0.56, -0.008, -0.22, 0.05, 0.3, -0.2, 2.5, 1], [0.8, -0.014, -0.15, 0.02, 0.1, -0.32, 1.85, 1], [1, -0.014, -0.15, 0.02, 0.1, -0.32, 1.85, 1]],
+      parts: { 2: [[0, 0, 0, 0, 0, 0, 0], [0.14, 0, 0, 0, 0, 0, 0], [0.3, 0, -0.3, 0.08, 0.4, 0, 0], [0.301, ...DOWN], [0.42, ...DOWN], [0.56, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.14, 'mag-fuori', 0.65, 1.15], [0.55, 'mag-dentro', 0.8, 1.12], [0.76, 'scatto', 0.75, 1.25]], drop: 0.74,
+    },
+  },
+  eliostato: {
+    hip: [0.128, -0.11, -0.29], aim: 0.05, low: 0.028, tip: [-0.67, -0.035], right: fist(-0.132, 0.085, 0.34), left: under(-0.085, -0.28, -0.7), grip: 0.15,
+    kick: [3.2, 13.5, 1.4, 3.8], spring: [210, 16], flash: { color: '#ffe690', size: 0.18, jets: 3, smoke: 2 },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.14, -0.03, 0, 0.03, 0.3, 0.16, 0.25], [0.55, -0.03, -0.01, 0.03, 0.26, 0.18, 0.22], [0.76, -0.015, 0, 0.02, 0.14, 0.06, 0.1], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.085, -0.28, 0.42, -0.7, Math.PI, 0.15], [0.28, ...POCKET], [0.56, -0.02, -0.16, -0.14, 0.4, -0.5, 2.5, 0.9], [0.82, 0, -0.085, -0.28, 0.42, -0.7, Math.PI, 0.15], [1, 0, -0.085, -0.28, 0.42, -0.7, Math.PI, 0.15]],
+      parts: { 2: [[0, 0, 0, 0, 0, 0, 0], [0.14, 0, 0, 0, 0, 0, 0], [0.28, 0, -0.34, 0.08, 0.3, 0, 0], [0.281, ...DOWN], [0.42, ...DOWN], [0.56, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.12, 'fucile-fuori', 0.7, 0.85], [0.54, 'fucile-dentro', 0.85, 0.85], [0.78, 'otturatore', 0.8, 0.92]], drop: 0.78,
+    },
+  },
+  arco: {
+    hip: [0.125, -0.105, -0.3], aim: 0.02, low: 0.032, tip: [-0.5, -0.036], right: fist(-0.14, 0.04, 0.25), left: under(-0.095, -0.27, -0.72), grip: 0.15,
+    kick: [1.35, 4.8, 1.5, 2.5], spring: [310, 21], cycle: { travel: 0.028, time: 0.09 }, flash: { color: '#40e0ff', size: 0.14, jets: 4, smoke: 1 },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.14, -0.03, 0.015, 0.02, 0.32, 0.2, -0.38], [0.56, -0.035, 0.015, 0.02, 0.28, 0.22, -0.35], [0.78, -0.015, 0, 0.02, 0.14, 0.06, 0.08], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.095, -0.27, 0.42, -0.72, Math.PI, 0.15], [0.28, ...POCKET], [0.56, -0.01, -0.18, -0.14, 0.4, -0.5, 2.4, 0.9], [0.82, 0, -0.095, -0.27, 0.42, -0.72, Math.PI, 0.15], [1, 0, -0.095, -0.27, 0.42, -0.72, Math.PI, 0.15]],
+      parts: { 2: [[0, 0, 0, 0, 0, 0, 0], [0.14, 0, 0, 0, 0, 0, 0], [0.28, 0, -0.35, 0.08, 0.4, 0, 0], [0.281, ...DOWN], [0.42, ...DOWN], [0.56, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.12, 'fucile-fuori', 0.65, 1.15], [0.54, 'incastro', 0.85, 1.1], [0.78, 'scatto', 0.75, 1.25]], drop: 0.78,
+    },
+  },
+  accumulatore: {
+    hip: [0.14, -0.12, -0.32], aim: 0.01, low: 0.044, tip: [-0.585, -0.042], right: fist(-0.15, 0.05, 0.22), left: under(-0.125, -0.24, -0.65), grip: 0.2,
+    kick: [1.55, 3.6, 1.6, 2.1], spring: [360, 20], flash: { color: '#ffb840', size: 0.13, jets: 3, smoke: 2 }, pivot: { 1: [0, -0.042, -0.4] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.12, 0.03, 0.02, 0.02, 0.18, -0.32, 0.26], [0.58, 0.035, 0.01, 0.02, 0.15, -0.34, 0.28], [0.8, 0.01, 0, 0.03, 0.1, 0, 0], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, 0, -0.125, -0.24, 0.42, -0.65, Math.PI, 0.2], [0.28, ...POCKET], [0.58, -0.08, -0.12, -0.12, 0.3, -0.65, 1.8, 0.9], [0.84, 0, -0.125, -0.24, 0.42, -0.65, Math.PI, 0.2], [1, 0, -0.125, -0.24, 0.42, -0.65, Math.PI, 0.2]],
+      parts: { 2: [[0, 0, 0, 0, 0, 0, 0], [0.14, 0, 0, 0, 0, 0, 0], [0.28, -0.14, -0.32, 0.1, 1.2, 0.3, 0], [0.281, ...DOWN], [0.42, ...DOWN], [0.58, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.12, 'incastro', 0.7, 0.78], [0.56, 'incastro', 0.85, 0.72], [0.8, 'leva', 0.8, 0.85]], drop: 0.8,
+    },
+  },
 };
 
 /** Valori della traccia all'istante `t`. */
@@ -193,7 +243,7 @@ export class Hands {
   // Stato delle molle: rinculo (z, su, lato, rollio), inerzia dello sguardo, appoggio a terra.
   readonly #back = new Spring(); readonly #up = new Spring(); readonly #side = new Spring(); readonly #tilt = new Spring();
   readonly #swayX = new Spring(); readonly #swayY = new Spring(); readonly #drop = new Spring(); readonly #lean = new Spring();
-  #since = 9; #flashT = 0; #step = 0; #run = 0; #idle = 0; #heat = 0; #open = 0;
+  #since = 9; #flashT = 0; #step = 0; #run = 0; #idle = 0; #heat = 0; #open = 0; #spin = 0; #spinV = 0;
   #reloadT = 0; #reloadMax = 1; #lastId = -1; #air = false; #ejected = true; #pull = 0; #seen = 0; #cookVis = 0;
   readonly #t = new Float32Array(8);
   readonly #m = new Matrix4(); readonly #n = new Matrix4(); readonly #e = new Euler(0, 0, 0, 'YXZ'); readonly #q = new Quaternion(); readonly #p = new Vector3(); readonly #s = new Vector3(1, 1, 1);
@@ -358,6 +408,15 @@ export class Hands {
       // Le celle si aprono a ventaglio mentre spara.
       this.#open += ((this.#since < 0.16 ? 1 : 0.3 + aim * 0.2) - this.#open) * Math.min(1, dt * 12);
       this.#place(1, s, 0, 0, 0, 0, 0, (1 - this.#open) * 1.25); this.#place(2, s, 0, 0, 0, 0, 0, (this.#open - 1) * 1.25);
+    }
+    if (id >= 0 && s === STYLES.accumulatore) {
+      // Fascio di 6 canne rotanti: accelera mentre si spara e decelera per inerzia.
+      this.#spinV += ((this.#since < 0.12 ? 22 : 0) - this.#spinV) * Math.min(1, dt * (this.#since < 0.12 ? 18 : 3.2));
+      this.#spin = (this.#spin + this.#spinV * dt) % (Math.PI * 2);
+      this.#place(1, s, 0, 0, 0, 0, 0, this.#spin);
+    }
+    if (id >= 0 && s === STYLES.eliolancia && !on && mag === 0) {
+      this.#place(2, s, ...DOWN);
     }
     if (on && rel.parts) for (const key in rel.parts) { const i = Number(key); sample(rel.parts[i]!, rt, t); if (i !== 1 || rt < 0.99) this.#place(i, s, t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!); }
     if (this.#pull > 0) parts[3]!.makeTranslation(0, 0, 0.006 * Math.min(1, this.#pull * 1.6));

@@ -1,7 +1,46 @@
 // Le otto armi di REGALO-GRIDO, disegnate qui: profili, smussi, parti mobili e ombre di contatto.
 // Si calcola tutto quando si costruisce il gioco. Canna lungo -Z, linea di mira a y = 0, metri.
+import { readFileSync } from 'node:fs';
 import { BufferAttribute, BufferGeometry, BoxGeometry, CatmullRomCurve3, Color, ExtrudeGeometry, LatheGeometry, Matrix4, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3 } from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+interface ExtraGun { pos: Float32Array; nor: Float32Array; mat: Uint8Array }
+function loadExtraGuns(): Map<string, ExtraGun> {
+  const buf = readFileSync('assets/armi-extra.bin');
+  const hlen = buf.readUInt32LE(0);
+  const info = JSON.parse(buf.subarray(4, 4 + hlen).toString('utf8')) as { modelli: { nome: string; v: number }[] };
+  let at = 4 + hlen;
+  const skip = (bytes: number) => { const from = at; at += bytes + ((4 - (bytes % 4)) % 4); return from; };
+  const map = new Map<string, ExtraGun>();
+  for (const m of info.modelli) {
+    const pAt = skip(m.v * 12), pos = new Float32Array(buf.buffer.slice(buf.byteOffset + pAt, buf.byteOffset + pAt + m.v * 12));
+    const nAt = skip(m.v * 12), nor = new Float32Array(buf.buffer.slice(buf.byteOffset + nAt, buf.byteOffset + nAt + m.v * 12));
+    const mAt = skip(m.v), mat = new Uint8Array(buf.buffer.slice(buf.byteOffset + mAt, buf.byteOffset + mAt + m.v));
+    map.set(m.nome, { pos, nor, mat });
+  }
+  return map;
+}
+const EXTRA = loadExtraGuns();
+/** Estrae i triangoli di un gruppo di materiali dal modello CC0 Quaternius, posizionati rispetto all'impugnatura. */
+function extraPart(name: string, mats: number[], x: number, y: number, z: number, scale = 1, rot?: Turn): BufferGeometry {
+  const m = EXTRA.get(name)!;
+  const pos: number[] = [], nor: number[] = [];
+  for (let i = 0; i < m.mat.length; i += 3) {
+    if (!mats.includes(m.mat[i]!)) continue;
+    for (let k = 0; k < 3; k++) {
+      const vi = (i + k) * 3;
+      pos.push(m.pos[vi]! * scale, m.pos[vi + 1]! * scale, m.pos[vi + 2]! * scale);
+      nor.push(m.nor[vi]!, m.nor[vi + 1]!, m.nor[vi + 2]!);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
+  if (rot?.rx) g.rotateX(rot.rx);
+  if (rot?.ry) g.rotateY(rot.ry);
+  if (rot?.rz) g.rotateZ(rot.rz);
+  return g.translate(x, y, z);
+}
 
 /** Strati di `superfici.webp`, più due materiali senza trama. */
 export const MAT = { acciaio: 0, nero: 1, rame: 2, vernice: 3, ruggine: 4, noce: 5, cuoio: 6, maglia: 7, vetro: 8, liscio: 9 } as const;
@@ -234,6 +273,102 @@ const DESIGN: Record<string, (f: Forge) => void> = {
       .add('nero', DARK, {}, box(0.04, 0.026, 0.07, 0, -0.115, -0.19, { r: 0.008 }), box(0.004, 0.02, 0.007, 0, -0.012, -0.236, { r: 0.001 }))
       .add('cuoio', '#1c1a1a', { w: 0 }, wire([[0.024, -0.09, 0.05], [0.05, -0.1, 0.09], [0.06, -0.16, 0.1], [0.03, -0.24, 0.12]], 0.007, 10));
     trigger(f, -0.112, -0.028, DARK);
+  },
+  // Lanciarazzi fotovoltaico: corpo CC0 Quaternius Grenade_1 + condensatori solari + testata ambra.
+  eliolancia(f) {
+    const ox = 0, oy = -0.075, oz = -0.16;
+    f.add('nero', '#252c33', {}, extraPart('eliolancia', [0], ox, oy, oz, 1.02))
+      .add('acciaio', '#6c7680', {}, extraPart('eliolancia', [1], ox, oy, oz, 1.02))
+      .add('vernice', '#d8dbe0', {}, extraPart('eliolancia', [2], ox, oy, oz, 1.02))
+      .add('vernice', '#e07a1c', {}, extraPart('eliolancia', [3], ox, oy, oz, 1.02))
+      // Pannelli fotovoltaici laterali con cornice alluminio.
+      .add('vetro', '#16316b', { g: 0.14 }, box(0.012, 0.068, 0.24, -0.062, -0.045, -0.21, { r: 0.002 }), box(0.012, 0.068, 0.24, 0.062, -0.045, -0.21, { r: 0.002 }))
+      .add('acciaio', '#c8ced2', {}, box(0.016, 0.074, 0.008, -0.062, -0.045, -0.33), box(0.016, 0.074, 0.008, -0.062, -0.045, -0.09), box(0.016, 0.074, 0.008, 0.062, -0.045, -0.33), box(0.016, 0.074, 0.008, 0.062, -0.045, -0.09))
+      // Bobina di rame attorno al tubo di lancio e mirino ottico semplice.
+      .add('rame', COPPER, {}, turn([[-0.44, 0.042], [-0.43, 0.05], [-0.415, 0.05], [-0.405, 0.042]], 0, -0.042, { n: 20 }), turn([[-0.38, 0.042], [-0.37, 0.05], [-0.355, 0.05], [-0.345, 0.042]], 0, -0.042, { n: 20 }))
+      // Testata del razzo caricata nella volata (parte 2: scompare a caricatore vuoto / rientra in ricarica).
+      .add('vetro', '#ff9824', { p: 2, g: 1.25 }, turn([[-0.56, 0], [-0.525, 0.022], [-0.49, 0.032], [-0.46, 0.032]], 0, -0.042, { n: 18 }))
+      .add('nero', DARK, {}, box(0.004, 0.02, 0.008, 0, 0.002, -0.45, { r: 0.001 }), box(0.022, 0.005, 0.01, 0, -0.004, -0.08, { r: 0.001 }))
+      .add('vetro', '#ffb840', { g: 1.1 }, ball(0.0025, 0, 0.01, -0.45));
+  },
+  // Razzo in volo dell'Eliolancia.
+  'x-razzo'(f) {
+    f.add('nero', '#252c33', {}, extraPart('x-razzo', [0], 0, 0, 0, 1.05))
+      .add('acciaio', '#8f98a0', {}, extraPart('x-razzo', [1], 0, 0, 0, 1.05))
+      .add('vernice', '#e07a1c', {}, extraPart('x-razzo', [2, 3], 0, 0, 0, 1.05))
+      .add('vetro', '#ff9c2a', { g: 1.6 }, ball(0.028, 0, 0, 0.145, 1.0))
+      .add('vetro', '#ffe07a', { g: 1.3 }, turn([[-0.18, 0], [-0.13, 0.02], [-0.08, 0.028]], 0, 0, { n: 14 }));
+  },
+  // Pistola a raggi gamma fotovoltaica: base CC0 Quaternius Pistol_2 + celle tripla giunzione + nucleo verde gamma.
+  fotone(f) {
+    const ox = 0, oy = -0.078, oz = -0.1;
+    f.add('nero', '#1f2826', {}, extraPart('fotone', [0], ox, oy, oz, 1.04))
+      .add('acciaio', '#7e8c84', {}, extraPart('fotone', [1], ox, oy, oz, 1.04))
+      .add('vernice', '#cfd6d2', {}, extraPart('fotone', [2], ox, oy, oz, 1.04))
+      .add('vernice', '#22b85e', {}, extraPart('fotone', [3], ox, oy, oz, 1.04))
+      // Nucleo gamma incandescente lungo la canna superiore.
+      .add('vetro', '#38ff7a', { g: 1.3 }, turn([[-0.22, 0.015], [-0.21, 0.022], [-0.06, 0.022], [-0.05, 0.015]], 0, -0.032, { n: 16 }))
+      // Anelli in rame di concentrazione gamma (parte 1: rinculo rapido).
+      .add('rame', COPPER, { p: 1 }, ...[-0.2, -0.145, -0.09].map((z) => turn([[z - 0.008, 0.02], [z - 0.005, 0.027], [z + 0.005, 0.027], [z + 0.008, 0.02]], 0, -0.032, { n: 18 })))
+      // Mini celle fotovoltaiche sui lati.
+      .add('vetro', '#16316b', { g: 0.1 }, box(0.008, 0.022, 0.095, -0.03, -0.048, -0.11, { r: 0.001 }), box(0.008, 0.022, 0.095, 0.03, -0.048, -0.11, { r: 0.001 }))
+      // Cella/batteria rimovibile sotto il calcio (parte 2).
+      .add('vetro', '#44ff88', { p: 2, g: 1.1 }, box(0.022, 0.065, 0.028, 0, -0.138, 0.012, { r: 0.004, rx: -0.18 }))
+      .add('vetro', '#78ffaa', { g: 1.1 }, ball(0.0022, 0, -0.002, -0.22));
+  },
+  // Fucile da cecchino a concentrazione solare: base CC0 Quaternius Sniper_1 + ottica solare + guide rame.
+  eliostato(f) {
+    const ox = 0, oy = -0.088, oz = -0.22;
+    f.add('nero', '#222830', {}, extraPart('eliostato', [0], ox, oy, oz, 1.0))
+      .add('acciaio', '#9098a0', {}, extraPart('eliostato', [1], ox, oy, oz, 1.0))
+      .add('vernice', '#e4dfd2', {}, extraPart('eliostato', [2], ox, oy, oz, 1.0))
+      .add('vernice', '#c89b2c', {}, extraPart('eliostato', [3], ox, oy, oz, 1.0))
+      // Canna a concentrazione con anelli d'oro e nucleo solare.
+      .add('vetro', '#ffdc6b', { g: 0.9 }, rod(0.009, -0.66, -0.22, 0, -0.035, 14))
+      .add('rame', BRASS, {}, ...[-0.6, -0.49, -0.38].map((z) => turn([[z - 0.01, 0.013], [z - 0.006, 0.02], [z + 0.006, 0.02], [z + 0.01, 0.013]], 0, -0.035, { n: 16 })))
+      // Specchi/celle fotovoltaiche lungo l'asta anteriore.
+      .add('vetro', '#16316b', { g: 0.14 }, box(0.008, 0.038, 0.24, -0.032, -0.04, -0.36, { r: 0.001 }), box(0.008, 0.038, 0.24, 0.032, -0.04, -0.36, { r: 0.001 }))
+      // Ottica parabolica solare superiore (lente azzurra brillante).
+      .add('nero', DARK, {}, turn([[-0.24, 0.025], [-0.23, 0.028], [-0.04, 0.028], [-0.03, 0.022]], 0, 0.034, { n: 22 }))
+      .add('vetro', '#5ce1ff', { g: 0.7 }, rod(0.022, -0.242, -0.232, 0, 0.034, 18))
+      // Caricatore a cella solare (parte 2).
+      .add('vetro', '#ffd466', { p: 2, g: 0.75 }, box(0.024, 0.075, 0.042, 0, -0.11, -0.12, { r: 0.004 }));
+  },
+  // Fucile ad arco voltaico 1500V DC: base CC0 Quaternius AR_5 + condensatori Tesla + bobine rame + arco ciano.
+  arco(f) {
+    const ox = 0, oy = -0.088, oz = -0.16;
+    f.add('nero', '#1d242c', {}, extraPart('arco', [0], ox, oy, oz, 1.0))
+      .add('acciaio', '#8a98a4', {}, extraPart('arco', [1], ox, oy, oz, 1.0))
+      .add('vernice', '#d4e2ea', {}, extraPart('arco', [2], ox, oy, oz, 1.0))
+      .add('vernice', '#1ea6d8', {}, extraPart('arco', [3], ox, oy, oz, 1.0))
+      // Due rebbi emettitori anteriori e nucleo plasma ciano.
+      .add('acciaio', STEEL, {}, box(0.01, 0.016, 0.16, -0.028, -0.036, -0.45, { r: 0.002 }), box(0.01, 0.016, 0.16, 0.028, -0.036, -0.45, { r: 0.002 }))
+      .add('vetro', '#40e0ff', { g: 1.45 }, rod(0.011, -0.49, -0.22, 0, -0.036, 12))
+      // Bobine Tesla di rame (parte 1: rinculo).
+      .add('rame', COPPER, { p: 1 }, ...[-0.36, -0.31, -0.26].map((z) => turn([[z - 0.009, 0.022], [z - 0.005, 0.032], [z + 0.005, 0.032], [z + 0.009, 0.022]], 0, -0.036, { n: 18 })))
+      // Pannelli fotovoltaici sui fianchi.
+      .add('vetro', '#16316b', { g: 0.14 }, box(0.009, 0.044, 0.18, -0.034, -0.052, -0.15, { r: 0.001 }), box(0.009, 0.044, 0.18, 0.034, -0.052, -0.15, { r: 0.001 }))
+      // Condensatore estraibile (parte 2).
+      .add('vetro', '#56ebff', { p: 2, g: 1.0 }, box(0.028, 0.095, 0.038, 0, -0.125, -0.12, { r: 0.005, rx: 0.15 }))
+      .add('vetro', '#78f0ff', { g: 1.2 }, ball(0.0024, 0, 0.002, -0.43));
+  },
+  // Mitragliatrice rotante a batterie BESS: base CC0 Quaternius AR_6 + 6 canne rotanti (parte 1) + pacco batterie.
+  accumulatore(f) {
+    const ox = 0, oy = -0.09, oz = -0.1;
+    f.add('nero', '#24292e', {}, extraPart('accumulatore', [0], ox, oy, oz, 0.92))
+      .add('acciaio', '#7a828a', {}, extraPart('accumulatore', [1], ox, oy, oz, 0.92))
+      .add('vernice', '#cfd4d8', {}, extraPart('accumulatore', [2], ox, oy, oz, 0.92))
+      .add('vernice', '#d49a20', {}, extraPart('accumulatore', [3], ox, oy, oz, 0.92))
+      // Fascio di 6 canne rotanti attorno a (0, -0.042, z) -> parte 1!
+      .add('acciaio', '#9ca4ac', { p: 1 }, ...Array.from({ length: 6 }, (_, k) => {
+        const a = (k / 6) * TAU;
+        return rod(0.0085, -0.58, -0.22, Math.cos(a) * 0.026, -0.042 + Math.sin(a) * 0.026, 10, 0.001);
+      }))
+      .add('rame', COPPER, { p: 1 }, turn([[-0.54, 0.036], [-0.525, 0.04], [-0.515, 0.036]], 0, -0.042, { n: 20 }), turn([[-0.37, 0.036], [-0.355, 0.04], [-0.345, 0.036]], 0, -0.042, { n: 20 }))
+      // Pacco batterie BESS fotovoltaico laterale (parte 2: ricarica).
+      .add('vetro', '#16316b', { p: 2, g: 0.14 }, box(0.038, 0.09, 0.15, -0.056, -0.09, -0.14, { r: 0.006 }))
+      .add('vetro', '#ffc84a', { p: 2, g: 1.0 }, box(0.042, 0.016, 0.11, -0.056, -0.068, -0.14, { r: 0.003 }))
+      .add('vetro', '#ffd468', { g: 1.1 }, ball(0.0024, 0, 0.002, -0.34));
   },
 };
 const TAU = Math.PI * 2;
