@@ -1,4 +1,4 @@
-import { BTN, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
@@ -783,6 +783,26 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
         if (dist < 10) kick += (1 - dist / 10) * 0.09;
       }
       break;
+    case EV.DROP_SPAWN:
+      sound.at('drop_spawn', x, y, z, 0.9, 1, true);
+      view.burst(x, y, z, 16, 2.8, 0.04, 1.8, 1.35, 0.3, 0.9);
+      break;
+    case EV.DROP_TAKE:
+      if (b === DROP.INSTA) {
+        sound.flat('drop_morte', 0.9);
+        hud.note('MORTE ISTANTANEA · 30 s', 3.5);
+        view.burst(x, y, z, 28, 4.2, 0.05, 1.9, 0.32, 0.26, 0.9);
+      } else if (b === DROP.AMMO) {
+        sound.flat('drop_munizioni', 0.9);
+        hud.note('MUNIZIONI AL MASSIMO', 3.5);
+        view.burst(x, y, z, 28, 4.2, 0.05, 0.32, 1.8, 0.58, 0.9);
+      } else if (b === DROP.DOUBLE) {
+        sound.flat('drop_doppi', 0.9);
+        hud.note('PUNTI DOPPI ×2 · tutta l\'ondata', 3.5);
+        view.burst(x, y, z, 28, 4.2, 0.05, 1.95, 1.4, 0.28, 0.9);
+      }
+      view.flash(x, y + 0.2, z, calm ? 0.8 : 2.2);
+      break;
   }
 }
 
@@ -948,7 +968,7 @@ function useText(): string {
   return '';
 }
 
-let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false;
+let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '';
 const gPips = [...$('granate').children] as HTMLElement[];
 function refreshHud(): void {
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
@@ -989,6 +1009,25 @@ function refreshHud(): void {
   }
   hud.show('miccia', gCook > 0);
   if (gCook > 0) hud.style('miccia', '--miccia', (gCook / config.gioco.granate.miccia).toFixed(2));
+  const insta = sim.siteF[S.instaT]!, dbl = sim.site[S.doublePts] !== 0;
+  const instaS = insta > 0 ? Math.ceil(insta) : 0, nextBonus = `${instaS}:${insta < 6 ? 1 : 0}:${dbl ? 1 : 0}`;
+  if (nextBonus !== bonusKey) {
+    bonusKey = nextBonus;
+    const pills: HTMLElement[] = [];
+    if (instaS > 0) {
+      const el = document.createElement('span');
+      el.className = insta < 6 ? 'bonus-pill morte lampeggia' : 'bonus-pill morte';
+      el.textContent = `MORTE ISTANTANEA · ${instaS}s`;
+      pills.push(el);
+    }
+    if (dbl) {
+      const el = document.createElement('span');
+      el.className = 'bonus-pill doppi';
+      el.textContent = 'PUNTI ×2 · ondata';
+      pills.push(el);
+    }
+    $('bonus').replaceChildren(...pills);
+  }
   hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / config.gioco.giocatore.vita).toFixed(2));
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
   const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim));

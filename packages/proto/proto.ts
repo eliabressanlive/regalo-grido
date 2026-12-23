@@ -1,5 +1,5 @@
 // Messaggi binari ad alta frequenza. Quelli rari (ingresso, squadra, segnalazione) sono JSON su WebSocket.
-import { CLOUDS, EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
+import { CLOUDS, EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
 
 export const MSG = { INPUT: 1, PING: 2, SNAP: 3, PONG: 4, EVENTS: 5 } as const;
 
@@ -12,7 +12,7 @@ export const PLAYER_BYTES = PLAYER_WORDS * 4;
 const OTHER_BYTES = 15;
 const ENEMY_BYTES = 10;
 const GRENADE_BYTES = 8;
-const SITE_BYTES = 64;
+const SITE_BYTES = 96;
 export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES;
 
 // Posizioni in 1/512 di metro (2 mm), da -20 a 108 m: copre la sede e la tormenta intorno.
@@ -47,7 +47,7 @@ export type ClientJson =
 
 /** Campi della sede che stanno in un byte, con quante unità per secondo (0: valore intero). */
 const SITE8 = [
-  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.giftW + 1, S.inverter].map((w) => [w, 0] as const), [S.giftT, 20] as const,
+  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.giftW + 1, S.inverter, S.doublePts].map((w) => [w, 0] as const), [S.giftT, 20] as const, [S.instaT, 4] as const,
   ...[0, 1, 2].flatMap((k) => [[S.trapT + k, 4], [S.trapWait + k, 2]] as const), ...[0, 1, 2, 3, 4, 5, 6].map((k) => [S.switchT + k, 4] as const),
 ];
 
@@ -66,6 +66,20 @@ function writeSite(v: DataView, o: number, sim: Sim): number {
     v.setUint8(o + 4, Math.min(127, Math.ceil(f[k + 3]! * 20)) | f[k + 2]! << 7);
     o += 5;
   }
+  const dnAt = o++;
+  let dn = 0;
+  for (let k = 0; k < MAX_DROPS; k++) {
+    const d = S.drops + k * 5, ttl = f[d + 3]!;
+    if (ttl <= 0) continue;
+    v.setUint8(o, f[d + 4]! & 3);
+    v.setUint16(o + 1, q(f[d]!), true);
+    v.setUint16(o + 3, q(f[d + 2]!), true);
+    v.setUint8(o + 5, Math.max(0, Math.min(255, Math.floor(f[d + 1]! * 30 + 0.5))));
+    v.setUint8(o + 6, Math.max(1, Math.min(255, Math.ceil(ttl * 8))));
+    o += 7;
+    dn++;
+  }
+  v.setUint8(dnAt, dn);
   return o;
 }
 
@@ -85,6 +99,16 @@ function readSite(v: DataView, o: number, sim: Sim): number {
     f[k + 1] = uq(v.getUint16(o + 2, true));
     f[k + 2] = v.getUint8(o + 4) >> 7;
     f[k + 3] = (v.getUint8(o + 4) & 127) / 20;
+  }
+  f.fill(0, S.drops, S.drops + MAX_DROPS * 5);
+  const dn = v.getUint8(o++);
+  for (let k = 0; k < dn; k++, o += 7) {
+    const d = S.drops + k * 5;
+    f[d + 4] = v.getUint8(o);
+    f[d] = uq(v.getUint16(o + 1, true));
+    f[d + 2] = uq(v.getUint16(o + 3, true));
+    f[d + 1] = v.getUint8(o + 5) / 30;
+    f[d + 3] = v.getUint8(o + 6) / 8;
   }
   // Varchi e pacco spostano volumi, le zone accendono gli ingressi: ci pensa il core, a stato copiato.
   sim.x.sync_site(gates, gift === 255 ? 0xffffffff : gift);

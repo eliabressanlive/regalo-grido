@@ -266,24 +266,28 @@ pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: 
         w.en.vx[e] += (ex - x) / l * 7.5 * falloff * resist;
         w.en.vz[e] += (ez - z) / l * 7.5 * falloff * resist;
         w.en.stagger[e] = w.en.stagger[e].max(0.85 * falloff * resist);
+        let dmg = if w.site.insta_t > 0.0 { dmg.max(w.en.hp[e] + 1.0) } else { dmg };
         w.en.hp[e] -= dmg;
         let killed = w.en.hp[e] <= 0.0;
+        let mult = site::mult(w);
         let mut gain = 0u32;
         if owner < MAX_PLAYERS {
-            gain = c.k_hit as u32;
+            gain = c.k_hit as u32 * mult;
             let s = &mut w.stats[owner];
             s.k_hits += gain;
             if killed {
-                let k = c.k_kill as u32;
+                let k = c.k_kill as u32 * mult;
                 gain += k;
                 s.kills += 1;
                 s.k_kills += k;
             }
             w.players[owner].kwh += gain;
         }
+        let (was_state, floor) = (w.en.state[e], w.en.floor[e]);
         w.event(ev::HIT, owner as u32, (killed as u32) << 1 | gain << 8 | (e as u32) << 24, ex, ey + 1.1, ez);
         if killed {
             w.en.state[e] = st::FREE;
+            site::maybe_drop(w, ex, ey, ez, floor, was_state);
         }
     }
 

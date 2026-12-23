@@ -6,7 +6,7 @@ import {
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
-import { CLOUDS, EYE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, PANELS, S, ST, type Config, type Sim } from '../sim/sim.ts';
+import { CLOUDS, EYE, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, PANELS, S, ST, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 import { ROOM, roomMaterial, siteMesh, type Site } from './stanze.ts';
@@ -412,6 +412,7 @@ export class View {
   readonly #giftGuns: Mesh[] = [];
   readonly #grenadeMesh: InstancedMesh;
   readonly #rocketMesh: InstancedMesh;
+  readonly #dropMeshes: InstancedMesh[];
   readonly #gData = new Float32Array(MAX_GRENADES * 8);
   #gCount = 0;
   readonly #bg = new Float32Array(BITS);
@@ -641,6 +642,16 @@ export class View {
     this.#rocketMesh.count = 0;
     this.#rocketMesh.visible = false;
     this.scene.add(this.#rocketMesh);
+    const dropMat = gunMaterial(art, { ISTANZE: 1 }, { uToWorld: this.#toWorld, uLit: { value: 1.0 }, uWarm: { value: 0.8 }, uGlow: { value: 2.3 } });
+    this.#dropMeshes = ['d-morte', 'd-munizioni', 'd-doppi'].map((id) => {
+      const m = new InstancedMesh(art.forms.get(id)!, dropMat, MAX_DROPS);
+      m.instanceMatrix.setUsage(DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.count = 0;
+      m.visible = false;
+      this.scene.add(m);
+      return m;
+    });
     this.scene.add(this.#signMesh = this.#signs());
     this.#trails = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending }), TRAILS);
     this.#trails.setColorAt(0, new Color());
@@ -852,6 +863,29 @@ export class View {
     this.#rocketMesh.count = rn;
     this.#rocketMesh.visible = rn > 0;
     if (rn > 0) this.#rocketMesh.instanceMatrix.needsUpdate = true;
+    const dCounts = [0, 0, 0];
+    for (let k = 0; k < MAX_DROPS; k++) {
+      const d = S.drops + k * 5, ttl = f[d + 3]!, kind = Math.round(f[d + 4]!);
+      if (ttl <= 0 || kind < 1 || kind > 3) continue;
+      if (ttl < 6.0 && Math.sin(t * (ttl < 2.5 ? 28 : 14)) < 0) continue;
+      const dx = f[d]!, dy = f[d + 1]!, dz = f[d + 2]!;
+      const hy = dy + 0.88 + Math.sin(t * 3.4 + k * 1.7) * 0.14;
+      const a = t * 2.3 + k, ca = Math.cos(a) * 1.85, sa = Math.sin(a) * 1.85;
+      const mesh = this.#dropMeshes[kind - 1]!, matArr = mesh.instanceMatrix.array as Float32Array, at = dCounts[kind - 1]!++ * 16;
+      matArr[at] = ca; matArr[at + 1] = 0; matArr[at + 2] = -sa; matArr[at + 3] = 0;
+      matArr[at + 4] = 0; matArr[at + 5] = 1.85; matArr[at + 6] = 0; matArr[at + 7] = 0;
+      matArr[at + 8] = sa; matArr[at + 9] = 0; matArr[at + 10] = ca; matArr[at + 11] = 0;
+      matArr[at + 12] = dx; matArr[at + 13] = hy; matArr[at + 14] = dz; matArr[at + 15] = 1;
+      if (kind === 1) light(dx, hy, dz, 0.24, 1.8, 0.35, 0.25, 1);
+      else if (kind === 2) light(dx, hy, dz, 0.24, 0.35, 1.7, 0.55, 1);
+      else light(dx, hy, dz, 0.24, 1.9, 1.35, 0.28, 1);
+    }
+    for (let k = 0; k < 3; k++) {
+      const m = this.#dropMeshes[k]!, c = dCounts[k]!;
+      m.count = c;
+      m.visible = c > 0;
+      if (c > 0) m.instanceMatrix.needsUpdate = true;
+    }
     for (let a = 0; a < 2; a++) if (f[S.trapT + a]! > 0) { // la scarica riempie la stanza, da una parete all'altra
       const r = this.#trapRooms[a]!;
       for (let k = 0; k < 40; k++) {
@@ -1072,6 +1106,7 @@ export class View {
     weapon.warm(true);
     const [tx, tz] = this.#map.tree;
     this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = this.#rocketMesh.count = 1;
+    for (const m of this.#dropMeshes) { m.count = 1; m.visible = true; }
     for (const m of this.#foes) { m.count = 1; m.visible = true; }
     for (const m of this.#mates) { m.count = 1; m.visible = true; }
     this.#tBones.needsUpdate = true;

@@ -66,6 +66,10 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     lancio: [0.24, (t, r) => u(r()) * Math.sin(Math.PI * Math.min(1, t / 0.24)) * 0.85],
     rimbalzo: [0.16, (t, r) => (ring(t, 0, 2150, 0.028) * 0.55 + ring(t, 0, 3420, 0.022) * 0.35 + ring(t, 0, 485, 0.016) * 0.3) + q(r()) * env(t, 0, 0.008) * 0.35],
     esplosione: [1.35, (t, r) => b(r()) * env(t, 0, 0.22) * 4.5 + Math.sin(TAU * (52 * t + 24 * (1 - Math.exp(-t * 18)))) * env(t, 0, 0.24) * 1.1 + p(r()) * env(t, 0.04, 0.34) * 2.2 + shards.reduce((m, [at, hz, dc]) => m + ring(t, at * 0.8 + 0.03, hz, dc) * 0.09, 0)],
+    drop_spawn: [0.9, (t) => ring(t, 0, 587, 0.28) * 0.28 + ring(t, 0.09, 880, 0.32) * 0.3 + ring(t, 0.18, 1175, 0.38) * 0.32 + ring(t, 0.28, 1760, 0.4) * 0.2],
+    drop_morte: [1.1, (t, r) => Math.sin(TAU * (78 * t + 14 * (1 - Math.exp(-t * 28)))) * env(t, 0, 0.28) * 0.9 + ring(t, 0.02, 220, 0.52) * 0.45 + ring(t, 0.02, 311, 0.46) * 0.35 + ring(t, 0.05, 110, 0.6) * 0.5 + q(r()) * env(t, 0, 0.08) * 0.45],
+    drop_munizioni: [0.95, (t, r) => h(r()) * env(t, 0, 0.035) * 1.5 + ring(t, 0.03, 392, 0.22) * 0.35 + ring(t, 0.12, 523, 0.26) * 0.38 + ring(t, 0.22, 659, 0.34) * 0.38 + ring(t, 0.32, 1046, 0.42) * 0.28],
+    drop_doppi: [1.0, (t) => ring(t, 0, 523, 0.28) * 0.32 + ring(t, 0.08, 659, 0.3) * 0.34 + ring(t, 0.16, 784, 0.36) * 0.36 + ring(t, 0.24, 1046, 0.48) * 0.4 + ring(t, 0.3, 1568, 0.38) * 0.22],
   };
 }
 

@@ -888,6 +888,22 @@
   #azione { position: absolute; inset: auto 0 27%; margin: auto; width: fit-content; padding: .35rem .8rem; background: #0c1824cc; border-radius: 4px; }
   #azione i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--ambra); transform-origin: left; transform: scaleX(var(--fatto, 0)); }
   #annuncio { position: absolute; inset: 17% 0 auto; text-align: center; font-size: 1.7rem; font-weight: 600; color: #ffe3b8; }
+  #bonus { position: absolute; left: 50%; bottom: 1.4rem; transform: translateX(-50%); display: flex; gap: 0.7rem; align-items: center; }
+  .bonus-pill {
+    padding: 0.28rem 0.78rem;
+    border-radius: 4px;
+    font: 800 0.82rem/1.15 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #fff8ea;
+    border: 1px solid #ffd57a;
+    text-shadow: 0 1px 4px #000;
+    box-shadow: 0 0 16px rgba(255, 190, 64, 0.35);
+    font-variant-numeric: tabular-nums;
+  }
+  .bonus-pill.morte { background: rgba(128, 16, 26, 0.86); border-color: #ff6b72; box-shadow: 0 0 18px rgba(255, 42, 58, 0.45); }
+  .bonus-pill.doppi { background: rgba(122, 82, 12, 0.86); border-color: #ffd85e; box-shadow: 0 0 18px rgba(255, 204, 64, 0.45); }
+  .bonus-pill.lampeggia { animation: badge-pulse 0.6s ease-in-out infinite; }
   #squadra { position: absolute; top: 1rem; right: 1rem; margin: 0; padding: 0; list-style: none; text-align: right; }
   #squadra li::after { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-left: .5rem; background: var(--colore); }
   #squadra small { color: #ffb0a4; margin-left: .4rem; } #squadra small:empty { display: none; }
@@ -1051,6 +1067,7 @@
   <div id="direzione" hidden></div>
   <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
   <div id="annuncio" role="status" hidden></div>
+  <div id="bonus" aria-live="polite"></div>
   <ul id="squadra"></ul>
   <div id="terra" role="status" hidden><strong id="terra-titolo"></strong><span id="terra-testo"></span><i></i></div>
   <div id="soccorsi"></div>

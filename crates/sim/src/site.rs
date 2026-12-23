@@ -595,9 +595,101 @@ fn spring(w: &mut World, t: usize, q: &Point, by: usize) {
     }
 }
 
+pub fn mult(w: &World) -> u32 {
+    if w.site.double_pts != 0 { 2 } else { 1 }
+}
+
+pub fn maybe_drop(w: &mut World, x: f32, y: f32, z: f32, floor: u32, was_state: u32) {
+    if w.m.authority == 0
+        || w.m.phase != phase::WAVE
+        || was_state < st::CHASE
+        || w.site.drops_wave >= 3
+        || zone_at(&w.map, x, z, floor).is_none()
+    {
+        return;
+    }
+    let Some(slot) = (0..MAX_DROPS).find(|&k| w.site.drops[k][3] <= 0.0) else {
+        return;
+    };
+    if w.rand() >= 0.05 {
+        return;
+    }
+    let active_mask: u32 = w.site.drops.iter().filter(|d| d[3] > 0.0).fold(0, |acc, d| acc | (1 << d[4] as u32));
+    let mut all = [0u32; 3];
+    let mut all_n = 0usize;
+    let mut fresh = [0u32; 3];
+    let mut fresh_n = 0usize;
+    for k in [drop::INSTA, drop::AMMO, drop::DOUBLE] {
+        if k == drop::DOUBLE && w.site.double_pts != 0 {
+            continue;
+        }
+        all[all_n] = k;
+        all_n += 1;
+        if active_mask >> k & 1 == 0 {
+            fresh[fresh_n] = k;
+            fresh_n += 1;
+        }
+    }
+    let (pool, pool_n) = if fresh_n > 0 { (fresh, fresh_n) } else { (all, all_n) };
+    if pool_n == 0 {
+        return;
+    }
+    let kind = pool[(w.rand() * pool_n as f32).min(pool_n as f32 - 1.0) as usize];
+    w.site.drops[slot] = [x, y, z, 25.0, kind as f32];
+    w.site.drops_wave += 1;
+    w.event(ev::DROP_SPAWN, kind, 0, x, y + 0.8, z);
+}
+
+fn apply_drop(w: &mut World, by: usize, kind: u32, x: f32, y: f32, z: f32) {
+    match kind {
+        drop::INSTA => w.site.insta_t = 30.0,
+        drop::AMMO => {
+            let max_g = w.cfg.grenade_max as u32;
+            for k in 0..MAX_PLAYERS {
+                if w.joined[k] == 0 || w.players[k].alive == life::DEAD {
+                    continue;
+                }
+                for s in 0..2 {
+                    let wid = w.players[k].weapon[s];
+                    if wid != 0 {
+                        let wc = w.weapons[wid as usize];
+                        w.players[k].mag[s] = wc.mag as u32;
+                        w.players[k].reserve[s] = wc.reserve as u32;
+                    }
+                }
+                w.players[k].reload = 0.0;
+                w.players[k].charge = 0.0;
+                w.players[k].grenades = max_g;
+            }
+        }
+        drop::DOUBLE => w.site.double_pts = 1,
+        _ => return,
+    }
+    w.event(ev::DROP_TAKE, by as u32, kind, x, y + 0.8, z);
+}
+
 // ---- Tempo che passa ----
 
 pub fn tick(w: &mut World) {
+    w.site.insta_t = (w.site.insta_t - DT).max(0.0);
+    for k in 0..MAX_DROPS {
+        if w.site.drops[k][3] <= 0.0 {
+            continue;
+        }
+        w.site.drops[k][3] -= DT;
+        if w.site.drops[k][3] <= 0.0 {
+            w.site.drops[k] = [0.0; 5];
+            continue;
+        }
+        let d = w.site.drops[k];
+        if let Some(by) = (0..MAX_PLAYERS).find(|&i| {
+            let p = &w.players[i];
+            p.alive == life::UP && (p.y - d[1]).abs() < SAME && (p.x - d[0]).hypot(p.z - d[2]) < 1.35
+        }) {
+            w.site.drops[k] = [0.0; 5];
+            apply_drop(w, by, d[4] as u32, d[0], d[1], d[2]);
+        }
+    }
     for t in w.site.switch_t.iter_mut().chain(&mut w.site.trap_wait) {
         *t = (*t - DT).max(0.0);
     }
@@ -657,6 +749,7 @@ pub fn tick(w: &mut World) {
 
 /// Finita un'ondata: la tempesta passa, o si annuncia quella che viene.
 pub fn wave_cleared(w: &mut World) {
+    w.site.double_pts = 0;
     if w.site.storm == 2 {
         w.site.storm = 0;
         w.event(ev::STORM, 2, 0, 0.0, 0.0, 0.0);
@@ -669,6 +762,8 @@ pub fn wave_cleared(w: &mut World) {
 }
 
 pub fn wave_begun(w: &mut World) {
+    w.site.double_pts = 0;
+    w.site.drops_wave = 0;
     refresh_gates(w);
     if w.m.wave > 1 && (w.m.wave - 1).is_multiple_of(w.cfg.ext_every as u32) {
         w.site.ext = u32::MAX;
@@ -1033,5 +1128,64 @@ mod tests {
             player::step(&mut w, 0);
         }
         assert_eq!(w.players[0].mag[0], 7);
+    }
+
+    #[test]
+    fn drops_insta_ammo_double_and_despawn_work() {
+        let mut w = two_floors();
+        enemy::join(&mut w, 1);
+        w.players[1].alive = life::UP;
+        w.m.phase = phase::WAVE;
+        w.m.wave = 1;
+
+        // Insta-Kill: 30s, uccide un nemico da 1000 HP con un solo colpo di pistola.
+        w.site.drops[0] = [w.players[0].x, w.players[0].y, w.players[0].z, 25.0, drop::INSTA as f32];
+        tick(&mut w);
+        assert!(w.site.insta_t > 29.9 && w.site.drops[0][3] == 0.0);
+        w.en.state[0] = st::CHASE;
+        (w.en.x[0], w.en.y[0], w.en.z[0], w.en.hp[0], w.en.max[0]) = (w.players[0].x, w.players[0].y, w.players[0].z - 2.0, 1000.0, 1000.0);
+        enemy::remember(&mut w);
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        assert_eq!(w.en.state[0], st::FREE);
+
+        // Max Ammo: riempie caricatore, riserva, granate e annulla ricarica per tutta la squadra.
+        for k in 0..2 {
+            w.players[k].mag[0] = 1;
+            w.players[k].reserve[0] = 0;
+            w.players[k].reload = 1.0;
+            w.players[k].grenades = 0;
+        }
+        w.site.drops[1] = [w.players[0].x, w.players[0].y, w.players[0].z, 25.0, drop::AMMO as f32];
+        tick(&mut w);
+        for k in 0..2 {
+            assert_eq!(w.players[k].mag[0], 10);
+            assert_eq!(w.players[k].reserve[0], 90);
+            assert_eq!(w.players[k].reload, 0.0);
+            assert_eq!(w.players[k].grenades, 4);
+        }
+
+        // Double Points: raddoppia kWh per l'ondata e si azzera a fine ondata.
+        w.site.insta_t = 0.0;
+        w.site.drops[2] = [w.players[0].x, w.players[0].y, w.players[0].z, 25.0, drop::DOUBLE as f32];
+        tick(&mut w);
+        assert_eq!(w.site.double_pts, 1);
+        let before = w.players[0].kwh;
+        w.en.state[1] = st::CHASE;
+        (w.en.x[1], w.en.y[1], w.en.z[1], w.en.hp[1], w.en.max[1]) = (w.players[0].x, w.players[0].y, w.players[0].z - 2.0, 20.0, 20.0);
+        enemy::remember(&mut w);
+        w.players[0].cooldown = 0.0;
+        w.players[0].prev = 0;
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        let gain = w.players[0].kwh - before;
+        assert_eq!(gain, (w.cfg.k_hit + w.cfg.k_kill) as u32 * 2, "attesi punti doppi, got {gain}");
+        wave_cleared(&mut w);
+        assert_eq!(w.site.double_pts, 0);
+
+        // Despawn dopo 25 s se nessuno lo raccoglie.
+        w.site.drops[3] = [w.players[0].x + 5.0, w.players[0].y, w.players[0].z, 0.01, drop::INSTA as f32];
+        tick(&mut w);
+        assert_eq!(w.site.drops[3][3], 0.0);
     }
 }

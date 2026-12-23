@@ -252,7 +252,7 @@ fn aid(w: &mut World, i: usize, p: &mut Player, who: usize) {
     }
     p.fix = 0.0;
     p.helping = 0;
-    p.kwh += w.cfg.k_aid as u32;
+    p.kwh += w.cfg.k_aid as u32 * site::mult(w);
     w.stats[i].aids += 1;
     enemy::rise(w, who, i as u32);
 }
@@ -482,14 +482,16 @@ fn hurt_enemy(w: &mut World, i: usize, p: &mut Player, e: usize, dmg: f32, head:
     if knock > 2.0 {
         w.en.stagger[e] = w.en.stagger[e].max(0.35 * falloff * resist);
     }
+    let dmg = if w.site.insta_t > 0.0 { dmg.max(w.en.hp[e] + 1.0) } else { dmg };
     w.en.hp[e] -= dmg;
     let killed = w.en.hp[e] <= 0.0;
     let c = w.cfg;
+    let mult = site::mult(w);
     let s = &mut w.stats[i];
-    let mut gain = c.k_hit as u32;
+    let mut gain = c.k_hit as u32 * mult;
     s.k_hits += gain;
     if killed {
-        let k = if head { c.k_head } else { c.k_kill } as u32;
+        let k = if head { c.k_head } else { c.k_kill } as u32 * mult;
         gain += k;
         s.kills += 1;
         if head {
@@ -501,9 +503,11 @@ fn hurt_enemy(w: &mut World, i: usize, p: &mut Player, e: usize, dmg: f32, head:
     }
     p.kwh += gain;
     let (x, y, z) = (w.en.x[e], w.en.y[e], w.en.z[e]);
+    let (was_state, floor) = (w.en.state[e], w.en.floor[e]);
     w.event(ev::HIT, i as u32, head as u32 | (killed as u32) << 1 | gain << 8 | (e as u32) << 24, x, y + if head { ray::HEAD_Y } else { 1.1 }, z);
     if killed {
         w.en.state[e] = st::FREE;
+        site::maybe_drop(w, x, y, z, floor, was_state);
     }
     true
 }
@@ -540,7 +544,8 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
     w.panels[o] += 1;
     w.tough[o] += keeper as u32;
     w.stats[i].panels += 1;
-    let pay = (w.cfg.k_panel as u32).min((w.cfg.k_panel_max as u32).saturating_sub(p.fixed));
+    let mult = site::mult(w);
+    let pay = (w.cfg.k_panel as u32 * mult).min((w.cfg.k_panel_max as u32 * mult).saturating_sub(p.fixed));
     p.fixed += pay;
     p.kwh += pay;
     w.stats[i].k_panels += pay;

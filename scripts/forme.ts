@@ -299,6 +299,39 @@ const DESIGN: Record<string, (f: Forge) => void> = {
       .add('vetro', '#ff9c2a', { g: 1.6 }, ball(0.028, 0, 0, 0.145, 1.0))
       .add('vetro', '#ffe07a', { g: 1.3 }, turn([[-0.18, 0], [-0.13, 0.02], [-0.08, 0.028]], 0, 0, { n: 14 }));
   },
+  // Drop raro: Morte istantanea (teschio energetico cremisi/oro con saette incrociate).
+  'd-morte'(f) {
+    f.add('vetro', '#ffefe2', { g: 1.1 }, ball(0.095, 0, 0.035, 0, 1.05), box(0.11, 0.075, 0.11, 0, -0.055, 0.015, { r: 0.02 }))
+      .add('nero', '#1c0508', {}, ball(0.028, -0.038, 0.032, 0.082), ball(0.028, 0.038, 0.032, 0.082), box(0.022, 0.032, 0.024, 0, -0.004, 0.092, { r: 0.004 }))
+      .add('vetro', '#ff2b3a', { g: 1.5 }, ball(0.014, -0.038, 0.032, 0.096), ball(0.014, 0.038, 0.032, 0.096))
+      .add('vetro', '#ffbe40', { g: 1.25 }, box(0.32, 0.028, 0.024, 0, -0.02, -0.055, { rz: 0.72, r: 0.006 }), box(0.32, 0.028, 0.024, 0, -0.02, -0.055, { rz: -0.72, r: 0.006 }))
+      .add('acciaio', BRASS, {}, ...[-0.032, 0, 0.032].map((x) => box(0.018, 0.032, 0.018, x, -0.085, 0.064, { r: 0.004 })));
+  },
+  // Drop raro: Munizioni al massimo (cassa fotovoltaica verde/oro con tre cartucce d'ottone).
+  'd-munizioni'(f) {
+    f.add('vernice', '#145a38', { w: 0.25 }, box(0.24, 0.14, 0.15, 0, 0, 0, { r: 0.014 }))
+      .add('acciaio', '#b8c4c8', {}, box(0.255, 0.024, 0.165, 0, 0.072, 0, { r: 0.006 }), box(0.09, 0.024, 0.032, 0, 0.092, 0, { r: 0.005 }))
+      .add('vetro', '#38ff8a', { g: 1.35 }, box(0.2, 0.024, 0.156, 0, 0.01, 0, { r: 0.004 }), box(0.2, 0.024, 0.156, 0, -0.035, 0, { r: 0.004 }))
+      .add('acciaio', BRASS, {}, ...[-0.055, 0, 0.055].map((x) => box(0.034, 0.06, 0.034, x, 0.112, 0, { r: 0.01 })))
+      .add('vetro', '#ffd45a', { g: 1.2 }, ...[-0.055, 0, 0.055].map((x) => ball(0.016, x, 0.148, 0, 1.3)));
+  },
+  // Drop raro: Punti doppi (emblema x2 dorato dentro anello energetico).
+  'd-doppi'(f) {
+    f.add('vetro', '#ffc93c', { g: 1.4 }, ...Array.from({ length: 12 }, (_, k) => {
+      const a = (k / 12) * TAU;
+      return box(0.09, 0.026, 0.026, Math.cos(a) * 0.165, Math.sin(a) * 0.165, 0, { rz: a + Math.PI / 2, r: 0.005 });
+    }))
+      // Segno "x" a sinistra
+      .add('vetro', '#fff0a0', { g: 1.35 }, box(0.11, 0.028, 0.032, -0.072, 0, 0, { rz: 0.78, r: 0.005 }), box(0.11, 0.028, 0.032, -0.072, 0, 0, { rz: -0.78, r: 0.005 }))
+      // Cifra "2" a destra
+      .add('vetro', '#fff0a0', { g: 1.35 },
+        box(0.095, 0.026, 0.032, 0.058, 0.058, 0, { r: 0.005 }),
+        box(0.026, 0.068, 0.032, 0.094, 0.026, 0, { r: 0.005 }),
+        box(0.095, 0.026, 0.032, 0.058, 0, 0, { r: 0.005 }),
+        box(0.026, 0.068, 0.032, 0.022, -0.028, 0, { r: 0.005 }),
+        box(0.098, 0.026, 0.032, 0.058, -0.058, 0, { r: 0.005 }),
+      );
+  },
   // Pistola a raggi gamma fotovoltaica: base CC0 Quaternius Pistol_2 + celle tripla giunzione + nucleo verde gamma.
   fotone(f) {
     const ox = 0, oy = -0.078, oz = -0.1;

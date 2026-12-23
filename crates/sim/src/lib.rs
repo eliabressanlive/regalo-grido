@@ -27,6 +27,7 @@ pub const MAX_GATES: usize = 32;
 pub const MAX_POINTS: usize = 32;
 pub const MAX_GIFTS: usize = 20;
 pub const MAX_CLOUDS: usize = 4;
+pub const MAX_DROPS: usize = 4;
 pub const MAX_GRENADES: usize = 8;
 /// Altezza di un piano.
 pub const FLOOR: f32 = 4.0;
@@ -75,6 +76,14 @@ pub mod kind {
     pub const BRINATO: u32 = 0;
     pub const FOLATA: u32 = 1;
     pub const ZAMPOGNARO: u32 = 2;
+}
+
+/// Tipi di drop (stile CoD Zombies).
+pub mod drop {
+    pub const NONE: u32 = 0;
+    pub const INSTA: u32 = 1;
+    pub const AMMO: u32 = 2;
+    pub const DOUBLE: u32 = 3;
 }
 
 /// Stati di un nemico.
@@ -129,6 +138,8 @@ pub mod ev {
     pub const BOUNCE: u32 = 31; // a slot granata: rimbalza
     pub const BOOM: u32 = 32; // a giocatore: esplosione
     pub const INVERTER: u32 = 33; // a giocatore: inverter FV attivato (Ala ovest)
+    pub const DROP_SPAWN: u32 = 34; // a tipo drop (1..3)
+    pub const DROP_TAKE: u32 = 35; // a giocatore, b tipo drop (1..3)
 }
 
 #[repr(C)]
@@ -522,6 +533,14 @@ pub struct Site {
     pub clouds: [[f32; 4]; MAX_CLOUDS],
     /// Inverter FV nell'Ala ovest (T1 IT) attivo: sblocca il Quadro generale e l'Ala est.
     pub inverter: u32,
+    /// Secondi rimasti di Morte istantanea (0 = inattiva).
+    pub insta_t: f32,
+    /// 1 se Punti doppi (×2 kWh) attivo per l'ondata corrente.
+    pub double_pts: u32,
+    /// Quanti drop sono già comparsi in questa ondata (max 3).
+    pub drops_wave: u32,
+    /// Drop a terra: [x, y, z, secondi rimasti, tipo (1..3)].
+    pub drops: [[f32; 5]; MAX_DROPS],
 }
 
 #[repr(C)]
@@ -916,7 +935,12 @@ pub extern "C" fn state_hash() -> u32 {
         mix(w.en.kind[e]);
     }
     mix(w.m.wave);
-    [w.site.zones, w.site.lit, w.site.gates, w.site.gift].iter().for_each(|v| mix(*v));
+    [w.site.zones, w.site.lit, w.site.gates, w.site.gift, w.site.insta_t.to_bits(), w.site.double_pts].iter().for_each(|v| mix(*v));
+    for d in &w.site.drops {
+        if d[3] > 0.0 {
+            d.iter().for_each(|v| mix(v.to_bits()));
+        }
+    }
     h
 }
 
