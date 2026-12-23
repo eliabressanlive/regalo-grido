@@ -7,26 +7,27 @@ const LAMPO = 0, FUOCO = 1, FUMO = 2;
 
 /** Quadretti sempre di fronte a chi guarda. `aLook`: età da 0 a 1, riquadro del foglio effetti, rotazione, tipo. */
 const PUFF_V = /* glsl */ `
-attribute vec4 aAt, aLook; varying vec2 vU; varying float vAge, vKind;
+attribute vec4 aAt, aLook; varying vec2 vU; varying float vAge, vKind, vNear;
 void main() {
   vU = (vec2(mod(aLook.y, 4.), floor(aLook.y / 4.)) + vec2(uv.x, 1. - uv.y)) * vec2(.25, .3333); vAge = aLook.x; vKind = aLook.w;
   float c = cos(aLook.z), s = sin(aLook.z);
   vec4 v = viewMatrix * vec4(aAt.xyz, 1.);
+  vNear = mix(.16, 1., smoothstep(.8, 4., -v.z)); // a un passo dagli occhi il fuoco non deve accecare
   v.xyz *= 1. - min(aAt.w * .3 / max(-v.z, .01), .5); // appena verso chi guarda: il pavimento non lo taglia di netto
   v.xy += mat2(c, s, -s, c) * position.xy * aAt.w;
   gl_Position = projectionMatrix * v;
 }`;
 /** Colore già moltiplicato: il fuoco si somma, il fumo copre. */
 const PUFF_F = /* glsl */ `
-varying vec2 vU; varying float vAge, vKind; uniform sampler2D tMap; uniform float uLight;
+varying vec2 vU; varying float vAge, vKind, vNear; uniform sampler2D tMap; uniform float uLight;
 void main() {
   float m = texture2D(tMap, vU).r, out1 = 1. - vAge;
-  if (vKind < .5) { gl_FragColor = vec4(mix(vec3(1., .72, .34), vec3(1., .97, .88), smoothstep(.2, .8, m)) * m * out1 * out1 * 1.5, 0.); return; }
+  if (vKind < .5) { gl_FragColor = vec4(mix(vec3(1., .72, .34), vec3(1., .97, .88), smoothstep(.2, .8, m)) * m * out1 * out1 * 1.5 * vNear, 0.); return; }
   // Raffreddandosi si spegne dai bordi: bianco, giallo, arancio, rosso.
   float heat = vKind < 1.5 ? m * 1.35 - vAge * 1.15 : m * .5 - vAge * 3.2;
   vec3 fire = vec3(.95, .13, .02) * smoothstep(0., .28, heat) + vec3(.25, .4, .06) * smoothstep(.22, .6, heat) + vec3(.1, .4, .62) * smoothstep(.5, .95, heat);
   float soot = m * (vKind < 1.5 ? smoothstep(.35, .7, vAge) * .5 : smoothstep(.1, .3, vAge) * .62) * out1;
-  gl_FragColor = vec4(fire + vec3(.13, .125, .13) * (.3 + uLight) * soot, soot);
+  gl_FragColor = vec4(fire + vec3(.13, .125, .13) * (.3 + uLight) * soot, soot) * vNear;
 }`;
 
 /** Dischi stesi a terra. `aLook`: età da 0 a 1, seme, tipo (0 onda, 1 bruciatura), forza. */
