@@ -1310,9 +1310,27 @@
   .bonus-pill.morte { background: rgba(128, 16, 26, 0.86); border-color: #ff6b72; box-shadow: 0 0 18px rgba(255, 42, 58, 0.45); }
   .bonus-pill.doppi { background: rgba(122, 82, 12, 0.86); border-color: #ffd85e; box-shadow: 0 0 18px rgba(255, 204, 64, 0.45); }
   .bonus-pill.lampeggia { animation: badge-pulse 0.6s ease-in-out infinite; }
-  #squadra { position: absolute; top: 1rem; right: 1rem; margin: 0; padding: 0; list-style: none; text-align: right; }
-  #squadra li::after { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-left: .5rem; background: var(--colore); }
-  #squadra small { color: #ffb0a4; margin-left: .4rem; } #squadra small:empty { display: none; }
+  #pausa-squadra {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.32rem;
+    max-height: 9.5rem;
+    overflow-y: auto;
+  }
+  #pausa-squadra .attesa-giocatore { padding: 0.32rem 0.48rem; gap: 0.4rem; }
+  #pausa-squadra .attesa-giocatore strong { font-size: 0.80rem; }
+  #pausa-squadra .attesa-giocatore small { font-size: 0.64rem; }
+  .stato-giocatore {
+    flex: 0 0 auto;
+    padding: 0.16rem 0.44rem;
+    border-radius: 3px;
+    font: 700 0.64rem/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #ffd0cc;
+    background: rgba(128, 22, 30, 0.62);
+    border: 1px solid rgba(255, 90, 98, 0.55);
+  }
+  .stato-giocatore:empty { display: none; }
   #terra { position: absolute; inset: auto 0 22%; margin: auto; width: 20rem; padding: .6rem .9rem .8rem; text-align: center; background: #0c1824cc; border-radius: 4px; }
   #terra strong { display: block; font-size: 1.15rem; } #terra span { color: var(--brina); }
   #terra i { position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: #ff6a55; transform-origin: left; transform: scaleX(var(--resta, 1)); } #terra.aiuto i { background: #7fd9a2; }
@@ -1474,7 +1492,6 @@
   <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
   <div id="annuncio" role="status" hidden></div>
   <div id="bonus" aria-live="polite"></div>
-  <ul id="squadra"></ul>
   <div id="terra" role="status" hidden><strong id="terra-titolo"></strong><span id="terra-testo"></span><i></i></div>
   <div id="soccorsi"></div>
   <div id="perso" role="alert" hidden></div>
@@ -1660,6 +1677,13 @@
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H135 L148 3 L162 11 L178 6 L194 9 L212 3 L228 10 L246 7 H400" stroke="url(#arco-g1)" stroke-width="1.4" fill="none" class="arco-linea"/>
   </svg>
+  <div id="pausa-squadra-box" class="stanze-blocco" hidden>
+    <div class="stanze-testa">
+      <span class="campo-etichetta">Squadra in sede</span>
+      <span id="pausa-squadra-conteggio" class="stanze-conteggio">0 / 6</span>
+    </div>
+    <ul id="pausa-squadra" class="attesa-squadra"></ul>
+  </div>
   <dl id="riepilogo-comandi"></dl>
   <div class="opzioni-blocco">
     <label class="riga">Sensibilità <input id="sens" type="range" min="0.2" max="3" step="0.05"><output></output></label>

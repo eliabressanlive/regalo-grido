@@ -86,6 +86,7 @@ export class Hud {
     $('perso').textContent = '';
     $('guadagni').replaceChildren();
     $('bonus').replaceChildren();
-    $('squadra').replaceChildren();
+    $('pausa-squadra').replaceChildren();
+    $('pausa-squadra-box').hidden = true;
   }
 }

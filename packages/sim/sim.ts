@@ -5,6 +5,8 @@ export const MAX_PLAYERS = 6;
 export const MAX_ENEMIES = 32;
 /** Ossa di un Brinato: le stesse di scripts/brinati.ts e crates/sim/src/foe_data.rs. */
 export const FOE_BONES = 21;
+/** Ossa di un giocatore (0..11 corpo, 12 matrice mondo arma): le stesse di anim.rs e skin.ts. */
+export const PLAYER_BONES = 13;
 export const MAX_GRENADES = 8;
 export const GRENADE_WORDS = 13;
 export const TICK_HZ = 60;
@@ -40,7 +42,7 @@ const FIELDS = [
   'panels', 'match', 'shots', 'shotN', 'events', 'eventN', 'mats', 'colors', 'parts', 'lightMats', 'lightColors', 'lights',
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
   'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
-  'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'size',
+  'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -154,6 +156,7 @@ export class Sim {
     mats: Float32Array; colors: Float32Array; parts: Uint32Array; lightMats: Float32Array; lightColors: Float32Array; lights: Uint32Array;
     boneMats: Float32Array; pboneMats: Float32Array;
     sil: Float32Array; silN: Uint32Array; px: Float32Array; pz: Float32Array; pyaw: Float32Array; ppitch: Float32Array; pshow: Uint32Array; pcolor: Float32Array;
+    pweapon: Uint32Array; pflags: Uint32Array;
     py: Float32Array; silY: Float32Array;
   };
 
@@ -235,8 +238,9 @@ export class Sim {
     this.anim = {
       mats: f('mats', bodies * 11 * 16), colors: f('colors', bodies * 11 * 3), parts: u('parts', 1),
       lightMats: f('lightMats', MAX_ENEMIES * 9 * 16), lightColors: f('lightColors', MAX_ENEMIES * 9 * 3), lights: u('lights', 1),
-      boneMats: f('boneMats', MAX_ENEMIES * FOE_BONES * 12), pboneMats: f('pboneMats', MAX_PLAYERS * 11 * 12),
+      boneMats: f('boneMats', MAX_ENEMIES * FOE_BONES * 12), pboneMats: f('pboneMats', MAX_PLAYERS * PLAYER_BONES * 12),
       sil: f('sil', 12 * 4), silN: u('silN', 1), px: f('px', MAX_PLAYERS), pz: f('pz', MAX_PLAYERS), pyaw: f('pyaw', MAX_PLAYERS), ppitch: f('ppitch', MAX_PLAYERS), pshow: u('pshow', MAX_PLAYERS), pcolor: f('pcolor', MAX_PLAYERS * 3),
+      pweapon: u('pweapon', MAX_PLAYERS), pflags: u('pflags', MAX_PLAYERS),
       py: f('py', MAX_PLAYERS), silY: f('silY', 12),
     };
   }

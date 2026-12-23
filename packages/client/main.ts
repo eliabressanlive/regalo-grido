@@ -531,11 +531,13 @@ function leaveRoom(msg = '', openBrinati = false): void {
   gShown = -1;
   gCookShown = false;
   bonusKey = '';
-  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; }
+  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; view.name(i, ''); }
   sim.x.start_match(1);
   sim.x.leave(0);
   sim.view.state.fill(ST.FREE);
   sim.anim.pshow.fill(0);
+  sim.anim.pweapon.fill(0);
+  sim.anim.pflags.fill(0);
   view.setGrenades(0, gOut);
   view.reading = false;
   view.roll = 0;
@@ -728,7 +730,11 @@ if (visita) {
 function roster(list: RosterEntry[]): void {
   const selfId = me >= 0 ? me : waitingId;
   names.length = 0; // chi è uscito non ha più la sua riga
-  $('squadra').replaceChildren(...list.map((g) => {
+  const present = new Set(list.map((g) => g.id));
+  for (let i = 0; i < MAX_PLAYERS; i++) if (!present.has(i)) view.name(i, '');
+  $('pausa-squadra-box').hidden = visita || list.length === 0;
+  $('pausa-squadra-conteggio').textContent = `${list.length} / ${MAX_PLAYERS}`;
+  $('pausa-squadra').replaceChildren(...list.map((g) => {
     const r = config.squadra.find((s) => s.id === g.ruolo);
     const sk = g.skin ?? 'sandro';
     const skDef = config.skin.find((s) => s.id === sk);
@@ -736,18 +742,31 @@ function roster(list: RosterEntry[]): void {
     playerSkins[g.id] = sk;
     view.color(g.id, r?.colore ?? '#ffffff');
     view.skin(g.id, sk);
+    view.name(g.id, g.nome);
     if (g.id === selfId) {
       if (r) hands.color(r.colore);
       hands.skin(sk);
     }
     const li = document.createElement('li');
-    li.style.setProperty('--colore', r?.colore ?? '#fff');
-    const stato = document.createElement('small');
+    li.className = 'attesa-giocatore';
+    const left = document.createElement('div');
+    left.className = 'attesa-giocatore-sx';
+    const dot = document.createElement('span');
+    dot.className = 'attesa-dot';
+    dot.style.setProperty('--colore', r?.colore ?? '#ffb454');
+    const txt = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = `${g.nome}${g.id === selfId ? ' (tu)' : ''}`;
+    const sub = document.createElement('small');
+    sub.textContent = `${skDef?.nome ?? 'Sandro'} · ${r?.nome ?? ''}`;
+    txt.append(title, sub);
+    left.append(dot, txt);
+    const stato = document.createElement('span');
+    stato.className = 'stato-giocatore';
     stato.id = `stato-${g.id}`;
     hud.forget(stato.id);
     away[g.id] = g.via === true;
-    const tag = sk !== 'sandro' && skDef ? ` · ${skDef.nome}` : '';
-    li.append(`${g.nome}${tag} · ${r?.nome ?? ''}${g.id === selfId ? ' (tu)' : ''}`, stato); // testo, mai HTML
+    li.append(left, stato);
     return li;
   }));
 }
@@ -1260,6 +1279,8 @@ function interpolate(now: number): void {
     an.pz[i] = ring.pZ[ia]! + (ring.pZ[ib]! - ring.pZ[ia]!) * f;
     an.pyaw[i] = mixAngle(ring.pYaw[ia]!, ring.pYaw[ib]!, f);
     an.ppitch[i] = ring.pPitch[ib]!;
+    an.pweapon[i] = ring.mates.weapon[i]! || 1;
+    an.pflags[i] = ring.mates.flags[i]!;
   }
   const gA = a * MAX_GRENADES, gB = b * MAX_GRENADES, nA = ring.gCount[a]!, nB = ring.gCount[b]!;
   for (let k = 0; k < nB; k++) {
