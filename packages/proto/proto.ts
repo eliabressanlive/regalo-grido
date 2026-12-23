@@ -9,7 +9,7 @@ export const CMD_BYTES = 10;
 export const INPUT_HEAD = 6;
 export const EVENT_BYTES = 12;
 export const PLAYER_BYTES = PLAYER_WORDS * 4;
-const OTHER_BYTES = 15;
+const OTHER_BYTES = 17;
 const ENEMY_BYTES = 10;
 const GRENADE_BYTES = 8;
 const SITE_BYTES = 72;
@@ -20,16 +20,20 @@ const q = (v: number) => Math.max(0, Math.min(65535, Math.round((v + 20) * 512))
 const uq = (v: number) => v / 512 - 20;
 const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 
+export type GameMode = 'brinati' | 'deathmatch';
 /** `via`: ha perso la rete, il posto resta suo per un po'. */
 export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean }
 /** Riepilogo di una stanza attiva, mostrato nel menu principale. */
 export interface RoomInfo {
   id: string;
   nome: string;
+  modo: GameMode;
   giocatori: number;
   massimo: number;
   fase: 'attesa' | 'partita' | 'fine';
   ondata: number;
+  /** Secondi rimasti in Deathmatch (0 negli altri casi). */
+  tempo: number;
 }
 /** Chiusura del WebSocket: il posto è passato a un'altra scheda con la stessa chiave, non bisogna riprovare. */
 export const MOVED = 4001;
@@ -37,11 +41,55 @@ export const MOVED = 4001;
 export const KICKED = 4002;
 /** Condizione di un compagno nello snapshot. */
 export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32 } as const;
-export interface Summary { ondata: number; righe: { id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number; pannelli: number; rialzi: number; spesi: number }[] }
+
+export interface KillcamEvent {
+  t: number;
+  k: number;
+  a: number;
+  b: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Punti d'impatto [x, y, z, kind, ...] per le scie dei colpi in slow motion. */
+  shots?: number[];
+}
+export interface KillcamFrame {
+  t: number;
+  /** Giocatori presenti: [id, x, y, z, yaw, pitch, flags, weapon, alive] × N. */
+  p: number[];
+  /** Granate/razzi in volo: [id, kind, x, y, z, fuse] × M. */
+  g?: number[];
+}
+export interface KillcamClip {
+  killer: number;
+  victim: number;
+  killerName: string;
+  victimName: string;
+  killerSkin: string;
+  killerColor: string;
+  source: number;
+  head: boolean;
+  killT: number;
+  endT: number;
+  cast: { id: number; nome: string; skin: string; colore: string }[];
+  frames: KillcamFrame[];
+  events: KillcamEvent[];
+}
+
+export interface Summary {
+  modo: GameMode;
+  ondata: number;
+  vincitore?: number;
+  killcam?: KillcamClip;
+  righe: {
+    id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number;
+    pannelli: number; rialzi: number; spesi: number; morti?: number; punti?: number;
+  }[];
+}
 
 export type ServerJson =
   /** `chiave` fa ritrovare il proprio posto; `yaw` c'è solo per chi rientra; `fase` è 0 in sala d'attesa. */
-  | { t: 'benvenuto'; id: number; chiave: string; yaw?: number; stanza: string; nomeStanza: string; host: number; fase: number }
+  | { t: 'benvenuto'; id: number; chiave: string; yaw?: number; stanza: string; nomeStanza: string; modo: GameMode; host: number; fase: number }
   | { t: 'squadra'; giocatori: RosterEntry[]; host: number }
   | { t: 'pieno' }
   | { t: 'stanza-mancante' }
@@ -56,7 +104,7 @@ export type ServerJson =
   | { t: 'ice'; c: string; mid: string };
 
 export type ClientJson =
-  | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string }
+  | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string; modo?: GameMode }
   | { t: 'profilo'; nome: string; ruolo: string; skin?: string }
   | { t: 'avvia' }
   | { t: 'esci' }
@@ -156,6 +204,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint8(o + 10, Math.min(255, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!))); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
     v.setUint16(o + 13, q(f[b + P.y]!), true);
+    v.setUint16(o + 15, Math.min(65535, u[b + P.score]!), true);
     o += OTHER_BYTES;
     n++;
   }
@@ -224,7 +273,7 @@ export class SnapRing {
   readonly gY = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
   readonly gZ = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
   readonly gFuse = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
-  readonly mates = { flags: new Uint8Array(MAX_PLAYERS), hp: new Uint8Array(MAX_PLAYERS), kwh: new Uint16Array(MAX_PLAYERS), weapon: new Uint8Array(MAX_PLAYERS) };
+  readonly mates = { flags: new Uint8Array(MAX_PLAYERS), hp: new Uint8Array(MAX_PLAYERS), kwh: new Uint16Array(MAX_PLAYERS), weapon: new Uint8Array(MAX_PLAYERS), score: new Uint16Array(MAX_PLAYERS) };
   len = 0;
   ack = 0;
   phase = 0;
@@ -257,6 +306,7 @@ export class SnapRing {
       this.mates.hp[i] = v.getUint8(o + 10);
       this.mates.kwh[i] = v.getUint16(o + 11, true);
       this.pY[at] = uq(v.getUint16(o + 13, true));
+      this.mates.score[i] = v.getUint16(o + 15, true);
     }
     const np = v.getUint8(o++);
     for (let k = 0; k < np; k++) sim.panels[k] = v.getUint8(o++);

@@ -20,18 +20,19 @@ export const BTN = {
   FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096,
 } as const;
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
+export const MODE = { BRINATI: 0, DEATHMATCH: 1 } as const;
 export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6, DROP: 7, LUNGE: 8, CHANT: 9 } as const;
 export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
   OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, SKY: 27, REFUSE: 28, CHANT: 29,
-  THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35,
+  THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35, RESPAWN: 36,
 } as const;
 export const MAX_DROPS = 4;
 export const DROP = { NONE: 0, INSTA: 1, AMMO: 2, DOUBLE: 3 } as const;
 /** Cosa si può usare: `what` in site.rs. */
 export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11 } as const;
-export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)'] as const;
+export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala Prodotto)'] as const;
 /** Oltre questa differenza di quota si è su due piani diversi. */
 export const SAME_FLOOR = 1.5;
 
@@ -42,7 +43,8 @@ const FIELDS = [
   'panels', 'match', 'shots', 'shotN', 'events', 'eventN', 'mats', 'colors', 'parts', 'lightMats', 'lightColors', 'lights',
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
   'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
-  'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags', 'size',
+  'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags',
+  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -53,8 +55,9 @@ export const P = {
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
   y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50,
+  slow: 51, respawn: 52, score: 53,
 } as const;
-export const PLAYER_WORDS = 51;
+export const PLAYER_WORDS = 54;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
@@ -62,8 +65,8 @@ export const S = {
   instaT: 36, doublePts: 37, dropsWave: 38, drops: 39,
 } as const;
 export const SITE_WORDS = 59;
-export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12 } as const;
-export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi'] as const;
+export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12, mode: 13 } as const;
+export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi', 'ultimaUccisione'] as const;
 export const EVENT_WORDS = 6;
 
 const CFG = {
@@ -78,13 +81,14 @@ const CFG = {
     'richiamoLuce', 'camminoMassimo', 'trappola', 'attesaTrappola', 'durataLuminarie', 'durataAlbero', 'durataTapparella', 'velocitaRallentato',
     'badgeSicurezza', 'badgeStraordinari', 'badgeManutentore', 'badgeContatori', 'rialzoRapido', 'ricaricaRapida', 'montaggioRapido', 'pannelloDuro'],
   granate: ['iniziali', 'massime', 'perOndata', 'costo', 'miccia', 'velocita', 'raggio', 'danno', 'raggioGiocatore', 'dannoGiocatore', 'tempoLancio'],
+  deathmatch: ['durata', 'respawn', 'kColpo', 'kUccisione', 'kTesta', 'dannoTorcia', 'dannoGranata', 'raggioGranata', 'dannoTrappola', 'rallentamentoTrappola'],
 } as const;
 /** Le stesse voci in fila, com'è fatta `Cfg` nel core. */
 const CFG_AT = Object.entries(CFG).flatMap(([part, keys]) => keys.map((k) => `${part}.${k}`));
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
   'ricarica', 'automatica', 'gittata', 'spinta', 'costo', 'costoMunizioni', 'rinculo',
   'raffica', 'tempoRaffica', 'perfora', 'inchioda', 'cono', 'rallenta', 'solare', 'pacco',
-  'esplosione', 'razzo', 'catena'] as const;
+  'esplosione', 'razzo', 'catena', 'dannoPvp', 'testaPvp'] as const;
 
 export type WeaponCfg = { id: string; nome: string } & Record<(typeof WEAPON)[number], number>;
 export type GameCfg = { [S in keyof typeof CFG]: Record<(typeof CFG)[S][number], number> };
@@ -100,6 +104,7 @@ interface Exports {
   away(i: number): void;
   back(i: number): void;
   start_match(seed: number): void;
+  set_mode(m: number): void;
   step_player(i: number): void;
   tick(): void;
   jump_to_wave(n: number): void;
@@ -137,6 +142,7 @@ export class Sim {
   readonly stats: Uint32Array;
   readonly enemies: { x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; max: Float32Array; state: Uint32Array; gen: Uint32Array; y: Float32Array; slow: Float32Array; kind: Uint32Array; buff: Float32Array };
   readonly view: { y: Float32Array; x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; state: Uint32Array; gen: Uint32Array; kind: Uint32Array; buff: Uint32Array };
+  readonly pview: { x: Float32Array; y: Float32Array; z: Float32Array; yaw: Float32Array; alive: Uint32Array };
   readonly panels: Uint32Array;
   /** Stato della sede, letto come interi o come decimali. */
   readonly site: Uint32Array;
@@ -220,11 +226,12 @@ export class Sim {
     this.stats = u('stats', MAX_PLAYERS * STATS.length);
     this.enemies = { x: f('ex', MAX_ENEMIES), z: f('ez', MAX_ENEMIES), yaw: f('eyaw', MAX_ENEMIES), hp: f('ehp', MAX_ENEMIES), max: f('emax', MAX_ENEMIES), state: u('estate', MAX_ENEMIES), gen: u('egen', MAX_ENEMIES), y: f('ey', MAX_ENEMIES), slow: f('eslow', MAX_ENEMIES), kind: u('ekind', MAX_ENEMIES), buff: f('ebuff', MAX_ENEMIES) };
     this.view = { y: f('vy', MAX_ENEMIES), x: f('vx', MAX_ENEMIES), z: f('vz', MAX_ENEMIES), yaw: f('vyaw', MAX_ENEMIES), hp: f('vhp', MAX_ENEMIES), state: u('vstate', MAX_ENEMIES), gen: u('vgen', MAX_ENEMIES), kind: u('vkind', MAX_ENEMIES), buff: u('vbuff', MAX_ENEMIES) };
+    this.pview = { x: f('pvx', MAX_PLAYERS), y: f('pvy', MAX_PLAYERS), z: f('pvz', MAX_PLAYERS), yaw: f('pvyaw', MAX_PLAYERS), alive: u('pvalive', MAX_PLAYERS) };
     this.panels = u('panels', map.openings.length);
     this.site = u('site', SITE_WORDS);
     this.siteF = f('site', SITE_WORDS);
-    this.match = u('match', 13);
-    this.matchF = f('match', 13);
+    this.match = u('match', 14);
+    this.matchF = f('match', 14);
     this.shots = f('shots', 16 * 5);
     this.shotsU = u('shots', 16 * 5);
     this.shotN = u('shotN', 1);

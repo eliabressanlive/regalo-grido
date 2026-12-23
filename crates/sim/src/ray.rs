@@ -94,3 +94,44 @@ pub fn enemy(v: &View, e: usize, o: [f32; 3], d: [f32; 3]) -> Option<(f32, bool)
         _ => None,
     }
 }
+
+/// Primo punto colpito di un giocatore in Deathmatch: distanza e se è la testa.
+pub fn player(v: &PlayerView, k: usize, o: [f32; 3], d: [f32; 3]) -> Option<(f32, bool)> {
+    if v.alive[k] != life::UP {
+        return None;
+    }
+    let (y_bot, y_top, head_y, head_r, body_r) = (v.y[k], v.y[k] + 1.50, v.y[k] + 1.62, 0.21f32, 0.32f32);
+    let (px, pz) = (v.x[k] - o[0], v.z[k] - o[2]);
+    let hy = head_y - o[1];
+    let t = px * d[0] + hy * d[1] + pz * d[2];
+    let miss = px * px + hy * hy + pz * pz - t * t;
+    let disc = head_r * head_r - miss;
+    let head = (disc > 0.0).then(|| {
+        let half = disc.sqrt();
+        (t + half > 0.0).then(|| (t - half).max(0.0))
+    }).flatten();
+
+    let flat = (d[0] * d[0] + d[2] * d[2]).max(1e-6);
+    let tc = (px * d[0] + pz * d[2]) / flat;
+    let off = (px - d[0] * tc).powi(2) + (pz - d[2] * tc).powi(2);
+    let body = (off < body_r * body_r).then(|| {
+        let half = ((body_r * body_r - off) / flat).sqrt();
+        let (mut near, mut far) = (tc - half, tc + half);
+        if d[1].abs() < 1e-6 {
+            if o[1] < y_bot || o[1] > y_top {
+                return None;
+            }
+        } else {
+            let (low, high) = ((y_bot - o[1]) / d[1], (y_top - o[1]) / d[1]);
+            near = near.max(low.min(high));
+            far = far.min(low.max(high));
+        }
+        (near <= far && far > 0.0).then(|| near.max(0.0))
+    }).flatten();
+    match (head, body) {
+        (Some(h), Some(b)) if h <= b + 0.20 => Some((h, true)),
+        (_, Some(b)) => Some((b, false)),
+        (Some(h), None) => Some((h, true)),
+        _ => None,
+    }
+}

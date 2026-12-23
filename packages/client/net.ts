@@ -1,5 +1,5 @@
 // Due strade, una interfaccia: WebRTC quando si apre, WebSocket sempre.
-import type { ClientJson, ServerJson } from '../proto/proto.ts';
+import type { ClientJson, GameMode, ServerJson } from '../proto/proto.ts';
 
 /** Appena avviato, il browser può metterci 3 s ad aprire il primo canale. Intanto si gioca su WebSocket. */
 const RTC_TIMEOUT_MS = 15_000;
@@ -81,7 +81,7 @@ export class Net {
     ruolo: string,
     skin: string,
     wantRtc: boolean,
-    opts: { chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string } = {},
+    opts: { chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string; modo?: GameMode } = {},
   ): void {
     const rtc = wantRtc && 'RTCPeerConnection' in window;
     if (!rtc) this.rtcNote = wantRtc ? 'non supportato dal browser' : 'disattivato';

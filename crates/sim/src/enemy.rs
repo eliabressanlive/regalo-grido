@@ -20,15 +20,123 @@ pub fn wave_hp(c: &Cfg, wave: u32) -> f32 {
     (c.hp0 + c.hp_step * (linear - 1.0)) * c.hp_growth.powf(wave as f32 - linear)
 }
 
+fn spawn_clear(m: &Map, x: f32, z: f32, floor: u32, r: f32) -> bool {
+    if site::on_stairs(m, x, z) || site::zone_at(m, x, z, floor).is_none() {
+        return false;
+    }
+    let y = floor as f32 * FLOOR;
+    !m.boxes[..m.n_move as usize].iter().any(|b| {
+        if b.flags & MOVE == 0 || b.y1 > y + 1.5 || b.y2 < y + 0.3 {
+            return false;
+        }
+        let (dx, dz) = (x - x.clamp(b.x1, b.x2), z - z.clamp(b.z1, b.z2));
+        dx * dx + dz * dz < r * r
+    })
+}
+
+/// Punto casuale libero nella sede per nascere o rinascere in Deathmatch, lontano dagli altri giocatori vivi.
+fn pick_dm_spawn(w: &mut World, me: usize) -> (f32, f32, u32) {
+    let n = w.map.n_rooms as usize;
+    if n == 0 {
+        return (w.map.spawn[me][0], w.map.spawn[me][1], 0);
+    }
+    let pad = (w.cfg.radius + 0.25).max(0.55);
+    let mut best: Option<(f32, f32, f32, u32)> = None;
+    for _ in 0..28 {
+        let ri = ((w.rand() * n as f32) as usize).min(n - 1);
+        let rm = w.map.rooms[ri];
+        let (w_r, d_r) = (rm.x2 - rm.x1, rm.z2 - rm.z1);
+        let (x, z) = if w_r > pad * 2.4 && d_r > pad * 2.4 {
+            (rm.x1 + pad + w.rand() * (w_r - pad * 2.0), rm.z1 + pad + w.rand() * (d_r - pad * 2.0))
+        } else {
+            ((rm.x1 + rm.x2) * 0.5, (rm.z1 + rm.z2) * 0.5)
+        };
+        if !spawn_clear(&w.map, x, z, rm.floor, pad) {
+            continue;
+        }
+        let y = rm.floor as f32 * FLOOR;
+        let mut score = 40.0f32;
+        for k in 0..MAX_PLAYERS {
+            if k == me || w.players[k].alive != life::UP {
+                continue;
+            }
+            let q = w.players[k];
+            let mut dist = (x - q.x).hypot(z - q.z) + if q.floor != rm.floor { 8.0 } else { 0.0 };
+            if q.floor == rm.floor && dist < 24.0 {
+                let (dx, dy, dz) = (q.x - x, q.y - y, q.z - z);
+                let l = (dx * dx + dy * dy + dz * dz).sqrt().max(0.05);
+                if ray::map(&w.map, [x, y + EYE, z], [dx / l, dy / l, dz / l], l) >= l {
+                    dist -= 10.0;
+                }
+            }
+            score = score.min(dist);
+        }
+        // Evita di nascere dentro una trappola attiva (Luminarie o Albero).
+        for t in [site::trap::LIGHTS, site::trap::TREE] {
+            if w.site.trap_t[t] > 0.0
+                && w.map.points[..w.map.n_points as usize].iter().any(|q| q.kind == 4 && q.arg as usize == t && q.room == ri as u32)
+            {
+                score -= 18.0;
+            }
+        }
+        if best.is_none_or(|b| score > b.0) {
+            best = Some((score, x, z, rm.floor));
+        }
+    }
+    best.map_or((w.map.spawn[me][0], w.map.spawn[me][1], 0), |(_, x, z, fl)| (x, z, fl))
+}
+
+fn roll_dm_primary(w: &mut World) -> u32 {
+    let mut pool = [0u32; 3];
+    let mut n = 0usize;
+    for id in [2u32, 3, 4] {
+        if w.weapons[id as usize].mag > 0.0 {
+            pool[n] = id;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        1
+    } else {
+        pool[((w.rand() * n as f32) as usize).min(n - 1)]
+    }
+}
+
 fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     let keep = w.players[i];
-    let start = w.weapons[1];
     // SAFETY: `Player` contiene solo numeri: tutti zeri è un valore valido.
     let mut p: Player = unsafe { std::mem::zeroed() };
-    [p.x, p.z] = w.map.spawn[i];
     p.stamina = 1.0;
     p.hp = w.cfg.hp;
     p.alive = life::UP;
+    p.shots = keep.shots;
+    p.prev = keep.prev;
+    if w.m.mode == mode::DEATHMATCH {
+        let (sx, sz, floor) = pick_dm_spawn(w, i);
+        let primary = roll_dm_primary(w);
+        let wp = w.weapons[primary as usize];
+        let pistol = w.weapons[1];
+        p.x = sx;
+        p.z = sz;
+        p.floor = floor;
+        p.y = floor as f32 * FLOOR;
+        p.weapon = [primary, 1];
+        p.mag = [wp.mag as u32, pistol.mag as u32];
+        p.reserve = [wp.reserve as u32, pistol.reserve as u32];
+        p.slot = 0;
+        p.kwh = 0;
+        p.grenades = w.cfg.grenade_start as u32;
+        p.score = if fresh { 0 } else { keep.score };
+        p.life_at = w.m.tick + 1;
+        w.pgen[i] = w.pgen[i].wrapping_add(1);
+        w.players[i] = p;
+        if !fresh {
+            w.event(ev::RESPAWN, i as u32, primary, sx, p.y + 1.0, sz);
+        }
+        return;
+    }
+    let start = w.weapons[1];
+    [p.x, p.z] = w.map.spawn[i];
     p.lives = if fresh { w.cfg.solo_lives as u32 } else { keep.lives };
     p.weapon = [1, 0];
     p.mag = [start.mag as u32, 0];
@@ -38,8 +146,6 @@ fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     p.grenades = if fresh { w.cfg.grenade_start as u32 } else { keep.grenades };
     p.cook = 0.0;
     p.throw_t = 0.0;
-    p.shots = keep.shots;
-    p.prev = keep.prev;
     w.players[i] = p;
 }
 
@@ -48,6 +154,16 @@ pub fn join(w: &mut World, i: usize) {
     w.joined[i] = 1;
     // SAFETY: come sopra.
     w.stats[i] = unsafe { std::mem::zeroed() };
+    if w.m.mode == mode::DEATHMATCH {
+        if w.m.rng == 0 {
+            w.m.rng = (w.m.tick.wrapping_mul(0x9E37_79B1) ^ (i as u32 + 1) * 0x85EB_CA77) | 1;
+        }
+        spawn_player(w, i, true);
+        if w.m.phase == phase::OVER {
+            w.players[i].alive = life::DEAD;
+        }
+        return;
+    }
     spawn_player(w, i, true);
     // Durante la prima ondata si entra subito: i colleghi non aprono il link tutti insieme. Poi si aspetta la prossima.
     if w.m.phase == phase::OVER || (w.m.phase == phase::WAVE && w.m.wave > 1) {
@@ -73,6 +189,14 @@ pub fn away(w: &mut World, i: usize) {
 pub fn back(w: &mut World, i: usize) {
     w.joined[i] = 1;
     let p = &mut w.players[i];
+    if w.m.mode == mode::DEATHMATCH {
+        p.safe = 0.0;
+        (p.help, p.help_t, p.helping, p.fix) = (0.0, 0.0, 0, 0.0);
+        if p.alive == life::DEAD && p.respawn <= 0.0 && w.m.phase == phase::WAVE {
+            spawn_player(w, i, false);
+        }
+        return;
+    }
     p.safe = w.cfg.safe_secs.max(3.0); // il tempo di capire dove si è
     (p.help, p.help_t, p.helping, p.fix) = (0.0, 0.0, 0, 0.0);
     if p.alive == life::DEAD && w.m.phase == phase::PAUSE {
@@ -81,27 +205,48 @@ pub fn back(w: &mut World, i: usize) {
 }
 
 pub fn start_match(w: &mut World, seed: u32) {
-    let (tick, authority, god) = (w.m.tick, w.m.authority, w.m.god);
+    let (tick, authority, god, cur_mode) = (w.m.tick, w.m.authority, w.m.god, w.m.mode);
     // SAFETY: `Match` contiene solo numeri.
     w.m = unsafe { std::mem::zeroed() };
     w.m.tick = tick;
     w.m.authority = authority;
     w.m.god = god;
+    w.m.mode = cur_mode;
     w.m.rng = seed | 1;
-    w.m.phase = phase::PAUSE;
-    w.m.timer = w.cfg.first_pause;
     w.panels = [PANELS; MAX_OPENINGS];
     site::reset(w);
     grenade::reset(w);
     w.en.state = [st::FREE; MAX_ENEMIES];
-    for i in 0..MAX_PLAYERS {
-        if w.joined[i] != 0 {
-            // SAFETY: `Stats` contiene solo numeri.
-            w.stats[i] = unsafe { std::mem::zeroed() };
-            spawn_player(w, i, true);
+    if cur_mode == mode::DEATHMATCH {
+        w.m.phase = phase::WAVE;
+        w.m.timer = w.cfg.dm_duration;
+        for i in 0..MAX_PLAYERS {
+            w.players[i].alive = life::DEAD;
+        }
+        for i in 0..MAX_PLAYERS {
+            if w.joined[i] != 0 {
+                // SAFETY: `Stats` contiene solo numeri.
+                w.stats[i] = unsafe { std::mem::zeroed() };
+                spawn_player(w, i, true);
+            }
+        }
+    } else {
+        w.m.phase = phase::PAUSE;
+        w.m.timer = w.cfg.first_pause;
+        for i in 0..MAX_PLAYERS {
+            if w.joined[i] != 0 {
+                // SAFETY: `Stats` contiene solo numeri.
+                w.stats[i] = unsafe { std::mem::zeroed() };
+                spawn_player(w, i, true);
+            }
         }
     }
     remember(w);
+    if cur_mode == mode::DEATHMATCH {
+        let cur = w.phist[w.m.tick as usize % HISTORY];
+        w.phist = [cur; HISTORY];
+        w.pview = cur;
+    }
 }
 
 pub fn begin_wave(w: &mut World, n: u32) {
@@ -129,6 +274,15 @@ pub fn tick(w: &mut World) {
         remember(w);
         return;
     }
+    if w.m.mode == mode::DEATHMATCH {
+        heal(w);
+        dm_respawn(w);
+        site::tick(w);
+        grenade::tick(w);
+        run_dm_match(w);
+        remember(w);
+        return;
+    }
     heal(w);
     ground(w);
     site::tick(w);
@@ -144,11 +298,25 @@ pub fn tick(w: &mut World) {
     remember(w);
 }
 
-/// Salva la posizione dei nemici: serve a colpire ciò che il giocatore vedeva.
+/// Salva la posizione di nemici e giocatori: serve a colpire ciò che il giocatore vedeva.
 pub fn remember(w: &mut World) {
-    let h = &mut w.hist[w.m.tick as usize % HISTORY];
-    // Stesso arrotondamento degli snapshot (proto.ts): il server urta e colpisce esattamente ciò che si vede.
     let seen = |v: f32| ((v + 20.0) * 512.0 + 0.5).floor() / 512.0 - 20.0;
+    let slot = w.m.tick as usize % HISTORY;
+    if w.m.mode == mode::DEATHMATCH {
+        let ph = &mut w.phist[slot];
+        for i in 0..MAX_PLAYERS {
+            let p = &w.players[i];
+            ph.x[i] = seen(p.x);
+            ph.y[i] = seen(p.y);
+            ph.z[i] = seen(p.z);
+            ph.yaw[i] = p.yaw as f32 * (std::f32::consts::TAU / 65536.0);
+            ph.alive[i] = p.alive;
+            ph.generation[i] = w.pgen[i];
+        }
+        return;
+    }
+    let h = &mut w.hist[slot];
+    // Stesso arrotondamento degli snapshot (proto.ts): il server urta e colpisce esattamente ciò che si vede.
     h.x = w.en.x.map(seen);
     h.z = w.en.z.map(seen);
     h.y = w.en.y.map(|v| (v * 30.0 + 0.5).floor() / 30.0);
@@ -158,6 +326,122 @@ pub fn remember(w: &mut World) {
     h.generation = w.en.generation;
     h.kind = w.en.kind;
     h.buff = w.en.buff.map(|v| (v > 0.0) as u32);
+}
+
+fn dm_respawn(w: &mut World) {
+    if w.m.phase != phase::WAVE {
+        return;
+    }
+    for i in 0..MAX_PLAYERS {
+        if w.joined[i] == 0 || w.players[i].alive != life::DEAD {
+            continue;
+        }
+        w.players[i].respawn = (w.players[i].respawn.min(w.cfg.dm_respawn) - DT).max(0.0);
+        if w.players[i].respawn <= 0.0 {
+            spawn_player(w, i, false);
+        }
+    }
+}
+
+/// Vincitore in Deathmatch: chi ha più punti; in caso di parità vince chi ha fatto l'ultima uccisione.
+pub fn dm_winner(w: &World) -> Option<usize> {
+    let mut best: Option<(u32, u32, usize)> = None;
+    for i in 0..MAX_PLAYERS {
+        if w.joined[i] == 0 {
+            continue;
+        }
+        let sc = w.players[i].score;
+        let lk = w.stats[i].last_kill;
+        if best.is_none_or(|b| (sc, lk) > (b.0, b.1)) {
+            best = Some((sc, lk, i));
+        }
+    }
+    best.map(|b| b.2)
+}
+
+fn run_dm_match(w: &mut World) {
+    if w.m.phase != phase::WAVE {
+        return;
+    }
+    w.m.timer = (w.m.timer - DT).max(0.0);
+    if w.m.timer <= 0.0 {
+        w.m.phase = phase::OVER;
+        let winner = dm_winner(w).map_or(255, |i| i as u32);
+        w.event(ev::OVER, winner, 0, 0.0, 0.0, 0.0);
+    }
+}
+
+/// Infligge danno PvP in Deathmatch: morte istantanea a 0 HP, +1 punto e kWh all'uccisore.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f32, head: bool, source: u32, from_x: f32, from_z: f32) -> bool {
+    if victim >= MAX_PLAYERS || w.players[victim].alive != life::UP || w.m.god != 0 {
+        return false;
+    }
+    let p = &mut w.players[victim];
+    p.hp = (p.hp - dmg).max(0.0);
+    p.heal = w.cfg.heal_wait;
+    let (hp_left, killed, vx, vy, vz) = (p.hp as u32, p.hp <= 0.0, p.x, p.y, p.z);
+    w.stats[victim].hurts += 1;
+    w.event(ev::HURT, victim as u32, hp_left, from_x, vy + 1.3, from_z);
+
+    if attacker < MAX_PLAYERS && attacker != victim {
+        let c = w.cfg;
+        let mut gain = c.dm_k_hit as u32;
+        w.stats[attacker].k_hits += gain;
+        if killed {
+            let k = if head { c.dm_k_head } else { c.dm_k_kill } as u32;
+            gain += k;
+            w.players[attacker].score += 1;
+            w.stats[attacker].kills += 1;
+            w.stats[attacker].last_kill = w.m.tick;
+            if head {
+                w.stats[attacker].heads += 1;
+                w.stats[attacker].k_heads += k;
+            } else {
+                w.stats[attacker].k_kills += k;
+            }
+        }
+        w.players[attacker].kwh += gain;
+        w.event(
+            ev::HIT,
+            attacker as u32,
+            head as u32 | (killed as u32) << 1 | gain << 8 | (victim as u32) << 24,
+            vx,
+            vy + if head { ray::HEAD_Y } else { 1.1 },
+            vz,
+        );
+    }
+
+    if killed {
+        let p = &mut w.players[victim];
+        p.alive = life::DEAD;
+        p.life_at = w.m.tick + 1;
+        p.respawn = w.cfg.dm_respawn;
+        p.burst = 0;
+        p.slow = 0.0;
+        let dropped = if p.cook > 0.0 {
+            let rem = p.cook;
+            p.cook = 0.0;
+            p.grenades = p.grenades.saturating_sub(1);
+            Some((rem, p.x, p.y + 0.6, p.z))
+        } else {
+            None
+        };
+        w.stats[victim].downs += 1;
+        let killer_byte = if attacker < MAX_PLAYERS && attacker != victim { attacker as u32 } else { 255 };
+        w.event(
+            ev::DEAD,
+            victim as u32,
+            killer_byte | ((source & 0xff) << 8) | ((head as u32) << 16),
+            vx,
+            vy + 1.0,
+            vz,
+        );
+        if let Some((rem, gx, gy, gz)) = dropped {
+            grenade::spawn(w, victim, gx, gy, gz, 0.0, 1.0, 0.0, rem);
+        }
+    }
+    true
 }
 
 fn heal(w: &mut World) {

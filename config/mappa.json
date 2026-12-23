@@ -12,11 +12,11 @@
     { "id": "piano1", "nome": "Primo piano", "costo": 2000 }
   ],
   "stanze": [
-    { "id": "T1", "nome": "IT", "zona": "ovest", "r": [0, 0, 6, 8.6] },
-    { "id": "T2", "nome": "Operation / Service", "zona": "ovest", "r": [6, 0, 12, 6.9] },
+    { "id": "T1", "nome": "Prodotto", "zona": "ovest", "r": [0, 0, 6, 8.6] },
+    { "id": "T2", "nome": "IT", "zona": "ovest", "r": [6, 0, 12, 6.9] },
     { "id": "T3", "nome": "General Manager", "zona": "ovest", "r": [12, 0, 18.2, 6.9] },
     { "id": "T4", "nome": "CEO", "zona": "partenza", "r": [18.2, 0, 25.3, 6.9] },
-    { "id": "T5", "nome": "Sales", "zona": "est", "r": [25.3, 0, 30.3, 8.6] },
+    { "id": "T5", "nome": "Operation/Sales", "zona": "est", "r": [25.3, 0, 30.3, 8.6] },
     { "id": "T6", "nome": "Support", "zona": "atrioest", "r": [30.3, 0, 35.0, 8.6] },
     { "id": "T7", "nome": "Ufficio Tecnico", "zona": "atrioest", "r": [35.0, 0, 42.5, 7.2] },
     { "id": "T8", "nome": "Corridoio ovest", "zona": "ovest", "r": [6, 6.9, 15.5, 8.6] },

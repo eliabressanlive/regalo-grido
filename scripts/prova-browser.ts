@@ -17,7 +17,7 @@ const c = new Page(), e = new Page();
 let failed = false;
 try {
   await Promise.all([c.open(CHROME), e.open(EDGE)]);
-  await c.enter(url('nome=Chrome&ruolo=operation'), { crea: true, nomeStanza: 'Test LAN' });
+  await c.enter(url('nome=Chrome&ruolo=prodotto'), { crea: true, nomeStanza: 'Test LAN' });
   await e.enter(url('nome=Edge&ruolo=it'));
   await sleep(1500);
   assert.equal((await c.js('prova.ambiente()')).contestoSicuro, false, 'la prova deve girare su un\'origine non sicura');
@@ -86,7 +86,7 @@ try {
   await c.js('document.querySelector("#pausa-menu").click()');
   await e.js('document.querySelector("#pausa-menu").click()');
   await sleep(500);
-  const menuBack = await c.js('({ visibile: !document.querySelector("#menu-principale").hidden, brinatiChiuso: document.querySelector("#pannello-brinati").hidden, deathmatchDisabilitato: document.querySelector("#voce-deathmatch").disabled, giocoNascosto: document.querySelector("#gioco").hidden, id: prova.stato().id })');
+  const menuBack = await c.js('({ visibile: !document.querySelector("#menu-principale").hidden, brinatiChiuso: document.querySelector("#pannello-brinati").hidden, deathmatchAbilitato: !document.querySelector("#voce-deathmatch").disabled, giocoNascosto: document.querySelector("#gioco").hidden, id: prova.stato().id })');
   const leftRooms = server.stanze().length;
 
   for (const s of [sc, se]) {
@@ -102,7 +102,7 @@ try {
   assert.equal(new Set(prints).size, 1, 'Node e browser devono coincidere');
   assert.equal(fb.trasporto, 'WebSocket');
   assert.ok(fb.got > 35, 'dopo il ripiego gli snapshot devono continuare');
-  assert.deepEqual(menuBack, { visibile: true, brinatiChiuso: true, deathmatchDisabilitato: true, giocoNascosto: true, id: -1 }, 'uscita al menu principale laterale');
+  assert.deepEqual(menuBack, { visibile: true, brinatiChiuso: true, deathmatchAbilitato: true, giocoNascosto: true, id: -1 }, 'uscita al menu principale laterale');
   assert.equal(leftRooms, 0, 'la stanza deve chiudersi quando escono tutti');
   assert.deepEqual([...c.errors, ...e.errors], [], 'errori in console');
   console.log('PROVA NEI BROWSER SUPERATA');

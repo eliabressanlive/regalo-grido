@@ -6,7 +6,7 @@ import {
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
-import { EYE, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, PLAYER_BONES, S, type Config, type Sim } from '../sim/sim.ts';
+import { EYE, M, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, MODE, PANELS, PLAYER_BONES, S, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { Herd, type FoeArt } from './brinati.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
@@ -320,6 +320,8 @@ export class View {
   };
   /** Un pezzo per varco, più le tapparelle: compaiono, cedono e spariscono. */
   readonly #gates: { mesh: Mesh; y: number; gate: number; shutter: boolean; glass: boolean; open: number }[] = [];
+  /** Timbratrici dei badge: presenti in Brinati, rimosse in Deathmatch. */
+  readonly #badges: { mesh: Mesh; room: number }[] = [];
   readonly #passable: Uint8Array;
   readonly #signals: InstancedMesh;
   readonly #meter: InstancedMesh;
@@ -345,9 +347,10 @@ export class View {
   #gCount = 0;
   readonly #bg = new Float32Array(BITS);
   #signMesh!: Mesh;
-  #signGates: { at: number; gate: number; when: boolean }[] = [];
+  #signGates: { at: number; gate?: number; when?: boolean; brinatiOnly?: boolean }[] = [];
   #signIdx!: Uint16Array;
   #gatesShown = -1;
+  #modeShown = -1;
   #fresh = true;
   /** Badge «Lettura contatori»: le luci dei Brinati vicini si vedono attraverso i muri. */
   reading = false;
@@ -408,6 +411,7 @@ export class View {
       const [what, n] = m.info.nome.split(':') as [string, string], i = Number(n), mesh = siteMesh(m, what === 'pacco' || what === 'coperchio' ? this.#giftMat : m.info.cut ? sheet : solid);
       this.scene.add(mesh);
       if (what === 'stanza') { this.#coarse[i * 4 + Number(m.info.cut)] = m.info.far[0]; this.#coarse[i * 4 + 2 + Number(m.info.cut)] = m.info.far[1]; if (m.info.cut) this.#cuts[i] = mesh; else this.#rooms[i] = mesh; }
+      else if (what === 'timbratrice') { this.#badges.push({ mesh, room: i }); }
       else if (what === 'pacco' || what === 'coperchio') { this.#giftBox.push(mesh); this.#giftSize.push(m.info.size); this.#giftUp.push(m.info.c[1]); this.#giftAt.push(m.info.c[0], m.info.c[2]); }
       else this.#gates.push({ mesh, y: m.info.c[1], gate: i, shutter: what === 'tapparella', glass: map.gates[i]!.wave > 0, open: 0 });
     }
@@ -554,7 +558,8 @@ export class View {
     const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeManutentore, e.badgeContatori];
     for (const q of map.points) {
       const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.inverter ? 'Inverter FV · Sblocco Ala Est' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${prices[q.arg]} kWh` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${e.trappola} kWh` : q.kind === POINT.granate ? `Palline  ${cfg.gioco.granate.costo} kWh` : '';
-      if (text) map.signs.push({ text, x: q.x + q.nx * 0.03, y: q.floor * FLOOR_H + (q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.granate ? 2.02 : 1.9), z: q.z + q.nz * 0.03, nx: q.nx, nz: q.nz, size: 0.15 });
+      const brinatiOnly = q.kind === POINT.timbratrice || q.kind === POINT.generale || q.kind === POINT.quadro || q.kind === POINT.inverter;
+      if (text) map.signs.push({ text, x: q.x + q.nx * 0.03, y: q.floor * FLOOR_H + (q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.granate ? 2.02 : 1.9), z: q.z + q.nz * 0.03, nx: q.nx, nz: q.nz, size: 0.15, ...(brinatiOnly ? { brinatiOnly: true } : {}) });
       if (q.kind === POINT.granate) {
         const gLook = gunMaterial(art, {}, { uToWorld: this.#toWorld, uGlow: { value: 1.3 } }), gGeo = art.forms.get('x-granata')!;
         for (const off of [-0.3, -0.1, 0.1, 0.3]) {
@@ -620,7 +625,7 @@ export class View {
     tex.generateMipmaps = false;
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
     for (const s of this.#map.signs) {
-      if (s.gate !== undefined) this.#signGates.push({ at: idx.length, gate: s.gate, when: s.when! });
+      if (s.gate !== undefined || s.brinatiOnly) this.#signGates.push({ at: idx.length, gate: s.gate, when: s.when, brinatiOnly: s.brinatiOnly });
       const i = texts.indexOf(s.text), u0 = Math.floor(i / ROWS) * COL, v0 = (i % ROWS) * ROW, h = s.size / 2, w = (wide[i]! / ROW) * h, rx = s.nz, rz = -s.nx, at = pos.length / 3;
       for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
         pos.push(s.x + rx * a * w + s.nx * 0.01, s.y + b * h, s.z + rz * a * w + s.nz * 0.01);
@@ -753,11 +758,17 @@ export class View {
     this.#passable.fill(1);
     for (const g of this.#gates) if (g.open === 0) this.#passable[g.gate] = 0;
     this.#fresh = false;
-    if (gates !== this.#gatesShown) {
+    const curMode = this.#sim.match[M.mode]!, dm = curMode === MODE.DEATHMATCH;
+    if (gates !== this.#gatesShown || curMode !== this.#modeShown) {
       this.#gatesShown = gates;
+      this.#modeShown = curMode;
       const index = this.#signMesh.geometry.getIndex()!, to = index.array as Uint16Array;
       to.set(this.#signIdx);
-      for (const s of this.#signGates) if ((gates >>> s.gate & 1) !== Number(s.when)) to.fill(0, s.at, s.at + 6);
+      for (const s of this.#signGates) {
+        const hideGate = s.gate !== undefined && (gates >>> s.gate & 1) !== Number(s.when);
+        const hideMode = s.brinatiOnly === true && dm;
+        if (hideGate || hideMode) to.fill(0, s.at, s.at + 6);
+      }
       index.needsUpdate = true;
     }
 
@@ -782,12 +793,12 @@ export class View {
       const q = map.points[k]!;
       if (!this.#seen[q.room]) continue;
       const room = map.rooms[q.room]!, x = q.x + q.nx * 0.2, z = q.z + q.nz * 0.2, y = room.y + 1.72, power = site[S.lit]! >>> room.zone & 1, blink = this.#calm ? 0.8 : 0.55 + 0.45 * Math.sin(t * 5);
-      if (q.kind === POINT.generale) { if (site[S.grid]) light(x, y + 0.5, z, 0.026, 0.1, 0.9, 0.3); else light(x, y + 0.5, z, 0.034, blink, blink * 0.5, 0.05); }
-      else if (q.kind === POINT.quadro) { if (site[S.lit]! >>> q.arg & 1) light(x, y, z, 0.024, 0.1, 0.9, 0.3); else if (site[S.grid]) light(x, y, z, 0.024, 0.9, 0.12, 0.05); }
-      else if (q.kind === POINT.timbratrice) { if (power) light(x, y - 0.18, z, 0.03, 1, 0.62, 0.15); }
+      if (q.kind === POINT.generale) { if (!dm) { if (site[S.grid]) light(x, y + 0.5, z, 0.026, 0.1, 0.9, 0.3); else light(x, y + 0.5, z, 0.034, blink, blink * 0.5, 0.05); } }
+      else if (q.kind === POINT.quadro) { if (!dm) { if (site[S.lit]! >>> q.arg & 1) light(x, y, z, 0.024, 0.1, 0.9, 0.3); else if (site[S.grid]) light(x, y, z, 0.024, 0.9, 0.12, 0.05); } }
+      else if (q.kind === POINT.timbratrice) { if (!dm && power) light(x, y - 0.18, z, 0.03, 1, 0.62, 0.15); }
       else if (q.kind === POINT.trappola) { if (power && f[S.trapWait + q.arg]! <= 0) light(x, y - 0.12, z, 0.03, blink, 0.08, 0.04); }
       else if (q.kind === POINT.granate) light(x, y + 0.04, z, 0.026, 1, 0.68, 0.18);
-      else if (q.kind === POINT.inverter) { if (site[S.inverter]) light(x, y + 0.35, z, 0.03, 0.12, 0.95, 0.35); else light(x, y + 0.35, z, 0.038, blink, blink * 0.48, 0.06); }
+      else if (q.kind === POINT.inverter) { if (!dm) { if (site[S.inverter]) light(x, y + 0.35, z, 0.03, 0.12, 0.95, 0.35); else light(x, y + 0.35, z, 0.038, blink, blink * 0.48, 0.06); } }
     }
     const gm = this.#grenadeMesh.instanceMatrix.array as Float32Array;
     const rm = this.#rocketMesh.instanceMatrix.array as Float32Array;
@@ -931,7 +942,9 @@ export class View {
     }
     for (; lamps < LAMPS; lamps++) u.uLamps.value[lamps]!.set(0, -50, 0, 0);
 
+    const dm = this.#sim.match[M.mode] === MODE.DEATHMATCH;
     for (const g of this.#gates) { const q = map.gates[g.gate]!; g.mesh.visible = g.open < 1 && (this.#seen[q.rooms[0]] === 1 || this.#seen[q.rooms[1]] === 1); }
+    for (const b of this.#badges) { b.mesh.visible = !dm && this.#seen[b.room] === 1; }
     for (const g of this.#rackGuns) { g.mesh.visible = this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
     cam.updateMatrixWorld();
     this.#toWorld.value.setFromMatrix4(cam.matrixWorld);

@@ -2,7 +2,7 @@
 import type { Config } from './sim.ts';
 
 export interface Valore { id: string; nome: string; min: number; max: number; passo: number }
-export interface Gruppo { nome: string; valori: Valore[] }
+export interface Gruppo { nome: string; modo?: 'brinati' | 'deathmatch'; valori: Valore[] }
 
 type Riga = [chiave: string, nome: string, min: number, max: number, passo: number];
 const righe = (parte: string, r: Riga[]): Valore[] => r.map(([k, nome, min, max, passo]) => ({ id: `gioco.${parte}.${k}`, nome, min, max, passo }));
@@ -13,22 +13,39 @@ const righe = (parte: string, r: Riga[]): Valore[] => r.map(([k, nome, min, max,
  */
 export function gruppi(cfg: Config): Gruppo[] {
   return [
-    { nome: 'Danno delle armi', valori: [
+    { nome: 'Danno delle armi', modo: 'brinati', valori: [
       ...cfg.armi.map((a) => ({ id: `armi.${a.id}.danno`, nome: a.nome, min: 0, max: 5000, passo: 1 })),
       ...righe('giocatore', [['dannoTorcia', 'Colpo di torcia', 0, 5000, 1]]),
       ...righe('granate', [['danno', 'Pallina esplosiva', 0, 5000, 1], ['dannoGiocatore', 'Pallina esplosiva, su chi la lancia', 0, 500, 1]]),
     ] },
-    { nome: 'Brinati', valori: [
+    { nome: 'Brinati', modo: 'brinati', valori: [
       ...righe('ondate', [['vitaIniziale', 'Salute alla prima ondata', 1, 10_000, 1], ['vitaPerOndata', 'Salute in più a ogni ondata', 0, 1000, 1]]),
       ...righe('nemici', [['danno', 'Danno di un colpo', 0, 500, 1], ['lento', 'Velocità dei lenti (m/s)', 0.2, 10, 0.1], ['passo', 'Velocità al passo (m/s)', 0.2, 10, 0.1], ['corsa', 'Velocità di corsa (m/s)', 0.2, 10, 0.1]]),
     ] },
-    { nome: 'Ondate', valori: righe('ondate', [
+    { nome: 'Ondate', modo: 'brinati', valori: righe('ondate', [
       ['base', 'Brinati di partenza', 0, 60, 1], ['perOndata', 'Brinati in più a ogni ondata', 0, 20, 0.1], ['intervallo', 'Secondi tra un Brinato e l\'altro', 0.1, 10, 0.1], ['pausa', 'Secondi di pausa tra le ondate', 1, 300, 1],
     ]) },
+    { nome: 'Deathmatch', modo: 'deathmatch', valori: [
+      ...righe('deathmatch', [
+        ['durata', 'Durata partita (s)', 30, 600, 10],
+        ['respawn', 'Attesa respawn (s)', 1, 15, 0.5],
+        ['kColpo', 'kWh per colpo a segno', 0, 500, 5],
+        ['kUccisione', 'kWh per uccisione', 0, 5000, 25],
+        ['kTesta', 'kWh per uccisione alla testa', 0, 5000, 25],
+        ['dannoTorcia', 'Danno torcia PvP', 0, 500, 5],
+        ['dannoGranata', 'Danno granata PvP', 0, 500, 5],
+        ['dannoTrappola', 'Danno trappola al secondo', 0, 200, 2],
+      ]),
+      ...righe('granate', [['dannoGiocatore', 'Pallina esplosiva, su chi la lancia', 0, 500, 1]]),
+      ...righe('sede', [['pacco', 'Prezzo del pacco di Natale', 0, 60_000, 50]]),
+    ] },
+    { nome: 'Danno delle armi (PvP)', modo: 'deathmatch', valori: [
+      ...cfg.armi.map((a) => ({ id: `armi.${a.id}.dannoPvp`, nome: a.nome, min: 0, max: 500, passo: 1 })),
+    ] },
     { nome: 'Giocatori', valori: righe('giocatore', [
       ['vita', 'Salute', 1, 1000, 1], ['curaAlSecondo', 'Salute recuperata al secondo', 0, 500, 1], ['camminata', 'Velocità (m/s)', 1, 10, 0.1], ['scatto', 'Velocità in scatto (m/s)', 1, 10, 0.1], ['altezzaSalto', 'Altezza del salto (m)', 0, 1.5, 0.05],
     ]) },
-    { nome: 'Energia', valori: [
+    { nome: 'Energia', modo: 'brinati', valori: [
       ...righe('economia', [['iniziale', 'A inizio partita', 0, 60_000, 50], ['colpo', 'Per un colpo a segno', 0, 1000, 1], ['uccisione', 'Per un Brinato', 0, 1000, 1], ['precisione', 'Per un Brinato alla testa', 0, 1000, 1], ['pannello', 'Per un pannello montato', 0, 1000, 1]]),
       ...righe('sede', [['pacco', 'Prezzo del pacco di Natale', 0, 60_000, 50]]),
     ] },

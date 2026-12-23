@@ -23,7 +23,7 @@ try {
     const port = 18_200 + r * 2, server = await startServer({ port, udpPort: port + 1 });
     try {
       const url = (q: string) => `http://${LAN_IP}:${port}/?${q}`;
-      await c.enter(url('nome=Chrome&ruolo=operation'), { crea: true });
+      await c.enter(url('nome=Chrome&ruolo=prodotto'), { crea: true });
       await e.enter(url('nome=Edge&ruolo=it'));
       await Promise.all([c.js(`prova.guida(1, 0.02); prova.azzera(); ${NOTE}`), e.js(`prova.guida(9, -0.03); prova.azzera(); ${NOTE}`)]);
       await sleep(SECS * 1000);

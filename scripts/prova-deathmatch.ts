@@ -1,0 +1,362 @@
+// Prova completa della modalità Deathmatch: regole nel core WASM, trappole, cassa, spareggio e Killcam slow motion in Chrome + Edge.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ndc from 'node-datachannel';
+import { BTN, EV, EVENT_WORDS, EYE, LIFE, M, MODE, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS, TAU, USE } from '../packages/sim/sim.ts';
+import { FLOOR_H, POINT } from '../packages/sim/mappa.ts';
+import { loadConfig } from '../packages/server/config.ts';
+import { startServer } from '../packages/server/server.ts';
+import { CHROME, EDGE, LAN_IP, Page, sleep } from './browser.ts';
+
+const ok = (msg: string) => console.log(`  OK  ${msg}`);
+
+// ---- 1. Verifica completa del core WASM sulla mappa reale ----
+console.log('1) Regole Deathmatch nel core WASM (mappa reale)');
+{
+  const cfg = loadConfig();
+  const wasm = readFileSync('dist/sim.wasm');
+  const sim = await Sim.load(wasm, cfg);
+  sim.match[M.authority] = 1;
+  sim.x.set_mode(MODE.DEATHMATCH);
+  sim.x.join(0);
+  sim.x.join(1);
+  sim.x.start_match(2026);
+
+  assert.equal(sim.match[M.phase], PHASE.WAVE, 'parte subito in partita');
+  assert.equal(sim.matchF[M.timer], 300, 'durata 5 minuti (300 s)');
+  assert.equal(sim.site[S.zones], 0xffffffff, 'tutte le zone aperte');
+  assert.equal(sim.site[S.lit], 0xffffffff, 'tutte le luci accese');
+  assert.equal(sim.site[S.grid], 1, 'quadro generale attivo');
+  assert.equal(sim.site[S.inverter], 1, 'inverter attivo');
+  assert.equal(sim.enemies.state.filter((s) => s !== ST.FREE).length, 0, 'nessun Brinato');
+  ok('mappa completamente aperta, illuminata, durata 5 min e nessun Brinato');
+
+  // Controlla distribuzione armi casuali (solo 2, 3, 4) + secondaria pistola (1) + spawn su entrambi i piani
+  const rolled = new Set<number>();
+  const floors = new Set<number>();
+  for (let k = 0; k < 120; k++) {
+    sim.x.start_match(100 + k * 17);
+    const b0 = 0;
+    const w0 = sim.playersU[b0 + P.weapon]!, w1 = sim.playersU[b0 + P.weapon + 1]!;
+    assert.ok([2, 3, 4].includes(w0), `arma primaria deve essere 2, 3 o 4, trovata ${w0}`);
+    assert.equal(w1, 1, 'arma secondaria sempre pistola (Fusibile)');
+    assert.equal(sim.playersU[b0 + P.kwh], 0, '0 kWh allo spawn');
+    assert.equal(sim.players[b0 + P.safe], 0, 'nessuna protezione allo spawn');
+    rolled.add(w0);
+    floors.add(sim.playersU[b0 + P.floor]!);
+  }
+  assert.deepEqual([...rolled].sort(), [2, 3, 4], 'devono uscire tutte e 3 le armi casuali');
+  assert.deepEqual([...floors].sort(), [0, 1], 'spawn casuali devono coprire piano terra e primo piano');
+  ok('armi casuali (Schiaccianoci, Abete, Sonaglio) + pistola secondaria + spawn casuale su entrambi i piani');
+
+  // Timbratrici disabilitate, rastrelliere + cassa + trappole attive
+  sim.x.start_match(42);
+  for (const pt of sim.map.points.filter((q) => q.kind === POINT.timbratrice)) {
+    sim.players[P.x] = pt.x + pt.nx * 0.5;
+    sim.players[P.z] = pt.z + pt.nz * 0.5;
+    sim.players[P.y] = pt.floor * FLOOR_H;
+    sim.playersU[P.floor] = pt.floor;
+    const [kind] = sim.target(0);
+    assert.notEqual(kind, USE.BADGE, 'le timbratrici non devono essere usabili in Deathmatch');
+  }
+  // Cassa (Pacco di Natale) funzionante
+  const gift = sim.map.gifts[sim.site[S.gift]!]!;
+  sim.players[P.x] = gift.x + gift.nx * 0.7;
+  sim.players[P.z] = gift.z + gift.nz * 0.7;
+  sim.players[P.y] = gift.floor * FLOOR_H;
+  sim.playersU[P.floor] = gift.floor;
+  sim.playersU[P.kwh] = 1000;
+  sim.playersU[P.prev] = 0;
+  const gYaw = Math.round(((Math.atan2(gift.nx, gift.nz) % TAU + TAU) % TAU) / TAU * 65536) & 0xffff;
+  sim.command(0, BTN.USE, gYaw, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.site[S.giftState], 1, 'il pacco si apre pagando 900 kWh');
+  assert.equal(sim.playersU[P.kwh], 100);
+  for (let t = 0; t < 110; t++) sim.x.tick();
+  assert.equal(sim.site[S.giftState], 2, 'il pacco espone l\'arma');
+  const giftW = sim.site[S.giftW]!;
+  sim.playersU[P.prev] = 0;
+  sim.command(0, BTN.USE, gYaw, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.playersU[P.weapon + sim.playersU[P.slot]!], giftW, 'chi ha pagato prende l\'arma dal pacco');
+  ok('timbratrici disabilitate; cassa (Pacco di Natale) funzionante come nei Brinati');
+
+  // Combattimento PvP, uccisione, +1 punto, +kWh, morte istantanea, respawn in 3 s con perdita di tutto tranne i punti
+  sim.x.start_match(99);
+  const b0 = 0, b1 = PLAYER_WORDS;
+  // Metti entrambi nell'Atrio (T12) uno davanti all'altro (3 m)
+  const [tx, tz] = sim.map.tree;
+  sim.players[b0 + P.x] = tx - 2; sim.players[b0 + P.z] = tz + 4; sim.players[b0 + P.y] = 0; sim.playersU[b0 + P.floor] = 0;
+  sim.players[b1 + P.x] = tx - 2; sim.players[b1 + P.z] = tz + 1; sim.players[b1 + P.y] = 0; sim.playersU[b1 + P.floor] = 0;
+  sim.playersU[b0 + P.weapon] = 3; // Abete (36 body, 68.4 head)
+  sim.playersU[b0 + P.mag] = 8;
+  sim.playersU[b0 + P.slot] = 0;
+  sim.playersU[b1 + P.kwh] = 1500;
+  sim.playersU[b1 + P.score] = 2; // 2 punti pre-esistenti
+  sim.stats[STATS.length + STATS.indexOf('ultimaUccisione')] = 5;
+  sim.x.tick(); sim.x.tick(); // registra un tick pari nello storico di rewind
+
+  const headPitch = Math.round((-Math.atan2(EYE - 1.62, 3) / TAU) * 65536);
+  let deadEv = false;
+  for (let shot = 0; shot < 2; shot++) {
+    sim.players[b0 + P.cooldown] = 0;
+    sim.playersU[b0 + P.prev] = 0;
+    sim.eventN[0] = 0;
+    sim.command(0, BTN.FIRE, 0, headPitch, sim.match[M.tick]! * 16);
+    sim.x.step_player(0);
+    for (let k = 0; k < sim.eventN[0]!; k++) if (sim.events[k * EVENT_WORDS] === EV.DEAD) deadEv = true;
+    sim.x.tick(); sim.x.tick();
+  }
+  assert.ok(deadEv, 'evento EV.DEAD emesso');
+  assert.equal(sim.playersU[b1 + P.alive], LIFE.DEAD, 'morte istantanea senza stato a terra');
+  assert.equal(sim.playersU[b0 + P.score], 1, 'uccisore guadagna 1 punto');
+  assert.equal(sim.playersU[b0 + P.kwh], 440, '20 + 20 colpi + 400 headshot = 440 kWh');
+
+  for (let t = 0; t < 185; t++) sim.x.tick();
+  assert.equal(sim.playersU[b1 + P.alive], LIFE.UP, 'respawn dopo 3 s');
+  assert.equal(sim.playersU[b1 + P.kwh], 0, 'alla morte si perdono i kWh');
+  assert.equal(sim.playersU[b1 + P.score], 2, 'i punti restano dopo la morte');
+  assert.equal(sim.playersU[b1 + P.weapon + 1], 1, 'al respawn secondaria sempre pistola');
+  ok('PvP headshot, +1 punto, +kWh, morte istantanea, respawn in 3 s e reset inventario/kWh');
+
+  // Trappola Albero (T12) rallenta e danneggia avversario, attivatore immune; Tapparella chiude varco
+  const treeTrap = sim.map.points.find((q) => q.kind === POINT.trappola && q.arg === 1)!;
+  const shutterTrap = sim.map.points.find((q) => q.kind === POINT.trappola && q.arg === 2)!;
+  sim.players[b0 + P.x] = treeTrap.x + treeTrap.nx * 0.5;
+  sim.players[b0 + P.z] = treeTrap.z + treeTrap.nz * 0.5;
+  sim.players[b0 + P.y] = 0; sim.playersU[b0 + P.floor] = 0;
+  sim.playersU[b0 + P.kwh] = 2000;
+  sim.players[b0 + P.hp] = 100;
+  sim.players[b1 + P.x] = tx + 2; sim.players[b1 + P.z] = tz + 2;
+  sim.players[b1 + P.y] = 0; sim.playersU[b1 + P.floor] = 0;
+  sim.players[b1 + P.hp] = 100;
+  sim.playersU[b0 + P.prev] = 0;
+  const tYaw = Math.round(((Math.atan2(treeTrap.nx, treeTrap.nz) % TAU + TAU) % TAU) / TAU * 65536) & 0xffff;
+  sim.command(0, BTN.USE, tYaw, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.ok(sim.siteF[S.trapT + 1]! > 0, 'trappola Albero attiva');
+  assert.ok(sim.players[b1 + P.hp]! < 100 && sim.players[b1 + P.slow]! > 0, 'avversario rallentato e ferito dalla trappola');
+  assert.equal(sim.players[b0 + P.hp], 100, 'chi attiva la trappola è immune');
+
+  sim.players[b0 + P.x] = shutterTrap.x + shutterTrap.nx * 0.5;
+  sim.players[b0 + P.z] = shutterTrap.z + shutterTrap.nz * 0.5;
+  sim.playersU[b0 + P.prev] = 0;
+  const sYaw = Math.round(((Math.atan2(shutterTrap.nx, shutterTrap.nz) % TAU + TAU) % TAU) / TAU * 65536) & 0xffff;
+  sim.command(0, BTN.USE, sYaw, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.ok(sim.siteF[S.trapT + 2]! > 19, 'Tapparella attiva per 20 s');
+  const shutterGate = sim.map.gates.findIndex((g) => g.shutter);
+  assert.equal((sim.site[S.gates]! >>> shutterGate) & 1, 0, 'Tapparella chiude fisicamente il varco');
+  ok('trappole Albero/Luminarie (rallentamento + danno moderato) e Tapparella (chiude varco)');
+}
+
+// ---- 2. Prova end-to-end su server vero + Chrome ed Edge (incl. Killcam slow motion!) ----
+console.log('2) Prova end-to-end con server + Chrome ed Edge + Final Killcam slow motion');
+assert.ok(CHROME && EDGE, 'servono Chrome ed Edge installati');
+assert.ok(LAN_IP, 'nessun IP locale attivo');
+const PORT = 18_115;
+const url = (q: string) => `http://${LAN_IP}:${PORT}/?${q}`;
+const server = await startServer({ port: PORT, udpPort: PORT + 1 });
+const c = new Page(), e = new Page();
+let failed = false;
+try {
+  await Promise.all([c.open(CHROME), e.open(EDGE)]);
+
+  // Chrome crea una stanza Deathmatch
+  await c.enter(url('nome=Alpha&ruolo=prodotto'), { crea: true, nomeStanza: 'Arena DM', modo: 'deathmatch' });
+  const rooms = server.stanze();
+  assert.equal(rooms.length, 1);
+  assert.equal(rooms[0]!.modo, 'deathmatch', 'la stanza creata è Deathmatch');
+  assert.equal(rooms[0]!.nome, 'Arena DM');
+
+  // Verifica isolamento menu: aprendo Brinati la stanza DM non deve apparire; aprendo Deathmatch sì
+  await e.load(url('nome=Beta&ruolo=it'));
+  await e.js('document.querySelector("#voce-brinati").click()');
+  await sleep(400);
+  const brinatiCount = await e.js('document.querySelectorAll("#stanze-lista li").length');
+  assert.equal(brinatiCount, 0, 'le stanze Deathmatch non devono comparire sotto Brinati');
+
+  // Edge si unisce alla stanza Deathmatch a partita già avviata
+  await e.js('document.querySelector("#voce-deathmatch").click()');
+  await sleep(400);
+  const dmCount = await e.js('document.querySelectorAll("#stanze-lista li").length');
+  assert.equal(dmCount, 1, 'la stanza Deathmatch deve comparire sotto Deathmatch');
+  await e.js('document.querySelector("#stanze-lista button").click()');
+  await sleep(200);
+  await e.js('document.querySelector("#entra-partita").click()');
+  for (let i = 0; i < 60 && (await e.js('prova.stato().id')) < 0; i++) await sleep(50);
+  await sleep(1000);
+
+  const [sc0, se0] = await Promise.all([c.js('prova.stato()'), e.js('prova.stato()')]);
+  assert.equal(sc0.modo, 'deathmatch');
+  assert.equal(se0.modo, 'deathmatch');
+  assert.ok([2, 3, 4].includes(sc0.armi[0]) && sc0.armi[1] === 1, `loadout Alpha: ${sc0.armi}`);
+  assert.ok([2, 3, 4].includes(se0.armi[0]) && se0.armi[1] === 1, `loadout Beta: ${se0.armi}`);
+  const hudCheck = await c.js('({ timer: !document.querySelector("#dm-timer").hidden, classifica: !document.querySelector("#dm-classifica").hidden, batteria: document.querySelector("#batteria").hidden, label: document.querySelector("#ondata-label").textContent })');
+  assert.deepEqual(hudCheck, { timer: true, classifica: true, batteria: true, label: 'punti' });
+  ok('creazione/unione stanza Deathmatch, isolamento da Brinati e HUD dedicato');
+
+  // Verifica console amministratore in Deathmatch: autenticazione, filtro gruppi, modifica valori live, ripristino e riavvio
+  const sim = server.sim!;
+  await c.js(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F2', bubbles: true }));
+    document.querySelector('#admin-codice').value = ${JSON.stringify(server.codice)};
+    document.querySelector('#admin-accesso').requestSubmit();
+  })()`);
+  await sleep(300);
+  const adminCheck = await c.js(`(() => {
+    const groups = [...document.querySelectorAll('#admin-valori details')].map((d) => ({ nome: d.querySelector('summary').textContent, nascosto: d.hidden }));
+    return {
+      consoleAperta: !document.querySelector('#console').hidden,
+      sbloccata: !document.querySelector('#admin-comandi').hidden,
+      riavviaAttivo: !document.querySelector('#admin-riavvia').disabled,
+      giocatoriLista: document.querySelectorAll('#admin-squadra li').length,
+      visibili: groups.filter((g) => !g.nascosto).map((g) => g.nome),
+      nascosti: groups.filter((g) => g.nascosto).map((g) => g.nome),
+    };
+  })()`);
+  assert.ok(adminCheck.consoleAperta && adminCheck.sbloccata && adminCheck.riavviaAttivo, `console admin sbloccata: ${JSON.stringify(adminCheck)}`);
+  assert.equal(adminCheck.giocatoriLista, 1, 'Beta visibile nella lista admin');
+  assert.deepEqual(adminCheck.visibili, ['Deathmatch', 'Danno delle armi (PvP)', 'Giocatori'], 'solo i gruppi Deathmatch e condivisi visibili');
+  assert.ok(adminCheck.nascosti.includes('Brinati') && adminCheck.nascosti.includes('Ondate') && adminCheck.nascosti.includes('Energia') && adminCheck.nascosti.includes('Danno delle armi'), 'gruppi Brinati nascosti');
+
+  const timerBefore = sim.matchF[M.timer]!;
+  await c.js(`(() => {
+    const setVal = (label, val) => {
+      for (const row of document.querySelectorAll('#admin-valori details:not([hidden]) label.admin-valore')) {
+        if (row.querySelector('span').textContent === label) {
+          const inp = row.querySelector('input');
+          inp.value = String(val);
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        }
+      }
+      return false;
+    };
+    if (!setVal('Durata partita (s)', 240)) throw new Error('campo durata mancante');
+    if (!setVal('Abete', 60)) throw new Error('campo dannoPvp Abete mancante');
+  })()`);
+  await sleep(300);
+  assert.equal(sim.tune('gioco.deathmatch.durata'), 240, 'durata aggiornata sul server');
+  assert.equal(sim.tune('armi.abete.dannoPvp'), 60, 'dannoPvp Abete aggiornato sul server');
+  assert.ok(sim.matchF[M.timer]! < timerBefore - 45, `timer partita aggiornato dal vivo: ${timerBefore.toFixed(1)} -> ${sim.matchF[M.timer]!.toFixed(1)}`);
+
+  // Ripristina i valori iniziali dalla console
+  await c.js('document.querySelector("#admin-ripristina").click()');
+  await sleep(300);
+  assert.equal(sim.tune('gioco.deathmatch.durata'), 300, 'durata ripristinata');
+  assert.equal(sim.tune('armi.abete.dannoPvp'), 36, 'dannoPvp Abete ripristinato');
+  await c.js('document.querySelector("#admin-chiudi").click()');
+  await sleep(200);
+  ok('console admin Deathmatch: accesso, filtro gruppi, valori live (durata + danno PvP) e ripristino');
+
+  // Posiziona Alpha e Beta di fronte sul server e fai fare 1 uccisione ad Alpha con Abete
+  const [tx, tz] = sim.map.tree;
+  const bA = sc0.id * PLAYER_WORDS, bB = se0.id * PLAYER_WORDS;
+  const placeAndKill = async () => {
+    sim.players[bA + P.x] = tx - 2; sim.players[bA + P.z] = tz + 4; sim.players[bA + P.y] = 0; sim.playersU[bA + P.floor] = 0;
+    sim.players[bB + P.x] = tx - 2; sim.players[bB + P.z] = tz + 1; sim.players[bB + P.y] = 0; sim.playersU[bB + P.floor] = 0;
+    sim.playersU[bA + P.weapon] = 3; sim.playersU[bA + P.mag] = 8; sim.playersU[bA + P.slot] = 0;
+    sim.players[bB + P.hp] = 30;
+    sim.players[bB + P.heal] = 5; // evita la rigenerazione prima dello sparo
+    await sleep(250);
+    await c.js('prova.guarda(0, -0.15)');
+    await sleep(150);
+    await c.js('prova.guida(32, 0)');
+    await sleep(300);
+    await c.js('prova.guida(-1)');
+    await sleep(350);
+  };
+  await placeAndKill();
+
+  const [sc1, se1] = await Promise.all([c.js('prova.stato()'), e.js('prova.stato()')]);
+  const feedItems = await c.js('document.querySelectorAll("#dm-feed li").length');
+  const respawnVis = await e.js('!document.querySelector("#dm-respawn").hidden');
+  assert.equal(sc1.punti, 1, 'Alpha ha 1 punto dopo l\'uccisione');
+  assert.ok(sc1.kwh >= 320, `Alpha ha guadagnato kWh: ${sc1.kwh}`);
+  assert.equal(se1.vita, LIFE.DEAD, 'Beta è eliminato');
+  assert.ok(feedItems >= 1, 'Kill feed visibile');
+  assert.ok(respawnVis, 'schermata di respawn visibile per Beta');
+  ok('uccisione PvP in rete, kill feed, punti, kWh e overlay respawn');
+
+  // Attendi il respawn di Beta dopo 3 s
+  await sleep(3300);
+  const seRespawn = await e.js('prova.stato()');
+  assert.equal(seRespawn.vita, LIFE.UP, 'Beta è rinato dopo 3 s');
+  assert.equal(seRespawn.kwh, 0, 'Beta rinasce con 0 kWh');
+  ok('respawn automatico in 3 s su client vero');
+
+  // Verifica comando admin "Riavvia la partita" in Deathmatch: azzera punti, timer e feed
+  await c.js(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F2', bubbles: true }));
+    const btn = document.querySelector('#admin-riavvia');
+    btn.click();
+    btn.click();
+  })()`);
+  await sleep(500);
+  const [scRestart, seRestart] = await Promise.all([c.js('prova.stato()'), e.js('prova.stato()')]);
+  const feedAfterRestart = await c.js('document.querySelectorAll("#dm-feed li").length');
+  assert.equal(scRestart.punti, 0, 'punti di Alpha azzerati dopo riavvio admin');
+  assert.equal(seRestart.punti, 0, 'punti di Beta azzerati dopo riavvio admin');
+  assert.equal(feedAfterRestart, 0, 'kill feed pulito dopo riavvio admin');
+  assert.ok(sim.matchF[M.timer]! > 295, 'timer riportato a 5 minuti dopo riavvio admin');
+  ok('comando admin Riavvia funzionante in Deathmatch');
+
+  // Rifai un'uccisione per registrare la nuova Final Killcam dopo il riavvio
+  await placeAndKill();
+  assert.equal((await c.js('prova.stato()')).punti, 1, 'Alpha segna l\'uccisione decisiva dopo il riavvio');
+
+  // Porta il timer a 0.3 s per far terminare la partita e far partire il filmato dell'ultima uccisione in slow motion!
+  sim.matchF[M.timer] = 0.3;
+  await sleep(900);
+
+  const [kcC, kcE] = await Promise.all([
+    c.js('({ attivo: prova.stato().killcam, visibile: !document.querySelector("#killcam").hidden, titolo: document.querySelector("#kc-titolo").textContent, vel: document.querySelector("#kc-velocita").textContent })'),
+    e.js('({ attivo: prova.stato().killcam, visibile: !document.querySelector("#killcam").hidden, titolo: document.querySelector("#kc-titolo").textContent, vel: document.querySelector("#kc-velocita").textContent })'),
+  ]);
+  console.log('Killcam Chrome:', kcC, '| Edge:', kcE);
+  assert.ok(kcC.attivo && kcC.visibile && kcC.titolo.includes('Alpha') && kcC.titolo.includes('Beta'), 'Killcam attiva su Chrome');
+  assert.ok(kcE.attivo && kcE.visibile && kcE.titolo.includes('Alpha') && kcE.titolo.includes('Beta'), 'Killcam attiva su Edge');
+  await c.shot('dist/killcam.jpg');
+  ok('Final Killcam slow motion attiva per tutti i giocatori');
+
+  // Salta alla classifica da Chrome e lascia finire da sola su Edge (o controlla la transizione)
+  await c.js('document.querySelector("#kc-salta").click()');
+  await sleep(300);
+  const fineC = await c.js('({ visibile: !document.querySelector("#fine").hidden, titolo: document.querySelector("#fine-titolo").textContent, rivedi: !document.querySelector("#rivedi-killcam").hidden })');
+  console.log('Classifica finale Chrome:', fineC);
+  assert.ok(fineC.visibile && fineC.titolo.includes('Hai vinto') && fineC.rivedi, 'Classifica finale e pulsante Rivedi');
+  await c.shot('dist/fine-dm.jpg');
+
+  // Attendi che la Killcam su Edge finisca da sola e mostri la classifica
+  for (let i = 0; i < 120; i++) {
+    if (await e.js('!document.querySelector("#fine").hidden')) break;
+    await sleep(150);
+  }
+  const fineE = await e.js('({ visibile: !document.querySelector("#fine").hidden, titolo: document.querySelector("#fine-titolo").textContent })');
+  console.log('Classifica finale Edge:', fineE);
+  assert.ok(fineE.visibile && fineE.titolo.includes('Vince Alpha'), 'transizione automatica Killcam -> classifica su Edge');
+  ok('transizione automatica da Final Killcam a classifica finale e vittoria verificata');
+
+  // Verifica comando admin "Caccia" su Beta in Deathmatch
+  await c.js(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F2', bubbles: true }));
+    const btn = document.querySelector('#admin-squadra button');
+    btn.click();
+    btn.click();
+  })()`);
+  await sleep(500);
+  const kickedText = await e.js('({ perso: !document.querySelector("#perso").hidden, testo: document.querySelector("#perso").textContent })');
+  assert.ok(kickedText.perso && /amministratore/.test(kickedText.testo), `Beta cacciato dall'admin: ${JSON.stringify(kickedText)}`);
+  ok('comando admin Caccia funzionante in Deathmatch');
+
+  assert.deepEqual([...c.errors, ...e.errors], [], 'nessun errore in console');
+  console.log('PROVA DEATHMATCH SUPERATA');
+} catch (err) {
+  failed = true;
+  console.error('PROVA DEATHMATCH FALLITA:', (err as Error).message);
+}
+await Promise.all([c.close(), e.close()]);
+server.close();
+ndc.cleanup();
+process.exit(failed ? 1 : 0);

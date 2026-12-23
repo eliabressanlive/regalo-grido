@@ -25,9 +25,11 @@ pub fn spawn(w: &mut World, owner: usize, x: f32, y: f32, z: f32, vx: f32, vy: f
     if w.grenade_seq == 0 {
         w.grenade_seq = 1;
     }
+    let dmg = if w.m.mode == mode::DEATHMATCH { w.cfg.dm_grenade_dmg } else { w.cfg.grenade_dmg };
+    let radius = if w.m.mode == mode::DEATHMATCH { w.cfg.dm_grenade_radius } else { w.cfg.grenade_radius };
     w.grenades[slot] = Grenade {
         x, y, z, vx, vy, vz, fuse: fuse.max(DT), owner: owner as u32, id: w.grenade_seq, bounce_cd: 0.0,
-        kind: 0, dmg: w.cfg.grenade_dmg, radius: w.cfg.grenade_radius,
+        kind: 0, dmg, radius,
     };
 }
 
@@ -86,23 +88,37 @@ pub fn tick(w: &mut World) {
                     hit = true;
                     break;
                 }
-                for e in 0..MAX_ENEMIES {
-                    if w.en.state[e] == st::FREE {
-                        continue;
+                if w.m.mode == mode::DEATHMATCH {
+                    for p_idx in 0..MAX_PLAYERS {
+                        if p_idx == g.owner as usize || w.players[p_idx].alive != life::UP {
+                            continue;
+                        }
+                        let p = w.players[p_idx];
+                        if g.y >= p.y - 0.1 && g.y <= p.y + 1.85 && (g.x - p.x).hypot(g.z - p.z) <= 0.45 {
+                            hit = true;
+                            break;
+                        }
                     }
-                    let (ex, ey, ez) = (w.en.x[e], w.en.y[e], w.en.z[e]);
-                    let rad = if w.en.kind[e] == kind::ZAMPOGNARO { 0.62 } else { 0.45 };
-                    let top = if w.en.kind[e] == kind::ZAMPOGNARO { 2.2 } else { 1.9 };
-                    if g.y >= ey - 0.1 && g.y <= ey + top && (g.x - ex).hypot(g.z - ez) <= rad {
-                        hit = true;
-                        break;
+                } else {
+                    for e in 0..MAX_ENEMIES {
+                        if w.en.state[e] == st::FREE {
+                            continue;
+                        }
+                        let (ex, ey, ez) = (w.en.x[e], w.en.y[e], w.en.z[e]);
+                        let rad = if w.en.kind[e] == kind::ZAMPOGNARO { 0.62 } else { 0.45 };
+                        let top = if w.en.kind[e] == kind::ZAMPOGNARO { 2.2 } else { 1.9 };
+                        if g.y >= ey - 0.1 && g.y <= ey + top && (g.x - ex).hypot(g.z - ez) <= rad {
+                            hit = true;
+                            break;
+                        }
                     }
                 }
             }
             if hit {
                 g.fuse = 0.0;
                 w.grenades[k] = g;
-                detonate_at(w, g.owner as usize, g.x, g.y, g.z, g.radius, g.dmg, 3.2, 45.0);
+                let rocket_src = (1..MAX_WEAPONS).find(|&id| w.weapons[id].rocket > 0.0).unwrap_or(9) as u32;
+                detonate_at(w, g.owner as usize, g.x, g.y, g.z, g.radius, g.dmg, 3.2, 45.0, rocket_src);
             } else {
                 w.grenades[k] = g;
             }
@@ -231,67 +247,95 @@ pub fn tick(w: &mut World) {
 
 pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
     let c = w.cfg;
-    detonate_at(w, owner, x, y, z, c.grenade_radius, c.grenade_dmg, c.grenade_self_radius, c.grenade_self_dmg);
+    let (radius, dmg) = if w.m.mode == mode::DEATHMATCH { (c.dm_grenade_radius, c.dm_grenade_dmg) } else { (c.grenade_radius, c.grenade_dmg) };
+    detonate_at(w, owner, x, y, z, radius, dmg, c.grenade_self_radius, c.grenade_self_dmg, 15);
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: f32, base_dmg: f32, self_radius: f32, self_dmg: f32) {
+pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: f32, base_dmg: f32, self_radius: f32, self_dmg: f32, source: u32) {
     w.event(ev::BOOM, owner as u32, 0, x, y, z);
     let o = [x, y + 0.15, z];
     let r = radius.max(0.1);
     let c = w.cfg;
 
-    for e in 0..MAX_ENEMIES {
-        if w.en.state[e] == st::FREE {
-            continue;
-        }
-        let (ex, ey, ez) = (w.en.x[e], w.en.y[e], w.en.z[e]);
-        let (dx, dy, dz) = (ex - o[0], ey + 1.0 - o[1], ez - o[2]);
-        let d = (dx * dx + dy * dy + dz * dz).sqrt();
-        if d > r {
-            continue;
-        }
-        let clear = |ty: f32| {
-            let v = [ex - o[0], ty - o[1], ez - o[2]];
-            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.05);
-            ray::map(&w.map, o, v.map(|a| a / l), l) >= l - 0.15
-        };
-        if d >= 0.6 && !clear(ey + 1.0) && !clear(ey + 1.5) {
-            continue;
-        }
-        let falloff = 1.0 - (d / r) * 0.75;
-        let dmg = base_dmg * falloff;
-        let resist = if w.en.kind[e] == kind::ZAMPOGNARO { 0.45 } else { 1.0 };
-        let l = (ex - x).hypot(ez - z).max(0.1);
-        w.en.vx[e] += (ex - x) / l * 7.5 * falloff * resist;
-        w.en.vz[e] += (ez - z) / l * 7.5 * falloff * resist;
-        w.en.stagger[e] = w.en.stagger[e].max(0.85 * falloff * resist);
-        let dmg = if w.site.insta_t > 0.0 { dmg.max(w.en.hp[e] + 1.0) } else { dmg };
-        w.en.hp[e] -= dmg;
-        let killed = w.en.hp[e] <= 0.0;
-        let mult = site::mult(w);
-        let mut gain = 0u32;
-        if owner < MAX_PLAYERS {
-            gain = c.k_hit as u32 * mult;
-            let s = &mut w.stats[owner];
-            s.k_hits += gain;
-            if killed {
-                let k = c.k_kill as u32 * mult;
-                gain += k;
-                s.kills += 1;
-                s.k_kills += k;
+    if w.m.mode == mode::DEATHMATCH {
+        for k in 0..MAX_PLAYERS {
+            if k == owner || w.players[k].alive != life::UP {
+                continue;
             }
-            w.players[owner].kwh += gain;
+            let p = w.players[k];
+            let (dx, dy, dz) = (p.x - o[0], p.y + 0.9 - o[1], p.z - o[2]);
+            let d = (dx * dx + dy * dy + dz * dz).sqrt();
+            if d > r {
+                continue;
+            }
+            let clear = |ty: f32| {
+                let v = [p.x - o[0], ty - o[1], p.z - o[2]];
+                let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.05);
+                ray::map(&w.map, o, v.map(|a| a / l), l) >= l - 0.15
+            };
+            if d >= 0.6 && !clear(p.y + 0.9) && !clear(p.y + 1.5) {
+                continue;
+            }
+            let falloff = 1.0 - (d / r) * 0.75;
+            let dmg = base_dmg * falloff;
+            if dmg >= 1.0 {
+                enemy::hurt_player(w, owner, k, dmg, false, source, x, z);
+            }
         }
-        let (was_state, floor) = (w.en.state[e], w.en.floor[e]);
-        w.event(ev::HIT, owner as u32, (killed as u32) << 1 | gain << 8 | (e as u32) << 24, ex, ey + 1.1, ez);
-        if killed {
-            w.en.state[e] = st::FREE;
-            site::maybe_drop(w, ex, ey, ez, floor, was_state);
+    } else {
+        for e in 0..MAX_ENEMIES {
+            if w.en.state[e] == st::FREE {
+                continue;
+            }
+            let (ex, ey, ez) = (w.en.x[e], w.en.y[e], w.en.z[e]);
+            let (dx, dy, dz) = (ex - o[0], ey + 1.0 - o[1], ez - o[2]);
+            let d = (dx * dx + dy * dy + dz * dz).sqrt();
+            if d > r {
+                continue;
+            }
+            let clear = |ty: f32| {
+                let v = [ex - o[0], ty - o[1], ez - o[2]];
+                let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.05);
+                ray::map(&w.map, o, v.map(|a| a / l), l) >= l - 0.15
+            };
+            if d >= 0.6 && !clear(ey + 1.0) && !clear(ey + 1.5) {
+                continue;
+            }
+            let falloff = 1.0 - (d / r) * 0.75;
+            let dmg = base_dmg * falloff;
+            let resist = if w.en.kind[e] == kind::ZAMPOGNARO { 0.45 } else { 1.0 };
+            let l = (ex - x).hypot(ez - z).max(0.1);
+            w.en.vx[e] += (ex - x) / l * 7.5 * falloff * resist;
+            w.en.vz[e] += (ez - z) / l * 7.5 * falloff * resist;
+            w.en.stagger[e] = w.en.stagger[e].max(0.85 * falloff * resist);
+            let dmg = if w.site.insta_t > 0.0 { dmg.max(w.en.hp[e] + 1.0) } else { dmg };
+            w.en.hp[e] -= dmg;
+            let killed = w.en.hp[e] <= 0.0;
+            let mult = site::mult(w);
+            let mut gain = 0u32;
+            if owner < MAX_PLAYERS {
+                gain = c.k_hit as u32 * mult;
+                let s = &mut w.stats[owner];
+                s.k_hits += gain;
+                if killed {
+                    let k = c.k_kill as u32 * mult;
+                    gain += k;
+                    s.kills += 1;
+                    s.k_kills += k;
+                }
+                w.players[owner].kwh += gain;
+            }
+            let (was_state, floor) = (w.en.state[e], w.en.floor[e]);
+            w.event(ev::HIT, owner as u32, (killed as u32) << 1 | gain << 8 | (e as u32) << 24, ex, ey + 1.1, ez);
+            if killed {
+                w.en.state[e] = st::FREE;
+                site::maybe_drop(w, ex, ey, ez, floor, was_state);
+            }
         }
     }
 
-    // Danno solo a chi la lancia/spara, mai ai compagni.
+    // Danno a chi la lancia/spara (in cooperativa mai ai compagni; in Deathmatch gli altri sono già stati colpiti sopra).
     if owner < MAX_PLAYERS && w.players[owner].alive == life::UP && self_dmg > 0.0 {
         let p = w.players[owner];
         let self_r = self_radius.max(0.1);
@@ -306,7 +350,11 @@ pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: 
             if d < 0.6 || clear(p.y + 0.9) || clear(p.y + 1.5) {
                 let dmg = self_dmg * (1.0 - d / self_r);
                 if dmg >= 1.0 {
-                    enemy::strike_dmg(w, owner, x, z, dmg);
+                    if w.m.mode == mode::DEATHMATCH {
+                        enemy::hurt_player(w, owner, owner, dmg, false, source, x, z);
+                    } else {
+                        enemy::strike_dmg(w, owner, x, z, dmg);
+                    }
                 }
             }
         }

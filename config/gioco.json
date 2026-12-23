@@ -105,5 +105,17 @@
     "raggioGiocatore": 3.8,
     "dannoGiocatore": 65,
     "tempoLancio": 0.45
+  },
+  "deathmatch": {
+    "durata": 300,
+    "respawn": 3,
+    "kColpo": 20,
+    "kUccisione": 300,
+    "kTesta": 400,
+    "dannoTorcia": 50,
+    "dannoGranata": 110,
+    "raggioGranata": 4.5,
+    "dannoTrappola": 32,
+    "rallentamentoTrappola": 0.55
   }
 }

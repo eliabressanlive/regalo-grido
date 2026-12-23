@@ -237,10 +237,22 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     s.garland(droop([-0.82, 1.84, 0.08], [0.82, 1.84, 0.08], 0.08), { hues: [5, 0], h: 0.17, every: 0.2 });
   });
   for (const q of map.extinguishers) wall(q, (s) => { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); });
-  for (const q of map.points) wall(q, (s) => {
+  const badges: { s: Stage; room: number }[] = [];
+  for (const q of map.points) {
+    if (q.kind === POINT.timbratrice) {
+      const s = new Stage(q.room);
+      s.at(q.x - q.nx * 0.02, q.floor * FLOOR_H, q.z - q.nz * 0.02, Math.atan2(q.nx, q.nz), () => {
+        const c = ['#2a5278', '#7a4028', '#3f6a3c', '#5c4076'][q.arg - 1]!;
+        s.box(0.6, 1.45, 0.28, 0, 0, 0.15, 'vernice', c, { r: 0.05 }).box(0.44, 0.34, 0.03, 0, 0.98, 0.295, 'lucido', '#10161a', { r: 0.012 }).card('cruscotto', 0.36, 0.28, 0, 1.15, 0.314, { k: K.acceso, e: 1.2 }).box(0.3, 0.05, 0.05, 0, 0.78, 0.3, 'acciaio', STEEL, { r: 0.012 }).box(0.24, 0.012, 0.03, 0, 0.8, 0.325, 'liscio', '#040506', { r: 0 }).card('targhetta', 0.4, 0.1, 0, 0.6, 0.294);
+        s.at(0.36, 1.5, 0.16, 0.3, () => s.card('fiocco2', 0.2, 0.2, 0, 0, 0));
+      });
+      shadeStage(s, q.floor * FLOOR_H);
+      badges.push({ s, room: q.room });
+      continue;
+    }
+    wall(q, (s) => {
     if (q.kind === POINT.generale) { s.box(1.66, 2.1, 0.3, 0, 0.05, 0.15, 'vernice', '#4a575f', { r: 0.02 }); for (const k of [-1, 1]) { s.box(0.74, 1.86, 0.03, k * 0.39, 0.16, 0.31, 'vernice', '#56646d', { r: 0.012 }); for (const m of range(5)) s.box(0.5, 0.012, 0.02, k * 0.39, 0.3 + m * 0.045, 0.325, 'vernice', '#39444b', { r: 0.004, o: 0 }); s.box(0.03, 0.18, 0.04, k * 0.1, 1.0, 0.335, 'acciaio', STEEL, { r: 0.008 }); } s.card('pericolo', 0.34, 0.34, -0.42, 1.62, 0.33).card('cruscotto', 0.4, 0.42, 0.42, 1.55, 0.33, { k: K.acceso, e: 1.1 }).box(0.16, 0.34, 0.1, 0, 0.98, 0.36, 'vernice', '#a2241a', { r: 0.02 }).box(0.05, 0.3, 0.05, 0, 1.12, 0.43, 'acciaio', STEEL, { r: 0.015, rx: 0.5 }); for (const k of range(4)) s.add(cyl(0.035, 0.035, 1.9, 9, true), 'acciaio', GREY, -0.6 + k * 0.4, 3.1, 0.12); }
     else if (q.kind === POINT.quadro) { s.box(0.48, 0.65, 0.1, 0, 1, 0.05, 'vernice', '#8a949a', { r: 0.016 }).box(0.34, 0.3, 0.02, 0, 1.2, 0.105, 'lucido', '#141c22', { r: 0.006 }); for (const k of range(4)) s.box(0.05, 0.11, 0.03, -0.12 + k * 0.08, 1.26, 0.12, 'vernice', '#c8ced1', { r: 0.006 }); s.add(cyl(0.045, 0.05, 0.05, 14), 'vernice', '#c79a35', 0, 1.09, 0.12, { rx: Math.PI / 2 }).add(cyl(0.02, 0.02, 2.2, 8, true), 'acciaio', GREY, 0.12, 2.75, 0.05); }
-    else if (q.kind === POINT.timbratrice) { const c = ['#2a5278', '#7a4028', '#3f6a3c', '#5c4076'][q.arg - 1]!; s.box(0.6, 1.45, 0.28, 0, 0, 0.15, 'vernice', c, { r: 0.05 }).box(0.44, 0.34, 0.03, 0, 0.98, 0.295, 'lucido', '#10161a', { r: 0.012 }).card('cruscotto', 0.36, 0.28, 0, 1.15, 0.314, { k: K.acceso, e: 1.2 }).box(0.3, 0.05, 0.05, 0, 0.78, 0.3, 'acciaio', STEEL, { r: 0.012 }).box(0.24, 0.012, 0.03, 0, 0.8, 0.325, 'liscio', '#040506', { r: 0 }).card('targhetta', 0.4, 0.1, 0, 0.6, 0.294); s.at(0.36, 1.5, 0.16, 0.3, () => s.card('fiocco2', 0.2, 0.2, 0, 0, 0)); }
     else if (q.kind === POINT.trappola) { s.box(0.42, 0.5, 0.1, 0, 1.03, 0.05, 'vernice', '#b8923c', { r: 0.02 }).card('striscia', 0.4, 0.07, 0, 1.47, 0.103).card('pericolo', 0.16, 0.16, 0, 1.12, 0.103).box(0.12, 0.05, 0.05, 0, 1.24, 0.12, 'acciaio', GREY, { r: 0.01 }).box(0.035, 0.2, 0.035, 0, 1.24, 0.17, 'vernice', '#a2241a', { r: 0.012, rx: 0.35 }).add(ball(0.035, 10), 'lucido', '#a2241a', 0, 1.42, 0.21); cable(s, [[0.1, 1.5, 0.05], [0.14, 2.3, 0.04], [0.1, 3.7, 0.05]], DARK, 0.014); }
     else if (q.kind === POINT.granate) {
       s.box(0.96, 0.68, 0.04, 0, 1.14, 0.02, 'vernice', '#23483a', { r: 0.012 });
@@ -260,6 +272,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       cable(s, [[-0.28, 1.88, 0.1], [-0.34, 2.55, 0.08], [-0.28, 3.85, 0.1]], '#2b78a8', 0.016);
     }
   });
+  }
 
   // ---- Varchi ----
   const gates = map.gates.map((g) => {
@@ -404,6 +417,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     meshes.push({ nome, n, t: b.idx.length, far: [big.length + mid.length, big.length], c, size, cut }); fine += small.length / 3; medium += mid.length / 3; for (const a of [pos, nor, tint, kind, uv, idx]) put(a);
   };
   stages.forEach((s, i) => { pack(`stanza:${i}`, s.solid, false, s.volumes); pack(`stanza:${i}`, s.cut, true); });
+  badges.forEach(({ s, room }) => { pack(`timbratrice:${room}`, s.solid, false); pack(`timbratrice:${room}`, s.cut, true); });
   gates.forEach((s, i) => { pack(`varco:${i}`, s.solid, false); pack(`varco:${i}`, s.cut, true); }); shutters.forEach((s, i) => { if (s) pack(`tapparella:${i}`, s.solid, false); });
   pack('pacco', gift.solid, false); pack('coperchio', lid.solid, false);
   const bulbs = new Float32Array(stages.flatMap((s) => s.bulbs));

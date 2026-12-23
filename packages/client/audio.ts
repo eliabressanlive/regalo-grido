@@ -72,6 +72,82 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
   };
 }
 
+/** Effetti di sottofondo casuali e inquietanti: separati dai suoni di gioco per non alterare mostri, armi e oggetti. */
+export function ambientRecipes(): Record<string, [secs: number, gen: Gen]> {
+  const [f1, f2, f3, f4, f5, f6, f7] = [low(0.032), low(0.008), low(0.14), high(0.42), low(0.025), low(0.018), low(0.045)];
+  const [f8, f9] = [low(0.01), high(0.55)];
+  const creaks = [[0.08, 128, 540], [0.54, 114, 625], [1.12, 136, 480], [1.68, 108, 690]] as const;
+  const drips = [[0.06, 0.9, 780], [0.56, 0.52, 860], [1.06, 0.28, 720]] as const;
+  const cracks = [[0.04, 2450, 0.65], [0.19, 3680, 0.8], [0.27, 4520, 0.55], [0.64, 2940, 0.72], [0.71, 4120, 0.45], [1.14, 3310, 0.38]] as const;
+  const fade = (t: number, secs: number, tail = 0.22) => Math.min(1, t * 24) * Math.min(1, Math.max(0, (secs - t) / tail));
+  return {
+    // Ululato di vento gelido che sibila tra gli infissi della sede.
+    amb_folata: [3.8, (t, r) => {
+      const a = Math.sin(Math.PI * Math.min(1, t / 3.8)) ** 1.4;
+      const ph = 268 * t + 44 * Math.sin(0.9 * t) + 16 * Math.sin(2.2 * t);
+      const air = f1(r()) - f2(r());
+      return (air * 1.45 + Math.sin(TAU * ph) * 0.2 + Math.sin(TAU * ph * 1.498) * 0.1) * a;
+    }],
+    // Scricchiolio sinistro di travi e strutture sotto il peso della neve.
+    amb_scricchiolio: [2.5, (t, r) => {
+      const fr = f3(r());
+      let s = 0;
+      for (const [at, lo, hi] of creaks) {
+        if (t < at) continue;
+        const dt = t - at;
+        s += Math.sin(TAU * (lo * dt + 14 * Math.sin(dt * 32))) * Math.exp(-dt / 0.16) * 0.42
+          + ring(t, at + 0.025, hi, 0.11) * 0.28 + ring(t, at + 0.055, hi * 1.62, 0.065) * 0.16
+          + fr * Math.exp(-dt / 0.09) * 0.36;
+      }
+      return s * fade(t, 2.5);
+    }],
+    // Ronzio e sfarfallio distante di un neon mezzo guasto.
+    amb_neon: [2.2, (t, r) => {
+      const w = Math.sin(Math.PI * Math.min(1, t / 2.2)) ** 0.75;
+      const fl = (Math.sin(TAU * 7.4 * t) > -0.22 ? 1 : 0.08) * (Math.sin(TAU * 19.7 * t + 1.1) > -0.42 ? 1 : 0.12);
+      const buzz = (Math.sin(TAU * 100 * t) * 0.42 + Math.sin(TAU * 200 * t) * 0.26 + Math.sin(TAU * 300 * t) * 0.14) * fl;
+      const arc = f4(r()) * (env(t, 0.32, 0.024) * 0.55 + env(t, 1.08, 0.018) * 0.48 + env(t, 1.56, 0.015) * 0.35);
+      return (buzz + arc) * w * fade(t, 2.2, 0.18);
+    }],
+    // Goccia gelida con eco vuota nei corridoi.
+    amb_goccia: [1.8, (t) => {
+      let s = 0;
+      for (const [at, amp, hz] of drips) {
+        if (t < at) continue;
+        const dt = t - at;
+        s += Math.sin(TAU * (hz * dt + 280 * dt * dt)) * Math.exp(-dt / 0.045) * amp * 0.62
+          + ring(t, at, hz * 0.54, 0.24) * amp * 0.24;
+      }
+      return s * fade(t, 1.8, 0.2);
+    }],
+    // Tonfo sordo lontano: una porta che sbatte o una tubatura al piano di sopra.
+    amb_colpo: [2.1, (t, r) => {
+      const dt = Math.max(0, t - 0.03);
+      const hit = t < 0.03 ? 0 : Math.sin(TAU * (52 * dt + 14 * (1 - Math.exp(-dt * 22)))) * Math.exp(-dt / 0.22) * 0.78 + f5(r()) * Math.exp(-dt / 0.16) * 2.4;
+      const echo = t < 0.44 ? 0 : Math.sin(TAU * 46 * (t - 0.44)) * Math.exp(-(t - 0.44) / 0.24) * 0.34 + f6(r()) * Math.exp(-(t - 0.44) / 0.19) * 1.1;
+      return (hit + echo) * fade(t, 2.1, 0.24);
+    }],
+    // Schiocchi del ghiaccio sulle vetrate per il gelo improvviso.
+    amb_vetro: [2.0, (t, r) => {
+      let s = f9(r()) * (env(t, 0.19, 0.012) * 0.35 + env(t, 0.64, 0.01) * 0.28);
+      for (const [at, hz, amp] of cracks) {
+        s += (ring(t, at, hz, 0.055) * 0.45 + ring(t, at, hz * 1.37, 0.032) * 0.24) * amp;
+      }
+      s += ring(t, 0.27, 1380, 0.34) * 0.16;
+      return s * fade(t, 2.0, 0.2);
+    }],
+    // Corrente spettrale nei condotti: battimenti dissonanti che svaniscono nel buio.
+    amb_lamento: [4.0, (t, r) => {
+      const a = Math.sin(Math.PI * Math.min(1, t / 4.0)) ** 1.65;
+      const p1 = 164 * t + 7 * Math.sin(1.15 * t);
+      const p2 = 232 * t - 8.5 * Math.sin(0.85 * t);
+      const p3 = 82 * t + 2.5 * Math.sin(0.65 * t);
+      const breath = f7(r()) - f8(r());
+      return (Math.sin(TAU * p1) * 0.3 + Math.sin(TAU * p2) * 0.23 + Math.sin(TAU * p3) * 0.2 + breath * 0.85) * a;
+    }],
+  };
+}
+
 /** Quanto del nostro suono sintetizzato resta sotto la registrazione: è ciò che dà un carattere a ogni arma. */
 export const BLEND: Record<string, [recorded: number, own: number]> = {
   fusibile: [0.8, 0.45], schiaccianoci: [0.9, 0.5], abete: [0.85, 0.4], sonaglio: [0.7, 0.55], trifase: [0.75, 0.5], rivettatrice: [0.5, 0.75],
@@ -106,6 +182,10 @@ export class Sound {
   #ctx: AudioContext | null = null;
   #out!: GainNode;
   #buf = new Map<string, AudioBuffer[]>();
+  #ambBuf: [string, AudioBuffer][] = [];
+  #ambBus: GainNode | null = null;
+  #ambTimer: ReturnType<typeof setTimeout> | null = null;
+  #lastAmb = -1;
   #last = new Map<string, number>();
   /** Riverbero del capannone, solo per gli spari. */
   #hall!: ConvolverNode;
@@ -158,12 +238,77 @@ export class Sound {
     for (const c of [0, 1]) { const d = tail.getChannelData(c), soft = low(0.32); for (let i = 0; i < d.length; i++) { const t = i / ctx.sampleRate; d[i] = soft(noise()) * Math.exp(-t / 0.19) * (t < 0.012 ? 0 : 1); } }
     this.#hall = new ConvolverNode(ctx, { buffer: tail });
     this.#hall.connect(new GainNode(ctx, { gain: 0.32 })).connect(this.#out);
-    // Vento della tormenta, in ciclo senza stacco: 4 s con le estremità sfumate l'una nell'altra.
+    // Vento della tormenta, in ciclo senza stacco: 4 s con le estremità sfumate l'una nell'altra, modulato da raffiche lente.
     const len = 4 * ctx.sampleRate, wind = ctx.createBuffer(1, len, ctx.sampleRate), w = wind.getChannelData(0), f = low(0.012);
     for (let i = -8000; i < len; i++) { const v = f(noise()) * (0.7 + 0.3 * Math.sin((i / len) * TAU * 2)); if (i >= 0) w[i] = v * 2.4; }
     for (let i = 0; i < 6000; i++) w[len - 6000 + i] = w[len - 6000 + i]! * (1 - i / 6000) + w[i]! * (i / 6000);
+    const windGain = new GainNode(ctx, { gain: 0.29 });
+    const windLfo = new OscillatorNode(ctx, { type: 'sine', frequency: 0.09 });
+    windLfo.connect(new GainNode(ctx, { gain: 0.08 })).connect(windGain.gain);
     const src = new AudioBufferSourceNode(ctx, { buffer: wind, loop: true });
-    src.connect(new GainNode(ctx, { gain: 0.35 })).connect(this.#out);
+    src.connect(windGain).connect(this.#out);
+    src.start();
+    windLfo.start();
+
+    // Tappeto grave e freddo della sede buia: leggerissimo brusio strutturale modulato lentamente.
+    const dLen = 6 * ctx.sampleRate, drone = ctx.createBuffer(1, dLen, ctx.sampleRate), dd = drone.getChannelData(0), df = low(0.005);
+    for (let i = -8000; i < dLen; i++) {
+      const t = i / ctx.sampleRate;
+      const v = df(noise()) * 1.7 + Math.sin(TAU * 54 * t) * 0.16 + Math.sin(TAU * 81 * t) * 0.07;
+      if (i >= 0) dd[i] = v;
+    }
+    for (let i = 0; i < 8000; i++) dd[dLen - 8000 + i] = dd[dLen - 8000 + i]! * (1 - i / 8000) + dd[i]! * (i / 8000);
+    const droneGain = new GainNode(ctx, { gain: 0.11 });
+    const droneLfo = new OscillatorNode(ctx, { type: 'sine', frequency: 0.055 });
+    droneLfo.connect(new GainNode(ctx, { gain: 0.045 })).connect(droneGain.gain);
+    const droneSrc = new AudioBufferSourceNode(ctx, { buffer: drone, loop: true });
+    droneSrc.connect(droneGain).connect(this.#out);
+    droneSrc.start();
+    droneLfo.start();
+
+    // Effetti ambientali spettrali e casuali su bus dedicato (non sottraggono voci ai suoni di gioco).
+    this.#ambBus = new GainNode(ctx, { gain: 0.85 });
+    this.#ambBus.connect(this.#out);
+    this.#ambBuf = Object.entries(ambientRecipes()).map(([name, [secs, gen]]) => {
+      const b = ctx.createBuffer(1, Math.ceil(secs * ctx.sampleRate), ctx.sampleRate);
+      render(gen, ctx.sampleRate, noise, b.getChannelData(0));
+      return [name, b];
+    });
+    this.#scheduleAmbient(2500 + Math.random() * 3500);
+  }
+
+  #scheduleAmbient(ms: number): void {
+    if (this.#ambTimer !== null) clearTimeout(this.#ambTimer);
+    this.#ambTimer = setTimeout(() => {
+      this.#ambTimer = null;
+      this.#playAmbient();
+      // Ogni tanto una coppia ravvicinata di rumori lontani aumenta la tensione.
+      const again = Math.random() < 0.18 ? 1600 + Math.random() * 2000 : 4200 + Math.random() * 8200;
+      this.#scheduleAmbient(again);
+    }, ms);
+  }
+
+  #playAmbient(): void {
+    const ctx = this.#ctx;
+    if (!ctx || ctx.state !== 'running' || !this.#ambBus || !this.#ambBuf.length) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const n = this.#ambBuf.length;
+    const idx = n < 2 ? 0 : ((this.#lastAmb < 0 ? Math.floor(Math.random() * n) : this.#lastAmb + 1 + Math.floor(Math.random() * (n - 1))) % n);
+    this.#lastAmb = idx;
+    const [, buf] = this.#ambBuf[idx]!;
+    const src = new AudioBufferSourceNode(ctx, { buffer: buf, playbackRate: 0.82 + Math.random() * 0.34 });
+    const filter = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1100 + Math.random() * 4200 });
+    const gain = new GainNode(ctx, { gain: 0.14 + Math.random() * 0.18 });
+    const wet = new GainNode(ctx, { gain: 0.25 + Math.random() * 0.4 });
+    src.connect(filter).connect(gain);
+    if (typeof StereoPannerNode !== 'undefined') {
+      const pan = new StereoPannerNode(ctx, { pan: (Math.random() * 2 - 1) * 0.85 });
+      gain.connect(pan).connect(this.#ambBus);
+    } else {
+      gain.connect(this.#ambBus);
+    }
+    gain.connect(wet).connect(this.#hall);
+    src.onended = () => { src.disconnect(); filter.disconnect(); gain.disconnect(); wet.disconnect(); };
     src.start();
   }
 

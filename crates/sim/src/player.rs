@@ -25,6 +25,7 @@ pub fn step(w: &mut World, i: usize) {
         w.players[i] = p;
         return;
     }
+    p.slow = (p.slow - DT).max(0.0);
     if w.m.authority != 0 {
         rewind(w, cmd.view, MAX_WALK_REWIND);
     }
@@ -74,7 +75,10 @@ fn walk(w: &World, p: &mut Player, b: u32) {
     p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
     p.run_out = if running { c.run_out } else { (p.run_out - DT).max(0.0) };
 
-    let speed = if running { c.sprint } else { c.walk * (1.0 - (1.0 - c.aim_speed) * p.aim) };
+    let mut speed = if running { c.sprint } else { c.walk * (1.0 - (1.0 - c.aim_speed) * p.aim) };
+    if p.slow > 0.0 {
+        speed *= c.dm_trap_slow;
+    }
     let (s, k) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
     // Angolo 0 guarda verso -Z, come la camera di Three.js.
     let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
@@ -85,21 +89,23 @@ fn walk(w: &World, p: &mut Player, b: u32) {
 
     let (mut x, mut z) = (p.x + p.vx * DT, p.z + p.vz * DT);
     // I Brinati fanno massa: ci si passa a fatica, non attraverso.
-    for e in 0..MAX_ENEMIES {
-        if w.view.state[e] < st::CHASE {
-            continue;
-        }
-        let (dx, dz) = (x - w.view.x[e], z - w.view.z[e]);
-        if (w.view.y[e] - p.y).abs() > site::SAME {
-            continue;
-        }
-        let d2 = dx * dx + dz * dz;
-        const GAP: f32 = 0.6;
-        if d2 < GAP * GAP && d2 > 1e-6 {
-            let d = d2.sqrt();
-            let push = (GAP - d) * 0.5 / d;
-            x += dx * push;
-            z += dz * push;
+    if w.m.mode != mode::DEATHMATCH {
+        for e in 0..MAX_ENEMIES {
+            if w.view.state[e] < st::CHASE {
+                continue;
+            }
+            let (dx, dz) = (x - w.view.x[e], z - w.view.z[e]);
+            if (w.view.y[e] - p.y).abs() > site::SAME {
+                continue;
+            }
+            let d2 = dx * dx + dz * dz;
+            const GAP: f32 = 0.6;
+            if d2 < GAP * GAP && d2 > 1e-6 {
+                let d = d2.sqrt();
+                let push = (GAP - d) * 0.5 / d;
+                x += dx * push;
+                z += dz * push;
+            }
         }
     }
     // Gli ostacoli valgono dal pavimento in su anche per chi è in aria: su scrivanie e ringhiere non si sale.
@@ -164,8 +170,12 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         }
         return;
     }
-    // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica.
-    let who = if up && b & btn::USE != 0 && p.cook == 0.0 { fallen_near(w, i, p).map_or(0, |k| k as u32 + 1) } else { 0 };
+    // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica (solo in Brinati).
+    let who = if w.m.mode != mode::DEATHMATCH && up && b & btn::USE != 0 && p.cook == 0.0 {
+        fallen_near(w, i, p).map_or(0, |k| k as u32 + 1)
+    } else {
+        0
+    };
     if who != p.helping {
         p.helping = who;
         p.fix = 0.0;
@@ -234,7 +244,9 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     if pressed & btn::USE != 0 {
         site::activate(w, i, p);
     }
-    fix(w, i, p, b & btn::USE != 0);
+    if w.m.mode != mode::DEATHMATCH {
+        fix(w, i, p, b & btn::USE != 0);
+    }
 }
 
 fn eye(p: &Player) -> f32 {
@@ -303,15 +315,25 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         if w.m.authority != 0 {
             let ahead = (ray::map(&w.map, o, f, 0.55) - 0.14).max(0.0);
             let spd = wc.rocket;
+            let (r_rad, r_dmg) = if w.m.mode == mode::DEATHMATCH {
+                (wc.splash.min(4.2).max(2.5), wc.pvp_damage)
+            } else {
+                (wc.splash.max(2.5), wc.damage)
+            };
             grenade::spawn_rocket(
                 w, i,
                 o[0] + f[0] * ahead, o[1] + f[1] * ahead - 0.04, o[2] + f[2] * ahead,
                 f[0] * spd, f[1] * spd, f[2] * spd,
-                wc.splash.max(2.5), wc.damage,
+                r_rad, r_dmg,
             );
             w.stats[i].shots += 1;
             w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
         }
+        return;
+    }
+
+    if w.m.mode == mode::DEATHMATCH {
+        fire_pvp(w, i, p, wc, o, f, r, u, spread);
         return;
     }
 
@@ -456,6 +478,154 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     w.stats[i].hits += any as u32;
 }
 
+#[allow(clippy::too_many_arguments)]
+fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f: [f32; 3], r: [f32; 3], u: [f32; 3], spread: f32) {
+    let mut damage = [0.0f32; MAX_PLAYERS];
+    let mut heads = 0u32;
+    let mut first_hit: Option<(usize, f32, f32, f32)> = None;
+    let mut splash_pos: Option<[f32; 3]> = None;
+
+    if wc.cone > 0.0 {
+        for k in 0..MAX_PLAYERS {
+            if k == i || w.pview.alive[k] != life::UP {
+                continue;
+            }
+            let v = [w.pview.x[k] - o[0], w.pview.y[k] + 1.1 - o[1], w.pview.z[k] - o[2]];
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.1);
+            let d = v.map(|a| a / l);
+            if l < wc.range && (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) > wc.cone.cos() && ray::map(&w.map, o, d, l) >= l {
+                damage[k] = wc.pvp_damage;
+                if (w.shot_n as usize) < MAX_SHOTS {
+                    w.shots[w.shot_n as usize] = Shot { x: w.pview.x[k], y: w.pview.y[k] + 1.1, z: w.pview.z[k], kind: 2, enemy: k as u32 };
+                    w.shot_n += 1;
+                }
+            }
+        }
+    }
+
+    for k in 0..if wc.cone > 0.0 { 0 } else { u32::MAX }.min(wc.pellets as u32).min(MAX_SHOTS as u32) {
+        let radius = spread * scatter(i, p.shots, k * 2).sqrt();
+        let (sa, ca) = (scatter(i, p.shots, k * 2 + 1) * TAU).sin_cos();
+        let mut d = [0.0f32; 3];
+        for a in 0..3 {
+            d[a] = f[a] + r[a] * ca * radius + u[a] * sa * radius;
+        }
+        let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        d = d.map(|v| v / l);
+
+        let wall = ray::map(&w.map, o, d, wc.range);
+        let (mut hit_p, mut through, mut open) = (0u32, wc.pvp_damage, true);
+        for _ in 0..(wc.pierce as u32).max(1) {
+            let mut next = (wall, 0, 0);
+            for target in 0..MAX_PLAYERS {
+                if target != i
+                    && hit_p >> target & 1 == 0
+                    && let Some((tp, head)) = ray::player(&w.pview, target, o, d)
+                    && tp < next.0
+                {
+                    next = (tp, 2 + head as u32, target);
+                }
+            }
+            let (t, kind, who) = next;
+            if kind == 0 {
+                break;
+            }
+            hit_p |= 1 << who;
+            open = wc.pierce > 1.0;
+            let dist_scale = if wc.pellets > 1.0 { 1.0 - ((t - 7.0) / 15.0).clamp(0.0, 0.7) } else { 1.0 };
+            damage[who] += through * dist_scale * if kind == 3 { wc.pvp_head } else { 1.0 };
+            heads |= ((kind == 3) as u32) << who;
+            if first_hit.is_none() {
+                first_hit = Some((who, o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t));
+            }
+            if splash_pos.is_none() {
+                splash_pos = Some([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]);
+            }
+            through *= 0.85;
+            mark(w, o, d, t, kind, who);
+        }
+        if open {
+            mark(w, o, d, wall, (wall < wc.range) as u32, 0);
+            if splash_pos.is_none() {
+                splash_pos = Some([o[0] + d[0] * wall, o[1] + d[1] * wall, o[2] + d[2] * wall]);
+            }
+        }
+    }
+
+    if wc.chain > 0.0
+        && let Some((start_p, sx, sy, sz)) = first_hit
+    {
+        let mut last = (start_p, sx, sy, sz);
+        let mut hit_mask = (1u32 << start_p) | (1u32 << i);
+        let chain_dmg = wc.pvp_damage * 0.65;
+        for _ in 0..(wc.chain as usize).min(MAX_PLAYERS) {
+            let mut best = (4.5f32, None);
+            for k in 0..MAX_PLAYERS {
+                if hit_mask >> k & 1 != 0 || w.pview.alive[k] != life::UP {
+                    continue;
+                }
+                let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.1, w.pview.z[k]);
+                if (py - last.2).abs() > 2.0 {
+                    continue;
+                }
+                let dist = (px - last.1).hypot(pz - last.3);
+                if dist < best.0 {
+                    best = (dist, Some((k, px, py, pz)));
+                }
+            }
+            let Some((nk, nx, ny, nz)) = best.1 else { break };
+            hit_mask |= 1 << nk;
+            damage[nk] += chain_dmg;
+            if (w.shot_n as usize) < MAX_SHOTS {
+                w.shots[w.shot_n as usize] = Shot { x: nx, y: ny, z: nz, kind: 2, enemy: nk as u32 };
+                w.shot_n += 1;
+            }
+            last = (nk, nx, ny, nz);
+        }
+    }
+
+    if wc.splash > 0.0 && wc.rocket == 0.0
+        && let Some(sp) = splash_pos
+    {
+        let r_sp = wc.splash.max(0.2);
+        for k in 0..MAX_PLAYERS {
+            if k == i || w.pview.alive[k] != life::UP || damage[k] > 0.0 {
+                continue;
+            }
+            let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.0, w.pview.z[k]);
+            let (dx, dy, dz) = (px - sp[0], py - sp[1], pz - sp[2]);
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            if dist <= r_sp {
+                let d_vec = [dx / dist.max(0.05), dy / dist.max(0.05), dz / dist.max(0.05)];
+                if dist < 0.6 || ray::map(&w.map, sp, d_vec, dist) >= dist - 0.15 {
+                    let falloff = 1.0 - (dist / r_sp) * 0.7;
+                    damage[k] += wc.pvp_damage * 0.65 * falloff;
+                }
+            }
+        }
+    }
+
+    if w.m.authority == 0 {
+        return;
+    }
+    let wid = p.weapon[p.slot as usize];
+    w.stats[i].shots += 1;
+    w.event(ev::SHOT, i as u32, wid, p.x, eye(p), p.z);
+    let slow_s = if wc.slow > 0.0 { wc.slow.min(0.8) } else if wc.pin > 0.0 { 0.5 } else { 0.0 };
+    let mut any = false;
+    w.players[i] = *p;
+    for (k, dmg) in damage.into_iter().enumerate() {
+        if dmg > 0.0 && w.players[k].alive == life::UP && w.pgen[k] == w.pview.generation[k] {
+            if slow_s > 0.0 {
+                w.players[k].slow = w.players[k].slow.max(slow_s);
+            }
+            any |= enemy::hurt_player(w, i, k, dmg, heads >> k & 1 != 0, wid, p.x, p.z);
+        }
+    }
+    *p = w.players[i];
+    w.stats[i].hits += any as u32;
+}
+
 fn mark(w: &mut World, o: [f32; 3], d: [f32; 3], t: f32, kind: u32, enemy: usize) {
     let n = w.shot_n as usize;
     if n < MAX_SHOTS {
@@ -469,6 +639,29 @@ fn melee(w: &mut World, i: usize, p: &mut Player) {
         return;
     }
     let (f, ..) = facing(p);
+    if w.m.mode == mode::DEATHMATCH {
+        let mut best = (w.cfg.melee_range, None);
+        for k in 0..MAX_PLAYERS {
+            if k == i || w.pview.alive[k] != life::UP {
+                continue;
+            }
+            let (dx, dz) = (w.pview.x[k] - p.x, w.pview.z[k] - p.z);
+            let d = dx.hypot(dz);
+            if (w.pview.y[k] - p.y).abs() < site::SAME && d < best.0 && (dx * f[0] + dz * f[2]) > d * 0.5 {
+                best = (d, Some(k));
+            }
+        }
+        w.event(ev::MELEE, i as u32, best.1.is_some() as u32, p.x, p.y + 1.3, p.z);
+        if let Some(k) = best.1
+            && w.players[k].alive == life::UP
+            && w.pgen[k] == w.pview.generation[k]
+        {
+            w.players[i] = *p;
+            enemy::hurt_player(w, i, k, w.cfg.dm_melee_dmg, false, 14, p.x, p.z);
+            *p = w.players[i];
+        }
+        return;
+    }
     let mut best = (w.cfg.melee_range, None);
     for e in 0..MAX_ENEMIES {
         let (dx, dz) = (w.view.x[e] - p.x, w.view.z[e] - p.z);
@@ -568,7 +761,7 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
     w.event(ev::FIXED, o as u32, i as u32, g.x, 1.4, g.z);
 }
 
-/// Riporta la vista dei nemici all'istante mostrato a chi comanda.
+/// Riporta la vista di nemici (e giocatori in Deathmatch) all'istante mostrato a chi comanda.
 fn rewind(w: &mut World, view: u32, most: u32) {
     let now = w.m.tick;
     let view = view.clamp(now.saturating_sub(most) * 16, now * 16);
@@ -576,6 +769,30 @@ fn rewind(w: &mut World, view: u32, most: u32) {
     let a = (view >> 4) & !1;
     let b = if a + 2 > now { a } else { a + 2 };
     let f = if b > a { (view - a * 16) as f32 / 32.0 } else { 0.0 };
+    if w.m.mode == mode::DEATHMATCH {
+        let (ha, hb) = (w.phist[a as usize % HISTORY], &w.phist[b as usize % HISTORY]);
+        w.pview = ha;
+        if b == a {
+            return;
+        }
+        for k in 0..MAX_PLAYERS {
+            if ha.alive[k] != life::UP && hb.alive[k] == life::UP {
+                w.pview.x[k] = hb.x[k];
+                w.pview.y[k] = hb.y[k];
+                w.pview.z[k] = hb.z[k];
+                w.pview.yaw[k] = hb.yaw[k];
+                w.pview.alive[k] = hb.alive[k];
+                w.pview.generation[k] = hb.generation[k];
+            } else if ha.alive[k] == life::UP && hb.alive[k] == life::UP && ha.generation[k] == hb.generation[k] {
+                w.pview.x[k] += (hb.x[k] - ha.x[k]) * f;
+                w.pview.y[k] += (hb.y[k] - ha.y[k]) * f;
+                w.pview.z[k] += (hb.z[k] - ha.z[k]) * f;
+                let dy = hb.yaw[k] - ha.yaw[k];
+                w.pview.yaw[k] = ha.yaw[k] + (dy - (dy / TAU).round() * TAU) * f;
+            }
+        }
+        return;
+    }
     let (ha, hb) = (w.hist[a as usize % HISTORY], &w.hist[b as usize % HISTORY]);
     w.view = ha;
     if b == a {

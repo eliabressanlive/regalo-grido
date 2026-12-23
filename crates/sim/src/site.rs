@@ -161,6 +161,9 @@ fn set_group(w: &mut World, tag: u32, solid: bool) {
 
 fn gate_open(w: &World, g: usize) -> bool {
     let (k, s) = (&w.map.gates[g], &w.site);
+    if w.m.mode == mode::DEATHMATCH {
+        return !(k.shutter != 0 && s.trap_t[trap::SHUTTER] > 0.0);
+    }
     let both = s.zones >> k.za & 1 != 0 && s.zones >> k.zb & 1 != 0;
     both && w.m.wave >= k.wave && !(k.shutter != 0 && s.trap_t[trap::SHUTTER] > 0.0)
 }
@@ -212,15 +215,25 @@ pub fn reset(w: &mut World) {
     let (gates, gift) = (w.site.gates, w.site.gift);
     // SAFETY: `Site` contiene solo numeri: tutti zeri è un valore valido.
     w.site = unsafe { std::mem::zeroed() };
-    w.site.zones = 1;
-    w.site.lit = 1;
+    w.trap_by = [u32::MAX; 3];
+    w.trap_cd = [0.0; 3];
+    if w.m.mode == mode::DEATHMATCH {
+        w.site.zones = u32::MAX;
+        w.site.lit = u32::MAX;
+        w.site.grid = 1;
+        w.site.inverter = 1;
+        w.site.due = 0;
+    } else {
+        w.site.zones = 1;
+        w.site.lit = 1;
+        w.site.due = stair_total(w);
+    }
     w.site.gates = gates;
     w.site.gift = gift;
     w.tough = [0; MAX_OPENINGS];
     for o in &mut w.map.open[..w.map.n_open as usize] {
-        o.active = (o.zone == 0) as u32;
+        o.active = if w.m.mode == mode::DEATHMATCH { 0 } else { (o.zone == 0) as u32 };
     }
-    w.site.due = stair_total(w);
     refresh_gates(w);
     let spot = if w.map.n_gifts == 0 { u32::MAX } else { (w.rand() * w.map.n_gifts as f32) as u32 };
     move_gift(w, spot);
@@ -298,24 +311,27 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             best = (score, kind, k);
         }
     };
+    let dm = w.m.mode == mode::DEATHMATCH;
     for (k, r) in w.map.racks[..w.map.n_racks as usize].iter().enumerate() {
         offer(r.x, r.z, r.floor, what::RACK, k);
     }
-    for (k, g) in w.map.gates[..w.map.n_gates as usize].iter().enumerate() {
-        let known = w.site.zones >> g.za & 1 != 0 || w.site.zones >> g.zb & 1 != 0;
-        if g.buy > 0 && known && w.site.zones >> (g.buy - 1) & 1 == 0 {
-            offer(p.x.clamp(g.x1, g.x2), p.z.clamp(g.z1, g.z2), g.floor, what::GATE, k);
+    if !dm {
+        for (k, g) in w.map.gates[..w.map.n_gates as usize].iter().enumerate() {
+            let known = w.site.zones >> g.za & 1 != 0 || w.site.zones >> g.zb & 1 != 0;
+            if g.buy > 0 && known && w.site.zones >> (g.buy - 1) & 1 == 0 {
+                offer(p.x.clamp(g.x1, g.x2), p.z.clamp(g.z1, g.z2), g.floor, what::GATE, k);
+            }
         }
     }
     for (k, q) in w.map.points[..w.map.n_points as usize].iter().enumerate() {
         let kind = match q.kind {
-            kind::MAIN if w.site.grid == 0 => what::MAIN,
+            kind::MAIN if !dm && w.site.grid == 0 => what::MAIN,
             kind::MAIN => continue,
-            kind::SWITCH => what::SWITCH,
-            kind::BADGE => what::BADGE,
+            kind::SWITCH if !dm => what::SWITCH,
+            kind::BADGE if !dm => what::BADGE,
             kind::TRAP => what::TRAP,
             kind::GRENADE => what::GRENADE,
-            kind::INVERTER => what::INVERTER,
+            kind::INVERTER if !dm => what::INVERTER,
             _ => continue,
         };
         offer(q.x, q.z, q.floor, kind, k);
@@ -561,17 +577,45 @@ fn in_room(m: &Map, room: u32, x: f32, z: f32, floor: u32) -> bool {
 fn spring(w: &mut World, t: usize, q: &Point, by: usize) {
     w.site.trap_t[t] = w.cfg.trap_secs[t];
     w.site.trap_wait[t] = w.cfg.trap_secs[t] + w.cfg.trap_wait;
+    w.trap_by[t] = by as u32;
+    w.trap_cd[t] = 0.0;
     w.event(ev::TRAP, t as u32, by as u32, q.x, q.floor as f32 * FLOOR + 1.4, q.z);
     match t {
         trap::TREE => {
-            for e in 0..MAX_ENEMIES {
-                if w.en.state[e] >= st::CHASE && in_room(&w.map, q.room, w.en.x[e], w.en.z[e], w.en.floor[e]) {
-                    w.en.stagger[e] = w.en.stagger[e].max(w.cfg.trap_secs[t]);
+            if w.m.mode == mode::DEATHMATCH {
+                shock_players_in_room(w, t, q, true);
+            } else {
+                for e in 0..MAX_ENEMIES {
+                    if w.en.state[e] >= st::CHASE && in_room(&w.map, q.room, w.en.x[e], w.en.z[e], w.en.floor[e]) {
+                        w.en.stagger[e] = w.en.stagger[e].max(w.cfg.trap_secs[t]);
+                    }
                 }
             }
         }
+        trap::LIGHTS if w.m.mode == mode::DEATHMATCH => {
+            shock_players_in_room(w, t, q, true);
+        }
         trap::SHUTTER => refresh_gates(w),
         _ => {}
+    }
+}
+
+/// Rallenta e danneggia moderatamente i giocatori avversari nella stanza della trappola attiva (Luminarie o Albero).
+fn shock_players_in_room(w: &mut World, t: usize, q: &Point, pulse: bool) {
+    let owner = w.trap_by[t] as usize;
+    let source = if t == trap::LIGHTS { 16 } else { 17 };
+    let dmg = w.cfg.dm_trap_dps * 0.5;
+    for k in 0..MAX_PLAYERS {
+        if k == owner || w.players[k].alive != life::UP {
+            continue;
+        }
+        if !in_room(&w.map, q.room, w.players[k].x, w.players[k].z, w.players[k].floor) {
+            continue;
+        }
+        w.players[k].slow = w.players[k].slow.max(0.35);
+        if pulse && dmg > 0.0 {
+            enemy::hurt_player(w, owner, k, dmg, false, source, q.x, q.z);
+        }
     }
 }
 
@@ -580,7 +624,8 @@ pub fn mult(w: &World) -> u32 {
 }
 
 pub fn maybe_drop(w: &mut World, x: f32, y: f32, z: f32, floor: u32, was_state: u32) {
-    if w.m.authority == 0
+    if w.m.mode == mode::DEATHMATCH
+        || w.m.authority == 0
         || w.m.phase != phase::WAVE
         || was_state < st::CHASE
         || w.site.drops_wave >= 3
@@ -681,7 +726,20 @@ pub fn tick(w: &mut World) {
             }
         }
     }
-    if w.site.trap_t[trap::LIGHTS] > 0.0
+    if w.m.mode == mode::DEATHMATCH {
+        for t in [trap::LIGHTS, trap::TREE] {
+            if w.site.trap_t[t] > 0.0
+                && let Some(q) = w.map.points[..w.map.n_points as usize].iter().find(|q| q.kind == kind::TRAP && q.arg as usize == t).copied()
+            {
+                w.trap_cd[t] -= DT;
+                let pulse = w.trap_cd[t] <= 0.0;
+                if pulse {
+                    w.trap_cd[t] = 0.5;
+                }
+                shock_players_in_room(w, t, &q, pulse);
+            }
+        }
+    } else if w.site.trap_t[trap::LIGHTS] > 0.0
         && let Some(q) = w.map.points[..w.map.n_points as usize].iter().find(|q| q.kind == kind::TRAP && q.arg as usize == trap::LIGHTS).copied()
     {
         for e in 0..MAX_ENEMIES {
@@ -709,7 +767,7 @@ pub fn tick(w: &mut World) {
             shed(w);
         }
     }
-    if w.m.tick.is_multiple_of(30) {
+    if w.m.mode != mode::DEATHMATCH && w.m.tick.is_multiple_of(30) {
         check_stairs(w, 0);
     }
 }

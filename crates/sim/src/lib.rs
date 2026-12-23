@@ -64,6 +64,12 @@ pub mod phase {
     pub const OVER: u32 = 3;
 }
 
+/// Modalità di gioco (`Match::mode`).
+pub mod mode {
+    pub const BRINATI: u32 = 0;
+    pub const DEATHMATCH: u32 = 1;
+}
+
 /// Condizione di un giocatore (`Player::alive`).
 pub mod life {
     pub const DEAD: u32 = 0;
@@ -140,6 +146,7 @@ pub mod ev {
     pub const INVERTER: u32 = 33; // a giocatore: inverter FV attivato (Ala ovest)
     pub const DROP_SPAWN: u32 = 34; // a tipo drop (1..3)
     pub const DROP_TAKE: u32 = 35; // a giocatore, b tipo drop (1..3)
+    pub const RESPAWN: u32 = 36; // a giocatore: rinascita in Deathmatch
 }
 
 #[repr(C)]
@@ -241,6 +248,17 @@ pub struct Cfg {
     pub grenade_self_radius: f32,
     pub grenade_self_dmg: f32,
     pub grenade_throw: f32,
+    // deathmatch
+    pub dm_duration: f32,
+    pub dm_respawn: f32,
+    pub dm_k_hit: f32,
+    pub dm_k_kill: f32,
+    pub dm_k_head: f32,
+    pub dm_melee_dmg: f32,
+    pub dm_grenade_dmg: f32,
+    pub dm_grenade_radius: f32,
+    pub dm_trap_dps: f32,
+    pub dm_trap_slow: f32,
 }
 
 #[repr(C)]
@@ -283,6 +301,9 @@ pub struct Weapon {
     pub rocket: f32,
     /// Numero di salti di arco elettrico verso nemici vicini (0 = nessuno).
     pub chain: f32,
+    /// Danno base e moltiplicatore testa ribilanciati per il Deathmatch (PvP).
+    pub pvp_damage: f32,
+    pub pvp_head: f32,
 }
 
 pub const MOVE: u32 = 1;
@@ -497,6 +518,12 @@ pub struct Player {
     pub throw_t: f32,
     /// Tick da cui vale l'ultima caduta o l'ultimo rialzo: vedi `player::on_foot`.
     pub life_at: u32,
+    /// Secondi di rallentamento (trappole o armi rallentanti in Deathmatch).
+    pub slow: f32,
+    /// Secondi rimasti al respawn in Deathmatch.
+    pub respawn: f32,
+    /// Punti uccisione in Deathmatch (persistono alla morte).
+    pub score: u32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -527,7 +554,7 @@ pub struct Site {
     pub switch_t: [f32; MAX_ZONES],
     /// Ordine di accensione: si spegne la più vecchia.
     pub lit_at: [u32; MAX_ZONES],
-    /// Inverter FV nell'Ala ovest (T1 IT) attivo: sblocca il Quadro generale e l'Ala est.
+    /// Inverter FV nell'Ala ovest (T1 Prodotto) attivo: sblocca il Quadro generale e l'Ala est.
     pub inverter: u32,
     /// Secondi rimasti di Morte istantanea (0 = inattiva).
     pub insta_t: f32,
@@ -555,6 +582,8 @@ pub struct Stats {
     pub aids: u32,
     pub downs: u32,
     pub spent: u32,
+    /// Tick dell'ultima uccisione (usato in Deathmatch per lo spareggio in caso di parità).
+    pub last_kill: u32,
 }
 
 #[repr(C)]
@@ -610,6 +639,18 @@ pub struct View {
     pub buff: [u32; MAX_ENEMIES],
 }
 
+/// Giocatori come li vede chi agisce in Deathmatch: riavvolti sul server, interpolati sul client.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PlayerView {
+    pub x: [f32; MAX_PLAYERS],
+    pub y: [f32; MAX_PLAYERS],
+    pub z: [f32; MAX_PLAYERS],
+    pub yaw: [f32; MAX_PLAYERS],
+    pub alive: [u32; MAX_PLAYERS],
+    pub generation: [u32; MAX_PLAYERS],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Shot {
@@ -650,6 +691,8 @@ pub struct Match {
     /// Per le prove: i giocatori non subiscono danni.
     pub god: u32,
     pub rescued: u32,
+    /// 0 = Brinati (cooperativa), 1 = Deathmatch (tutti contro tutti).
+    pub mode: u32,
 }
 
 #[repr(C)]
@@ -694,6 +737,12 @@ pub struct World {
     pub event_n: u32,
     pub grenades: [Grenade; MAX_GRENADES],
     pub grenade_seq: u32,
+    pub pview: PlayerView,
+    pub phist: [PlayerView; HISTORY],
+    pub pgen: [u32; MAX_PLAYERS],
+    /// Chi ha attivato ciascuna trappola (immune alla propria trappola, riceve i punti) e timer dei danni periodici.
+    pub trap_by: [u32; 3],
+    pub trap_cd: [f32; 3],
     pub anim: anim::Anim,
     pub nav: nav::Nav,
 }
@@ -738,7 +787,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 70] = [
+    const O: [usize; 75] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -808,6 +857,11 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, anim.pbone_mats),
         offset_of!(World, anim.pweapon),
         offset_of!(World, anim.pflags),
+        offset_of!(World, pview.x),
+        offset_of!(World, pview.y),
+        offset_of!(World, pview.z),
+        offset_of!(World, pview.yaw),
+        offset_of!(World, pview.alive),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)
@@ -877,6 +931,14 @@ pub extern "C" fn back(i: usize) {
 #[unsafe(no_mangle)]
 pub extern "C" fn start_match(seed: u32) {
     enemy::start_match(world(), seed);
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn set_mode(m: u32) {
+    let w = world();
+    w.m.mode = m;
+    if m == mode::DEATHMATCH {
+        site::reset(w);
+    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn step_player(i: usize) {
@@ -965,14 +1027,18 @@ pub(crate) mod tests {
             aid_fast: 0.5, reload_fast: 0.6, fix_fast: 0.5, tough: 2.0,
             grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
             grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,
+            dm_duration: 300.0, dm_respawn: 3.0, dm_k_hit: 20.0, dm_k_kill: 300.0, dm_k_head: 400.0,
+            dm_melee_dmg: 50.0, dm_grenade_dmg: 110.0, dm_grenade_radius: 4.5, dm_trap_dps: 32.0, dm_trap_slow: 0.55,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
             reload: 1.3, auto: 0.0, range: 60.0, knock: 0.0, cost: 0.0, ammo_cost: 150.0, kick: 0.0,
             burst: 1.0, burst_gap: 0.0, pierce: 1.0, pin: 0.0, cone: 0.0, slow: 0.0, solar: 0.0, gift: 1.0,
-            splash: 0.0, rocket: 0.0, chain: 0.0,
+            splash: 0.0, rocket: 0.0, chain: 0.0, pvp_damage: 20.0, pvp_head: 2.0,
         };
-        w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, ..w.weapons[1] };
+        w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, pvp_damage: 11.0, pvp_head: 1.4, ..w.weapons[1] };
+        w.weapons[3] = Weapon { cost: 700.0, damage: 85.0, head: 3.2, mag: 8.0, reserve: 72.0, pvp_damage: 36.0, pvp_head: 1.9, ..w.weapons[1] };
+        w.weapons[4] = Weapon { cost: 900.0, damage: 26.0, head: 2.0, mag: 32.0, reserve: 192.0, auto: 1.0, gap: 0.078, pvp_damage: 14.0, pvp_head: 1.7, ..w.weapons[1] };
         let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET, full: MOVE | BULLET, tag: 0 };
         let boxes = [
             solid(9.9, 9.9, 13.9, 10.1, 4.0),
@@ -1181,5 +1247,87 @@ pub(crate) mod tests {
         w.view.kind[0] = kind::ZAMPOGNARO;
         let hit = ray::enemy(&w.view, 0, o, d);
         assert!(matches!(hit, Some((_, true))), "a 1.88 m si colpisce in testa lo Zampognaro");
+    }
+
+    #[test]
+    fn deathmatch_rules_combat_respawn_reset_traps_and_tiebreak() {
+        let mut w = test_world();
+        w.m.mode = mode::DEATHMATCH;
+        // Aggiungi una timbratrice e una trappola Luminarie per verificare che timbratrice sia disabilitata e trappola funzioni.
+        w.map.points[0] = Point { x: 10.3, z: 12.0, floor: 0, kind: 3, arg: 1, room: 0 };
+        w.map.points[1] = Point { x: 10.3, z: 15.0, floor: 0, kind: 4, arg: 0, room: 0 };
+        w.map.n_points = 2;
+        enemy::join(&mut w, 0);
+        enemy::join(&mut w, 1);
+        enemy::start_match(&mut w, 77);
+
+        assert_eq!(w.m.phase, phase::WAVE);
+        assert_eq!(w.m.timer, 300.0);
+        assert_eq!(w.site.zones, u32::MAX);
+        assert_eq!(w.site.lit, u32::MAX);
+        for i in 0..2 {
+            assert_eq!(w.players[i].alive, life::UP);
+            assert!([2, 3, 4].contains(&w.players[i].weapon[0]), "primaria casuale fra 2,3,4: {}", w.players[i].weapon[0]);
+            assert_eq!(w.players[i].weapon[1], 1, "secondaria = pistola");
+            assert_eq!(w.players[i].kwh, 0, "0 kWh allo spawn");
+            assert_eq!(w.players[i].safe, 0.0, "nessuna protezione allo spawn");
+        }
+        // La timbratrice non è selezionabile in Deathmatch.
+        (w.players[0].x, w.players[0].z) = (10.8, 12.0);
+        assert_ne!(site::target(&w, &w.players[0]).0, site::what::BADGE);
+
+        // Posiziona 0 e 1 di fronte per uno scontro a fuoco con Abete (36 body, 68.4 testa).
+        (w.players[0].x, w.players[0].z, w.players[0].weapon[0], w.players[0].mag[0]) = (15.0, 17.0, 3, 8);
+        (w.players[1].x, w.players[1].z, w.players[1].kwh, w.players[1].weapon[0]) = (15.0, 14.0, 1200, 3);
+        w.players[1].score = 2; // punti già accumulati da 1 devono restare dopo la morte!
+        w.stats[1].last_kill = 10;
+        enemy::remember(&mut w);
+
+        // Due colpi alla testa di 0 eliminano 1 istantaneamente (niente stato a terra).
+        let head_pitch = -((EYE - 1.62f32).atan2(3.0) / std::f32::consts::TAU * 65536.0) as i32;
+        for _ in 0..2 {
+            w.players[0].cooldown = 0.0;
+            w.players[0].prev = 0;
+            w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: head_pitch, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[1].alive, life::DEAD, "morte istantanea a 0 HP");
+        assert!(w.players[1].respawn > 2.5 && w.players[1].respawn <= 3.0);
+        assert_eq!(w.players[0].score, 1, "1 punto per uccisione");
+        assert_eq!(w.players[0].kwh, 20 + 20 + 400, "20 per colpo + 400 per headshot");
+        assert_eq!(w.en.state.iter().filter(|s| **s != st::FREE).count(), 0, "nessun Brinato");
+
+        // Dopo 3 secondi 1 rinasce perdendo kWh e armi, ma mantenendo i 2 punti.
+        for _ in 0..185 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[1].alive, life::UP);
+        assert_eq!(w.players[1].kwh, 0, "alla morte si perdono i kWh");
+        assert_eq!(w.players[1].score, 2, "i punti delle uccisioni restano");
+        assert_eq!(w.players[1].weapon[1], 1, "secondaria sempre pistola");
+        assert_eq!(w.players[1].safe, 0.0, "nessuna protezione al respawn");
+
+        // Trappola Luminarie rallenta e danneggia gli avversari nella stanza, ma non chi l'ha attivata.
+        w.players[0].kwh = 1000;
+        (w.players[0].x, w.players[0].z, w.players[0].prev) = (10.9, 15.0, 0);
+        (w.players[1].x, w.players[1].z, w.players[1].hp) = (14.0, 15.0, 100.0);
+        w.cmd[0] = Cmd { buttons: btn::USE, yaw: 16384, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        assert!(w.site.trap_t[site::trap::LIGHTS] > 0.0);
+        assert!(w.players[1].hp < 100.0 && w.players[1].slow > 0.0, "trappola danneggia e rallenta avversario");
+        assert_eq!(w.players[0].hp, 100.0, "attivatore immune alla propria trappola");
+        assert_eq!(w.players[0].slow, 0.0);
+
+        // Spareggio: 0 fa la seconda uccisione più tardi di 1 -> parità 2-2, vince 0 (ultima uccisione)!
+        w.players[0].score = 2;
+        w.stats[0].last_kill = 500;
+        w.stats[1].last_kill = 100;
+        assert_eq!(enemy::dm_winner(&w), Some(0));
+
+        // Scade il tempo -> fine partita.
+        w.m.timer = 0.01;
+        enemy::tick(&mut w);
+        assert_eq!(w.m.phase, phase::OVER);
     }
 }

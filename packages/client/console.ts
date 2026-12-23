@@ -1,5 +1,5 @@
 // Console degli amministratori: riavvio, espulsioni e valori di gioco. Chi può usarla lo decide il server: qui ci sono solo i pulsanti.
-import type { ClientJson, RosterEntry } from '../proto/proto.ts';
+import type { ClientJson, GameMode, RosterEntry } from '../proto/proto.ts';
 import type { Config } from '../sim/sim.ts';
 import { gruppi } from '../sim/valori.ts';
 
@@ -9,7 +9,8 @@ const KEY = 'regalo-grido-admin';
 
 export class Console {
   readonly #send: (m: ClientJson) => void;
-  readonly #fields = new Map<string, HTMLInputElement>();
+  readonly #fields = new Map<string, HTMLInputElement[]>();
+  readonly #groups: { el: HTMLDetailsElement; modo?: GameMode }[] = [];
   /** Valori dei file di configurazione: servono a mostrare che cosa è cambiato. */
   readonly #initial = new Map<string, number>();
   #tried = '';
@@ -30,10 +31,13 @@ export class Console {
           if (Number.isFinite(field.valueAsNumber)) send({ t: 'valori', valori: { [v.id]: field.valueAsNumber } });
           else field.value = String(read(v.id));
         });
-        this.#fields.set(v.id, field);
+        const list = this.#fields.get(v.id) ?? [];
+        list.push(field);
+        this.#fields.set(v.id, list);
         row.append(name, field);
         return row;
       }));
+      this.#groups.push({ el: box, modo: g.modo });
       return box;
     }));
     $<HTMLFormElement>('admin-accesso').addEventListener('submit', (e) => {
@@ -43,6 +47,19 @@ export class Console {
     this.#twice($<HTMLButtonElement>('admin-riavvia'), 'Riavvio per tutti?', () => { send({ t: 'riavvia' }); onClose(); });
     $('admin-ripristina').addEventListener('click', () => send({ t: 'valori', valori: null }));
     $('admin-chiudi').addEventListener('click', onClose);
+    this.mode('brinati', false);
+  }
+
+  /** Mostra solo i gruppi di valori pertinenti alla modalità della stanza corrente. */
+  mode(m: GameMode, inMatch = true): void {
+    for (const g of this.#groups) g.el.hidden = g.modo !== undefined && g.modo !== m;
+    $<HTMLButtonElement>('admin-riavvia').disabled = !inMatch;
+    const nota = document.getElementById('admin-valori-nota');
+    if (nota) {
+      nota.textContent = m === 'deathmatch'
+        ? 'Valgono subito e per tutti nella stanza Deathmatch, finché resta aperta.'
+        : 'Valgono subito e per tutti, finché il server resta acceso. La salute dei Brinati cambia per quelli che devono ancora arrivare.';
+    }
   }
 
   #try(codice: string): void {
@@ -70,9 +87,13 @@ export class Console {
 
   /** I valori in vigore, appena arrivati dal server. */
   values(now: Record<string, number>): void {
-    for (const [id, field] of this.#fields) {
-      field.value = String(+now[id]!.toFixed(3));
-      field.classList.toggle('cambiato', now[id] !== this.#initial.get(id));
+    for (const [id, fields] of this.#fields) {
+      const v = now[id];
+      if (v === undefined) continue;
+      for (const field of fields) {
+        field.value = String(+v.toFixed(3));
+        field.classList.toggle('cambiato', v !== this.#initial.get(id));
+      }
     }
   }
 

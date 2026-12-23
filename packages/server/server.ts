@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs';
 import { join as path } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
-import { M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TICK_HZ } from '../sim/sim.ts';
+import { EV, EVENT_WORDS, GRENADE_WORDS, M, MAX_GRENADES, MAX_PLAYERS, MODE, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TICK_HZ } from '../sim/sim.ts';
 import { Bot } from '../sim/bot.ts';
 import { gruppi } from '../sim/valori.ts';
-import { CMD_BYTES, INPUT_HEAD, KICKED, MOVED, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, KICKED, MATE, MOVED, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type GameMode, type KillcamClip, type KillcamEvent, type KillcamFrame, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
 import { loadConfig, ROOT } from './config.ts';
 
 const STEP_MS = 1000 / TICK_HZ;
@@ -63,9 +63,9 @@ interface Client {
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, due armi, nessun danno; `aperta`: tutta la sede, con tre zone accese. */
-export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number; aperta?: boolean; arma?: string }; posto?: number }
+export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number; aperta?: boolean; arma?: string }; posto?: number; modo?: GameMode }
 
-export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_MS }: ServerOptions) {
+export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_MS, modo }: ServerOptions) {
   const cfg = loadConfig();
   const { squadra, skin: skinList } = cfg;
   const ruoli = new Set(squadra.map((r) => r.id));
@@ -97,6 +97,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
   interface Room {
     id: string;
     nome: string;
+    modo: GameMode;
     sim: Sim;
     clients: (Client | null)[];
     bots: (Bot | null)[];
@@ -185,15 +186,17 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     try { pc?.close(); } catch { /* già chiuso */ }
   }
 
-  async function createRoom(nome: string, opts: { autoStart?: boolean; keepEmpty?: boolean; id?: string; roomBot?: number; roomProva?: ServerOptions['prova'] } = {}): Promise<Room> {
+  async function createRoom(nome: string, opts: { modo?: GameMode; autoStart?: boolean; keepEmpty?: boolean; id?: string; roomBot?: number; roomProva?: ServerOptions['prova'] } = {}): Promise<Room> {
     const id = opts.id ?? String(++nextRoomId);
+    const modo: GameMode = opts.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
     // Ogni stanza ha la sua copia di gioco e armi così la console amministratore resta isolata alla stanza.
     const roomCfg = { ...cfg, gioco: structuredClone(cfg.gioco), armi: structuredClone(cfg.armi) };
     const sim = await Sim.load(wasm, roomCfg);
     sim.match[M.authority] = 1;
     sim.match[M.god] = opts.roomProva ? 1 : 0;
+    if (modo === 'deathmatch') sim.x.set_mode(MODE.DEATHMATCH);
 
-    const knobs = gruppi(roomCfg).flatMap((g) => g.valori);
+    const knobs = [...new Map(gruppi(roomCfg).flatMap((g) => g.valori).map((k) => [k.id, k])).values()];
     const initial = new Map(knobs.map((k) => [k.id, sim.tune(k.id)]));
     const clients: (Client | null)[] = Array(MAX_PLAYERS).fill(null);
     const bots: (Bot | null)[] = Array(MAX_PLAYERS).fill(null);
@@ -205,9 +208,89 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
 
     const present = (i: number) => clients[i] !== null || bots[i] !== null;
 
+    // Registrazione circolare degli ultimi ~4,5 s per il filmato dell'ultima uccisione (solo Deathmatch).
+    const KC_KEEP = 270;
+    const KC_PRE = 192;
+    const KC_POST = 48;
+    const KC_EVENTS = new Set<number>([EV.SHOT, EV.HIT, EV.HURT, EV.DEAD, EV.BOOM, EV.THROW, EV.BOUNCE, EV.MELEE, EV.TRAP]);
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    const roleColor = (ruolo: string) => squadra.find((r) => r.id === ruolo)?.colore ?? '#ffb454';
+    let kcFrames: KillcamFrame[] = [];
+    let kcEvents: KillcamEvent[] = [];
+    let kcLast: KillcamClip | null = null;
+    interface PendingKill {
+      killer: number;
+      victim: number;
+      source: number;
+      head: boolean;
+      killTick: number;
+      endTick: number;
+      killerName: string;
+      victimName: string;
+      killerSkin: string;
+      killerColor: string;
+      cast: { id: number; nome: string; skin: string; colore: string }[];
+    }
+    let kcPending: PendingKill | null = null;
+    const resetKillcam = () => { kcFrames = []; kcEvents = []; kcPending = null; kcLast = null; };
+    const snapshotCast = () => {
+      const out: { id: number; nome: string; skin: string; colore: string }[] = [];
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const c = clients[i];
+        if (c) out.push({ id: i, nome: c.nome, skin: c.skin, colore: roleColor(c.ruolo) });
+        else if (seats[i]) out.push({ id: i, nome: seats[i]!.nome, skin: seats[i]!.skin, colore: roleColor(seats[i]!.ruolo) });
+        else if (bots[i]) out.push({ id: i, nome: `Bot ${i}`, skin: skinList[i % skinList.length]!.id, colore: squadra[i % squadra.length]!.colore });
+      }
+      return out;
+    };
+    const freezeKillcam = (upToTick: number) => {
+      if (!kcPending) return;
+      const startT = Math.max(0, kcPending.killTick - KC_PRE);
+      const frames = kcFrames.filter((f) => f.t >= startT && f.t <= upToTick).map((f) => ({ ...f, t: f.t - startT }));
+      const events = kcEvents.filter((e) => e.t >= startT && e.t <= upToTick).map((e) => ({ ...e, t: e.t - startT }));
+      if (frames.length > 0) {
+        kcLast = {
+          killer: kcPending.killer,
+          victim: kcPending.victim,
+          killerName: kcPending.killerName,
+          victimName: kcPending.victimName,
+          killerSkin: kcPending.killerSkin,
+          killerColor: kcPending.killerColor,
+          source: kcPending.source,
+          head: kcPending.head,
+          killT: Math.max(0, kcPending.killTick - startT),
+          endT: Math.max(1, upToTick - startT),
+          cast: kcPending.cast,
+          frames,
+          events,
+        };
+      }
+      kcPending = null;
+    };
+    const captureFrame = (curTick: number) => {
+      const p: number[] = [];
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        if (!present(i)) continue;
+        const b = i * PLAYER_WORDS, f = sim.players, u = sim.playersU, slot = u[b + P.slot]!;
+        const life = u[b + P.alive]!;
+        const yaw = (u[b + P.yaw]! / 65536) * TAU;
+        const pitch = ((u[b + P.pitch]! | 0) / 65536) * TAU;
+        const flags = (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0);
+        p.push(i, r3(f[b + P.x]!), r3(f[b + P.y]!), r3(f[b + P.z]!), r3(yaw), r3(pitch), flags, u[b + P.weapon + slot]! || 1, life);
+      }
+      const g: number[] = [];
+      for (let k = 0; k < MAX_GRENADES; k++) {
+        const go = k * GRENADE_WORDS, fuse = sim.grenades[go + 6]!;
+        if (fuse <= 0) continue;
+        g.push(sim.grenadesU[go + 8]! & 0x7f, sim.grenadesU[go + 10]! & 1, r3(sim.grenades[go]!), r3(sim.grenades[go + 1]!), r3(sim.grenades[go + 2]!), r3(fuse));
+      }
+      kcFrames.push(g.length > 0 ? { t: curTick, p, g } : { t: curTick, p });
+    };
+
     const room: Room = {
       id,
       nome,
+      modo,
       sim,
       clients,
       bots,
@@ -225,10 +308,12 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         return {
           id,
           nome,
+          modo,
           giocatori,
           massimo: MAX_PLAYERS,
           fase: ph === PHASE.IDLE ? 'attesa' : ph === PHASE.OVER ? 'fine' : 'partita',
           ondata: sim.match[M.wave]!,
+          tempo: modo === 'deathmatch' && ph !== PHASE.IDLE && ph !== PHASE.OVER ? Math.ceil(sim.matchF[M.timer]!) : 0,
         };
       },
       valori: () => ({ t: 'valori', valori: Object.fromEntries(knobs.map((k) => [k.id, sim.tune(k.id)])) }),
@@ -251,13 +336,14 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       begin(riavvio = false): void {
         room.announced = false;
         room.partita++;
+        resetKillcam();
         if (roomBot > 0) {
           for (let i = 0, n = roomBot - bots.filter(Boolean).length; i < MAX_PLAYERS && n > 0; i++) {
             if (!present(i) && !seats[i]) { bots[i] = new Bot(sim, i); sim.x.join(i); n--; }
           }
         }
         sim.x.start_match((Math.random() * 0xffffffff) >>> 0);
-        if (roomProva) {
+        if (roomProva && modo === 'brinati') {
           if (roomProva.aperta) sim.x.open_zones((1 << cfg.mappa.zone.length) - 1, 0b1000101);
           sim.x.jump_to_wave(roomProva.ondata);
           const wid = roomProva.arma ? cfg.armi.findIndex((a) => a.id === roomProva.arma) + 1 : 2, { caricatore, riserva } = cfg.armi[wid - 1]!;
@@ -318,22 +404,43 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         sim.x.back(playerId);
       },
       tune(wanted: Record<string, unknown> | null): void {
+        const prevDur = sim.tune('gioco.deathmatch.durata');
         for (const k of knobs) {
           const v = wanted === null ? initial.get(k.id)! : Object.hasOwn(wanted, k.id) ? wanted[k.id] : undefined;
           if (typeof v === 'number' && Number.isFinite(v)) sim.tune(k.id, Math.max(k.min, Math.min(k.max, k.passo >= 1 ? Math.round(v) : v)));
+        }
+        if (modo === 'deathmatch' && sim.match[M.phase] === PHASE.WAVE) {
+          const newDur = sim.tune('gioco.deathmatch.durata');
+          if (newDur !== prevDur) sim.matchF[M.timer] = Math.max(1, Math.min(newDur, sim.matchF[M.timer]! + (newDur - prevDur)));
         }
         for (const c of clients) if (c) sendJson(c.ws, room.valori());
       },
       finish(only?: Client): void {
         room.announced = true;
-        const righe = clients.filter((c) => c !== null).map(({ id: pid, nome: pnome }) => {
+        if (modo === 'deathmatch' && kcPending) freezeKillcam(sim.match[M.tick]!);
+        const rows = clients.filter((c) => c !== null).map(({ id: pid, nome: pnome }) => {
           const s = (k: (typeof STATS)[number]) => sim.stats[pid * STATS.length + STATS.indexOf(k)]!;
           return {
             id: pid, nome: pnome, uccisioni: s('uccisioni'), teste: s('teste'), colpi: s('colpi'), centri: s('centri'), pannelli: s('pannelli'),
-            rialzi: s('rialzi'), spesi: s('spesi'),
+            rialzi: s('rialzi'), spesi: s('spesi'), morti: s('cadute'), punti: sim.playersU[pid * PLAYER_WORDS + P.score]!,
+            ultima: s('ultimaUccisione'),
           };
         });
-        for (const c of only ? [only] : clients) if (c) sendJson(c.ws, { t: 'fine', ondata: sim.match[M.wave]!, righe });
+        let vincitore: number | undefined;
+        if (modo === 'deathmatch') {
+          rows.sort((a, b) => (b.punti - a.punti) || (b.ultima - a.ultima) || (a.morti - b.morti));
+          if (rows.length > 0 && rows[0]!.punti > 0) vincitore = rows[0]!.id;
+        }
+        const righe = rows.map(({ ultima: _, ...r }) => r);
+        const payload: ServerJson = {
+          t: 'fine',
+          modo,
+          ondata: sim.match[M.wave]!,
+          ...(vincitore !== undefined ? { vincitore } : {}),
+          ...(modo === 'deathmatch' && kcLast ? { killcam: kcLast } : {}),
+          righe,
+        };
+        for (const c of only ? [only] : clients) if (c) sendJson(c.ws, payload);
       },
       watch(now: number): void {
         for (const c of clients) if (c) {
@@ -350,6 +457,8 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         // Nessuno collegato ma qualcuno può rientrare: la partita lo aspetta.
         if (seats.some(Boolean) && !clients.some(Boolean)) return { botMs: 0, simMs: 0, netMs: 0 };
         const t0 = performance.now();
+        const dmRec = modo === 'deathmatch' && sim.match[M.phase] === PHASE.WAVE;
+        const tickShots: { player: number; shots: number[] }[] = [];
         for (const c of clients) {
           if (!c) continue;
           // Un comando per tick, anche se il tick è vuoto: quelli in ritardo restano dovuti, o la coda non si smaltirebbe più.
@@ -362,6 +471,14 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
             c.len--;
             c.budget--;
             sim.x.step_player(c.id);
+            if (dmRec && sim.shotN[0]! > 0) {
+              const sn = Math.min(9, sim.shotN[0]!), pts: number[] = [];
+              for (let k = 0; k < sn; k++) {
+                const o = k * 5;
+                pts.push(r3(sim.shots[o]!), r3(sim.shots[o + 1]!), r3(sim.shots[o + 2]!), sim.shotsU[o + 3]!);
+              }
+              tickShots.push({ player: c.id, shots: pts });
+            }
           }
         }
         const b0 = performance.now();
@@ -369,8 +486,46 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const spentByBots = performance.now() - b0;
         for (let i = 0; i < MAX_PLAYERS; i++) if (bots[i]) sim.x.step_player(i);
         sim.x.tick();
-        if (roomProva && sim.match[M.phase] === PHASE.PAUSE) sim.x.jump_to_wave(roomProva.ondata);
+        if (roomProva && modo === 'brinati' && sim.match[M.phase] === PHASE.PAUSE) sim.x.jump_to_wave(roomProva.ondata);
         const t1 = performance.now();
+
+        if (dmRec) {
+          const curTick = sim.match[M.tick]!;
+          let hadKill = false;
+          const evN = sim.eventN[0]!;
+          for (let k = 0; k < evN; k++) {
+            const w = k * EVENT_WORDS, ek = sim.events[w]!, ea = sim.events[w + 1]!, eb = sim.events[w + 2]!;
+            const ex = sim.eventsF[w + 3]!, ey = sim.eventsF[w + 4]!, ez = sim.eventsF[w + 5]!;
+            if (KC_EVENTS.has(ek)) {
+              const item: KillcamEvent = { t: curTick, k: ek, a: ea, b: eb, x: r3(ex), y: r3(ey), z: r3(ez) };
+              if (ek === EV.SHOT) {
+                const idx = tickShots.findIndex((s) => s.player === ea);
+                if (idx >= 0) { item.shots = tickShots[idx]!.shots; tickShots.splice(idx, 1); }
+              }
+              kcEvents.push(item);
+            }
+            if (ek === EV.DEAD) {
+              const killer = eb & 0xff, source = (eb >>> 8) & 0xff, head = ((eb >>> 16) & 1) !== 0;
+              if (killer < MAX_PLAYERS && killer !== ea) {
+                hadKill = true;
+                const kc = clients[killer], vc = clients[ea];
+                const killerName = kc?.nome ?? seats[killer]?.nome ?? `Collega ${killer + 1}`;
+                const victimName = vc?.nome ?? seats[ea]?.nome ?? `Collega ${ea + 1}`;
+                const killerSkin = kc?.skin ?? seats[killer]?.skin ?? 'sandro';
+                const killerColor = roleColor(kc?.ruolo ?? seats[killer]?.ruolo ?? squadra[0]!.id);
+                kcPending = {
+                  killer, victim: ea, source, head, killTick: curTick, endTick: curTick + KC_POST,
+                  killerName, victimName, killerSkin, killerColor, cast: snapshotCast(),
+                };
+              }
+            }
+          }
+          if (curTick % 2 === 0 || hadKill) captureFrame(curTick);
+          const minTick = curTick - KC_KEEP;
+          while (kcFrames.length > 0 && kcFrames[0]!.t < minTick) kcFrames.shift();
+          while (kcEvents.length > 0 && kcEvents[0]!.t < minTick) kcEvents.shift();
+          if (kcPending && curTick >= kcPending.endTick) freezeKillcam(curTick);
+        }
 
         if (!room.announced && sim.match[M.phase] === PHASE.OVER) room.finish();
         const events = writeEvents(sim);
@@ -388,7 +543,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
 
   // Solo per le prove automatiche con `bot` o `prova`: stanza già pronta e ad avvio automatico.
   if (bot > 0 || prova) {
-    const testRoom = await createRoom('Prova', { autoStart: true, keepEmpty: true, roomBot: bot, roomProva: prova });
+    const testRoom = await createRoom('Prova', { modo, autoStart: true, keepEmpty: true, roomBot: bot, roomProva: prova });
     rooms.set(testRoom.id, testRoom);
   }
 
@@ -459,8 +614,9 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
             const roomNum = ++nextRoomId;
             const cleanRoom = String(m.nomeStanza ?? '').replace(/\p{C}/gu, '').trim().slice(0, 24);
             const roomName = cleanRoom || (rawNome ? `Stanza di ${rawNome}` : `Stanza ${roomNum}`);
+            const roomMode: GameMode = m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
             try {
-              room = await createRoom(roomName, { id: String(roomNum) });
+              room = await createRoom(roomName, { id: String(roomNum), modo: roomMode });
               created = true;
             } finally {
               pendingRooms--;
@@ -499,7 +655,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const yaw = seat ? (room.sim.playersU[id * PLAYER_WORDS + P.yaw]! / 65536) * TAU : undefined;
         const nextPhase = !seat && room.autoStart && room.sim.match[M.phase] === PHASE.IDLE ? PHASE.PAUSE : room.sim.match[M.phase]!;
         sendJson(ws, room.valori()); // prima di tutto: la predizione parte già con quelli giusti
-        sendJson(ws, { t: 'benvenuto', id, chiave: me.chiave, yaw, stanza: room.id, nomeStanza: room.nome, host: room.hostId, fase: nextPhase });
+        sendJson(ws, { t: 'benvenuto', id, chiave: me.chiave, yaw, stanza: room.id, nomeStanza: room.nome, modo: room.modo, host: room.hostId, fase: nextPhase });
         if (!seat) room.enter(id);
         room.roster();
         if (room.sim.match[M.phase] === PHASE.OVER) room.finish(me);

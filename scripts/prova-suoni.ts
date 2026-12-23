@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { STYLES } from '../packages/client/arma.ts';
-import { BLEND, mixShot, readClips, recipes, render } from '../packages/client/audio.ts';
+import { ambientRecipes, BLEND, mixShot, readClips, recipes, render } from '../packages/client/audio.ts';
 
 const RATE = 48_000;
 let seed = 1;
 const noise = () => { seed = (seed * 16807) % 2147483647; return seed / 1073741824 - 1; };
 const table: Record<string, object> = {};
-for (const [name, [secs, gen]] of Object.entries(recipes())) {
+for (const [name, [secs, gen]] of Object.entries({ ...recipes(), ...ambientRecipes() })) {
   let peak = 0, sum = 0, end = 0;
   const n = Math.ceil(secs * RATE), data = new Float32Array(n);
   render(gen, RATE, noise, data);
@@ -21,6 +21,7 @@ for (const [name, [secs, gen]] of Object.entries(recipes())) {
   }
   table[name] = { secondi: secs, picco: +peak.toFixed(2), volume: +Math.sqrt(sum / n).toFixed(3), 'coda tagliata': +end.toFixed(3) };
   assert.ok(peak > 0.1 && peak <= 0.96, `${name}: picco ${peak}`);
+  if (name.startsWith('amb_')) assert.ok(end < 0.03, `${name}: coda ambientale tagliata (${end})`);
 }
 console.table(table);
 

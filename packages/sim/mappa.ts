@@ -49,8 +49,8 @@ export interface Gate { x1: number; z1: number; x2: number; z2: number; floor: n
 export interface Spot { x: number; z: number; nx: number; nz: number; room: number; floor: number }
 export interface Rack extends Spot { arma: string }
 export interface Point extends Spot { kind: number; arg: number }
-/** `when`: con un varco, la targa si vede solo se è chiuso (false) o aperto (true). */
-export interface Sign { text: string; x: number; y: number; z: number; nx: number; nz: number; size: number; gate?: number; when?: boolean }
+/** `when`: con un varco, la targa si vede solo se è chiuso (false) o aperto (true). `brinatiOnly`: nascosta in Deathmatch. */
+export interface Sign { text: string; x: number; y: number; z: number; nx: number; nz: number; size: number; gate?: number; when?: boolean; brinatiOnly?: boolean }
 export interface GameMap {
   rooms: Room[]; boxes: Box[]; portals: Portal[]; openings: Opening[]; gates: Gate[]; racks: Rack[]; points: Point[]; gifts: Spot[]; signs: Sign[];
   /** Solo scenografia: appesi alla parete, non si usano e il core non li conosce. */

@@ -53,6 +53,36 @@ export class Hud {
     li.addEventListener('animationend', () => li.remove());
   }
 
+  feed(killer: string | null, weapon: string, victim: string, head: boolean, highlight: boolean): void {
+    const li = document.createElement('li');
+    if (highlight) li.className = 'io';
+    if (killer) {
+      const k = document.createElement('span');
+      k.textContent = killer;
+      const w = document.createElement('span');
+      w.className = 'kf-arma';
+      w.textContent = weapon;
+      li.append(k, w);
+      if (head) {
+        const h = document.createElement('span');
+        h.className = 'kf-testa';
+        h.textContent = 'TESTA';
+        li.append(h);
+      }
+      const v = document.createElement('span');
+      v.textContent = victim;
+      li.append(v);
+    } else {
+      const s = document.createElement('span');
+      s.textContent = `${victim} si è eliminato`;
+      li.append(s);
+    }
+    const ul = $('dm-feed');
+    ul.append(li);
+    if (ul.childElementCount > 5) ul.firstElementChild!.remove();
+    li.addEventListener('animationend', () => li.remove());
+  }
+
   tick(dt: number): void {
     if (this.#hitT > 0 && (this.#hitT -= dt) <= 0) delete $('centro').dataset.colpo;
     if (this.#hurtT > 0 && (this.#hurtT -= dt) <= 0) $('direzione').hidden = true;
@@ -63,17 +93,48 @@ export class Hud {
     this.#hurtT = this.#noteT = 0;
     $('direzione').hidden = true;
     this.show('annuncio', false);
-    $('fine-titolo').textContent = `Avete resistito fino all'ondata ${s.ondata}`;
-    $('fine-righe').replaceChildren(...s.righe.map((r) => {
-      const tr = document.createElement('tr');
-      if (r.id === me) tr.className = 'io';
-      for (const v of [r.nome, r.uccisioni, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.pannelli, r.rialzi, r.spesi]) {
-        const td = document.createElement('td');
-        td.textContent = String(v);
-        tr.append(td);
-      }
-      return tr;
-    }));
+    const fine = $('fine');
+    const dm = s.modo === 'deathmatch';
+    fine.classList.toggle('dm', dm);
+    $('rivedi-killcam').hidden = !dm || !s.killcam;
+    if (dm) {
+      $('fine-pill').innerHTML = '<span class="led-ambra"></span>Gara conclusa';
+      $('fine-v').textContent = 'Deathmatch · 5:00';
+      $('fine-badge').innerHTML = '<span class="led-ambra"></span>Fine tempo &middot; Classifica finale';
+      const win = s.vincitore !== undefined ? s.righe.find((r) => r.id === s.vincitore) : undefined;
+      $('fine-titolo').textContent = win
+        ? win.id === me
+          ? `Hai vinto con ${win.punti ?? win.uccisioni} ${(win.punti ?? win.uccisioni) === 1 ? 'punto' : 'punti'}!`
+          : `Vince ${win.nome} con ${win.punti ?? win.uccisioni} ${(win.punti ?? win.uccisioni) === 1 ? 'punto' : 'punti'}!`
+        : 'Partita terminata · Nessuna uccisione';
+      $('fine-testa').innerHTML = '<tr><th>#</th><th>Nome</th><th>Punti</th><th>Morti</th><th>Alla testa</th><th>Precisione</th><th>kWh spesi</th></tr>';
+      $('fine-righe').replaceChildren(...s.righe.map((r, idx) => {
+        const tr = document.createElement('tr');
+        if (r.id === me) tr.className = 'io';
+        for (const v of [idx + 1, r.nome, r.punti ?? r.uccisioni, r.morti ?? 0, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.spesi]) {
+          const td = document.createElement('td');
+          td.textContent = String(v);
+          tr.append(td);
+        }
+        return tr;
+      }));
+    } else {
+      $('fine-pill').innerHTML = '<span class="led-rosso"></span>Rete collassata';
+      $('fine-v').textContent = '0.0 kWh residui';
+      $('fine-badge').innerHTML = '<span class="led-rosso"></span>Batterie esaurite &middot; Blackout totale';
+      $('fine-titolo').textContent = `Avete resistito fino all'ondata ${s.ondata}`;
+      $('fine-testa').innerHTML = '<tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>kWh spesi</th></tr>';
+      $('fine-righe').replaceChildren(...s.righe.map((r) => {
+        const tr = document.createElement('tr');
+        if (r.id === me) tr.className = 'io';
+        for (const v of [r.nome, r.uccisioni, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.pannelli, r.rialzi, r.spesi]) {
+          const td = document.createElement('td');
+          td.textContent = String(v);
+          tr.append(td);
+        }
+        return tr;
+      }));
+    }
     this.show('fine', true);
   }
 
@@ -82,9 +143,11 @@ export class Hud {
     this.#last.clear();
     this.#hitT = this.#noteT = this.#hurtT = 0;
     delete $('centro').dataset.colpo;
-    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'ottica', 'miccia', 'batteria', 'perso']) $(id).hidden = true;
+    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'batteria', 'perso']) $(id).hidden = true;
     $('perso').textContent = '';
     $('guadagni').replaceChildren();
+    $('dm-feed').replaceChildren();
+    $('dm-classifica').replaceChildren();
     $('bonus').replaceChildren();
     $('pausa-squadra').replaceChildren();
     $('pausa-squadra-box').hidden = true;
