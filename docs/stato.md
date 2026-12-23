@@ -1,5 +1,21 @@
 # Stato
 
+## Console, accovacciata, macchine, granate e inizio ondata (23/12/2026)
+
+- **Pacco di Natale:** ogni acquisto dà una sola arma, e la prende solo chi ha pagato. Dopo averla presa, o persa, si può ricomprare.
+- **Console amministratore** (F2, con il codice stampato dal server): riavvio, espulsioni e valori di gioco. I limiti dei valori sono in `packages/sim/valori.ts` e li applica il server.
+- **Accovacciata** (C): metà velocità, mira più ferma, occhi a 1,05 m. Scatto e salto rialzano. I Brinati colpiscono come prima: abbassarsi non ripara.
+- **Cinque macchine** fisse, una per zona, da 2,5 a 5 kWh: costi e moltiplicatori sono in `config/gioco.json` (`macchine`), i posti in `config/mappa.json`. Funzionano al buio: il prezzo è l'unico limite.
+- **Energia in Wh:** nel codice i valori restano numeri interi; `packages/sim/energia.ts` è l'unico punto che li scrive, con la virgola da 1000 in su.
+- **Granata:** il gesto è in `arma.ts` (`COOK` e `TOSS`), lo scoppio in `esplosione.ts`. Danno, raggio e tempi non sono cambiati.
+- **Inizio ondata:** `passaggio.ts` disegna brina e sangue in 3,3 s. Il centro resta trasparente e il numero svanisce entro 3 s; il primo Brinato compare dopo 1,5 s e deve ancora superare le barricate.
+- Tutti gli effetti hanno la versione per chi chiede meno movimento: lampi attenuati, niente onda d'urto né scossoni.
+
+- **Verifiche:** passano `npm run check`, `npm run build`, `test:sim`, `test:coop`, `test:rete`, `test:browser`, `test:latenza`, `test:predizione`, `test:vista`, `test:suoni` e `npm run bench` (nove limiti su nove).
+  In 50 partite simulate per numero di giocatori l'ondata mediana con 1, 2, 4 e 6 è rimasta fra 6 e 11, come prima.
+
+**Da giudicare giocando:** i giocatori simulati non comprano mai le macchine, quindi prezzi ed equilibrio con i potenziamenti non sono provati. Anche il volume dell'allarme va sentito in cuffia.
+
 ## Scatti vicino al portone dell'atrio: corretti
 
 **Cosa si vedeva.** Nell'atrio la posizione a volte saltava, e `npm run test:browser` falliva ogni tanto con «correzioni visibili nella predizione».
