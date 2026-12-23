@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const SHEET = 2048;
+export const SHEET = 2048, SHEET_H = 2560;
 /** x, y, larghezza, altezza nel foglio. */
 export const CELLS = {
   ramo: [0, 0, 512, 256], festone: [512, 0, 512, 160], orpello: [512, 160, 512, 96], brina: [1024, 0, 512, 512], crepe: [1536, 0, 512, 512],
@@ -20,14 +20,15 @@ export const CELLS = {
   modulo: [0, 1744, 256, 304], buonefeste: [384, 1760, 704, 112], catena: [384, 1872, 640, 96], casetta: [1088, 1760, 128, 128], casetta2: [1216, 1760, 128, 128], etichetta: [1552, 1600, 112, 80],
   pacco: [1088, 1888, 160, 160], pacco2: [1248, 1888, 160, 160], cruscotto: [1552, 1792, 240, 256], tenda: [1792, 1792, 256, 256], ombra: [256, 1744, 128, 128], elenco: [256, 1872, 128, 176],
   striscia: [1408, 1856, 144, 192], bersaglio: [1552, 1680, 112, 112], targhetta: [384, 1968, 320, 80], nota: [704, 1968, 320, 80],
+  sangue1: [0, 2048, 512, 512], sangue2: [512, 2048, 512, 512], sangue_mani: [1024, 2048, 512, 512], sangue_colata: [1536, 2048, 512, 512],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 export type Cell = keyof typeof CELLS;
 
 /** Gira nel browser. Ogni disegno riceve un foglio con l'origine nel suo riquadro. */
-function draw(CELLS: Record<string, number[]>, SHEET: number): Promise<string> {
+function draw(CELLS: Record<string, number[]>, SHEET: number, SHEET_H: number): Promise<string> {
   let seed = 7;
   const R = (a = 0, b = 1) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return a + ((seed / 4294967296) * (b - a)); }, I = (a: number, b: number) => Math.floor(R(a, b + 1)), T = Math.PI * 2;
-  const c = new OffscreenCanvas(SHEET, SHEET), g = c.getContext('2d')! as OffscreenCanvasRenderingContext2D;
+  const c = new OffscreenCanvas(SHEET, SHEET_H), g = c.getContext('2d')! as OffscreenCanvasRenderingContext2D;
   const cell = (id: string, f: (w: number, h: number) => void) => { const [x, y, w, h] = CELLS[id] as [number, number, number, number]; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); f(w, h); g.restore(); };
   const line = (pts: number[][], color: string, w: number) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x!, y!) : g.moveTo(x!, y!))); g.stroke(); };
   const fill = (color: string, x: number, y: number, w: number, h: number) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
@@ -167,6 +168,72 @@ function draw(CELLS: Record<string, number[]>, SHEET: number): Promise<string> {
   cell('ombra', (w) => { const v = g.createRadialGradient(w / 2, w / 2, 4, w / 2, w / 2, w / 2); v.addColorStop(0, 'rgba(0,0,0,.85)'); v.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = v; g.fillRect(0, 0, w, w); });
   cell('striscia', (w, h) => { for (let k = -4; k < 14; k++) { g.fillStyle = k % 2 ? '#14120c' : '#e0b02c'; g.beginPath(); g.moveTo(k * 24, h); g.lineTo(k * 24 + 24, h); g.lineTo(k * 24 + 24 + h * 0.5, 0); g.lineTo(k * 24 + h * 0.5, 0); g.fill(); } });
   cell('bersaglio', (w) => { for (const [r, k] of [[0.49, '#1a1f23'], [0.44, '#d9d2c0'], [0.34, '#8c2f26'], [0.24, '#d9d2c0'], [0.14, '#2f6d45'], [0.06, '#8c2f26']] as const) dot(w / 2, w / 2, w * r, k); });
+
+  // ---- Macchie di sangue per pareti e vetri ----
+  const bloodDrop = (x: number, y: number, r: number, a = 0.88) => {
+    const v = g.createRadialGradient(x, y, r * 0.15, x, y, r);
+    v.addColorStop(0, `rgba(74, 8, 10, ${a})`);
+    v.addColorStop(0.65, `rgba(128, 14, 18, ${a * 0.92})`);
+    v.addColorStop(1, 'rgba(92, 10, 12, 0)');
+    g.fillStyle = v; g.beginPath(); g.arc(x, y, r, 0, T); g.fill();
+  };
+  cell('sangue1', (w, h) => {
+    const cx = w * 0.5, cy = h * 0.44;
+    for (let k = 0; k < 22; k++) { const a = R(0, T), d = R(0, 78); bloodDrop(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.85, R(24, 62), R(0.65, 0.95)); }
+    for (let k = 0; k < 38; k++) {
+      const a = R(0, T), len = R(65, 220), r = R(3, 14);
+      const ex = cx + Math.cos(a) * len, ey = cy + Math.sin(a) * len;
+      line([[cx + Math.cos(a) * 28, cy + Math.sin(a) * 28], [ex, ey]], `rgba(${I(95, 142)}, ${I(8, 16)}, ${I(10, 18)}, ${R(0.45, 0.86)})`, r * 0.9);
+      dot(ex, ey, r * 0.85, `rgba(98, 10, 14, ${R(0.7, 0.95)})`);
+    }
+    for (let k = 0; k < 14; k++) { const x = cx + R(-105, 105), y = cy + R(-10, 45), l = R(70, 230); line([[x, y], [x + R(-5, 5), Math.min(h - 8, y + l)]], `rgba(${I(78, 122)}, 8, 11, ${R(0.62, 0.9)})`, R(4, 12)); dot(x, Math.min(h - 8, y + l), R(5, 10), 'rgba(72, 6, 9, 0.92)'); }
+    bloodDrop(cx, cy, 58, 0.92);
+  });
+  cell('sangue2', (w, h) => {
+    for (let k = 0; k < 85; k++) {
+      const t = R(), x = w * (0.08 + t * 0.84) + R(-48, 48), y = h * (0.76 - t * 0.56) + R(-65, 65);
+      const r = R(3, 28) * (0.5 + 0.8 * Math.sin(t * Math.PI));
+      bloodDrop(x, y, r, R(0.55, 0.94));
+      if (R() < 0.45) line([[x, y], [x + R(12, 46), y - R(6, 28)]], `rgba(118, 12, 16, ${R(0.45, 0.82)})`, R(2, 7));
+      if (R() < 0.25) line([[x, y], [x + R(-3, 3), Math.min(h - 6, y + R(30, 115))]], 'rgba(88, 9, 12, 0.78)', R(2.5, 6));
+    }
+  });
+  cell('sangue_mani', (w, h) => {
+    const bHand = (x: number, y: number, s: number, rot: number, smear: number) => {
+      g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s);
+      // Strisciata trascinata verso il basso
+      for (const [fx, fw] of [[-32, 12], [-12, 14], [10, 14], [30, 11]]) {
+        const lg = g.createLinearGradient(0, -10, 0, smear);
+        lg.addColorStop(0, 'rgba(118, 12, 16, 0.86)'); lg.addColorStop(1, 'rgba(72, 6, 9, 0)');
+        g.fillStyle = lg; g.fillRect(fx! - fw! / 2, -10, fw!, smear);
+      }
+      g.fillStyle = 'rgba(92, 9, 12, 0.92)';
+      g.beginPath(); g.ellipse(0, 0, 36, 40, 0, 0, T); g.fill();
+      for (const [q, l] of [[-0.58, 66], [-0.22, 82], [0.1, 84], [0.42, 70], [1.22, 52]]) {
+        g.save(); g.rotate(q!); g.beginPath(); g.ellipse(0, -l! + 10, 10, 28, 0, 0, T); g.fill(); g.restore();
+      }
+      g.restore();
+    };
+    bHand(w * 0.31, h * 0.34, 1.35, -0.18, 175);
+    bHand(w * 0.70, h * 0.50, 1.25, 0.24, 150);
+    for (let k = 0; k < 24; k++) bloodDrop(R(50, w - 50), R(80, h - 40), R(4, 16), R(0.55, 0.88));
+  });
+  cell('sangue_colata', (w, h) => {
+    // Bordo superiore sporco di sangue che cola in basso
+    for (let k = 0; k < 28; k++) {
+      const x = R(18, w - 18), startY = R(0, 48), l = R(90, h - 32), rw = R(6, 22);
+      const lg = g.createLinearGradient(x, startY, x, startY + l);
+      lg.addColorStop(0, 'rgba(66, 6, 9, 0.96)');
+      lg.addColorStop(0.7, 'rgba(116, 12, 16, 0.88)');
+      lg.addColorStop(1, 'rgba(84, 8, 12, 0.94)');
+      line([[x, startY], [x + R(-4, 4), startY + l * 0.5], [x + R(-6, 6), startY + l]], lg as unknown as string, rw);
+      dot(x + R(-6, 6), Math.min(h - 12, startY + l), rw * 0.68, 'rgba(72, 6, 9, 0.96)');
+    }
+    const topG = g.createLinearGradient(0, 0, 0, 96);
+    topG.addColorStop(0, 'rgba(62, 5, 8, 0.96)'); topG.addColorStop(1, 'rgba(98, 10, 13, 0)');
+    g.fillStyle = topG; g.fillRect(0, 0, w, 96);
+  });
+
   return c.convertToBlob({ type: 'image/webp', quality: 0.86 }).then(async (b) => { const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 30000) s += String.fromCharCode(...u.subarray(i, i + 30000)); return btoa(s); });
 }
 
@@ -175,7 +242,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const page = await new Page().open(CHROME!, 1100, 1100), blank = join(tmpdir(), 'regalo-grido-disegni.html');
   writeFileSync(blank, '<meta charset="utf-8"><script>window.prova={}</script><body style="margin:0;background:#345"><img id="i" style="width:1100px">');
   await page.load(`file:///${blank.replaceAll('\\', '/')}`);
-  const b64 = await page.js(`window.__name = (f) => f; (${draw.toString()})(${JSON.stringify(CELLS)}, ${SHEET})`);
+  const b64 = await page.js(`window.__name = (f) => f; (${draw.toString()})(${JSON.stringify(CELLS)}, ${SHEET}, ${SHEET_H})`);
   writeFileSync('assets/ritagli.webp', Buffer.from(b64, 'base64'));
   await page.js(`(async () => { const i = document.querySelector('#i'); i.src = 'data:image/webp;base64,${b64}'; await i.decode(); })()`);
   await page.shot('dist/ritagli.jpg');

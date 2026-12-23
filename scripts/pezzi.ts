@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Matrix3, Matrix4, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CELLS, SHEET, type Cell } from './disegni.ts';
+import { CELLS, SHEET, SHEET_H, type Cell } from './disegni.ts';
 
 /** Strati di stanze-*.webp, nell'ordine di scripts/risorse-stanze.ts. */
 export const SUP = {
@@ -172,7 +172,7 @@ export class Stage {
     for (let i = 0; i <= n; i++) for (const b of [0, 1]) {
       const t = i / n, s = t * 2 - 1, u = o.flip ? 1 - t : t, z1 = o.bow ? o.bow * (1 - s * s) : 0;
       const N = new Vector3(o.bow ? (2 * o.bow * s) / (w / 2) : 0, 0, 1).applyMatrix3(nm).normalize();
-      this.cut.vert(new Vector3((s * w) / 2, (b - 0.5) * h, z1).applyMatrix4(m), N, tint, (cx + 1 + (u0 + (u1 - u0) * u) * (cw - 2)) / SHEET, (cy + 1 + (v1 - (v1 - v0) * b) * (ch - 2)) / SHEET, [0, kind, this.room, this.room]);
+      this.cut.vert(new Vector3((s * w) / 2, (b - 0.5) * h, z1).applyMatrix4(m), N, tint, (cx + 1 + (u0 + (u1 - u0) * u) * (cw - 2)) / SHEET, (cy + 1 + (v1 - (v1 - v0) * b) * (ch - 2)) / SHEET_H, [0, kind, this.room, this.room]);
     }
     for (let i = 0; i < n; i++) { const q = at + i * 2; this.cut.idx.push(q, q + 2, q + 3, q, q + 3, q + 1); }
     return this;

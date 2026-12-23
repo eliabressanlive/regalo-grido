@@ -129,6 +129,8 @@ float shade(vec3 p, vec3 n) {
     if (d < .05 || d > 5.) continue;
     float l = abs(n.x) > .5 ? r.y : r.x, blur = .04 + d * .11;
     float y = p.y - uSilY[i];
+    float clearBand = smoothstep(.55, 1.05, y) * smoothstep(2.68, 2.25, y);
+    blur = mix(blur, blur * .48, clearBand);
     float q = length(vec2(l, y - clamp(y, 0., b.z - .5))) - .21;
     q = min(q, length(vec2(l, y - b.z + .14)) - .12);
     if (b.w > .5) q = min(q, max(abs(abs(l) - .3) - .06, abs(y - b.z + .1) - .36));
@@ -191,6 +193,11 @@ void main() {
     if (L == 4) { // aloni d'umido sui pannelli del soffitto
       float dirt = texture(tSup, vec3(p.xz * .31, 20.)).r, h = noise(p.xz * .6 + 7.) * .55 + noise(p.xz * 2.3) * .25 + noise(p.xz * 7.) * .08 + dirt * .2;
       t *= mix(vec3(1.), vec3(.6, .48, .34), smoothstep(.5, .85, h) * .8) * (.86 + .22 * hash(floor(p.xz / .6)));
+    }
+    if (L == 5 || L == 6 || L == 21 || L == 25) { // usura, umidità da pavimento e varietà tonale su pareti/pilastri
+      float wallVar = .90 + .18 * noise(p.xz * .45 + p.y * .22);
+      float damp = (1. - smoothstep(0., .58, ly)) * (.35 + .45 * noise(vec2(p.x + p.z, ly * 2.2) * 3.1));
+      t *= wallVar * mix(vec3(1.), vec3(.58, .54, .50), damp);
     }
     base *= t;
     rough = c.a;
@@ -262,28 +269,69 @@ void main() {
   float nv = max(dot(n, V), 0.), rim = 1. - nv;
   vec3 c;
   #ifndef RITAGLIO
-  if (kind == 1) { // vetro opaco: luce di qua, luce e corpi di là
+  if (kind == 1) { // vetro architetturale semi-trasparente: parallasse sulla stanza adiacente, varietà, brina ai bordi e macchie
     vec2 s = vec2(abs(G.x) > .5 ? p.z : p.x, ly);
     vec2 m = abs(vec2(fract(s.x / 1.5 + .5) - .5, s.y - 2.72)) * vec2(1.5, 1.);
-    float pane = hash(vec2(floor(s.x / 1.5 + .5) + p.y * 0., step(2.72, s.y) + floor(p.y * .25) * 7.));
-    float edge = exp(-min(m.x, m.y) * 6.) + exp(-s.y * 2.2) * .8;
-    vec3 crystal = texture(tSup, vec3(s * .62, 13.)).rgb; vec2 grime = texture(tRel, vec3(s * .6 + pane, 20.)).rg; float smear = grime.r, specks = grime.g;
-    float frost = clamp(smoothstep(.2, .95, edge * .8 + noise(s * vec2(9., 7.)) * .45 * (.35 + edge)) * (.75 + crystal.g * .6), 0., 1.);
-    vec3 glass = mix(vec3(.25, .37, .43) * (.88 + .24 * pane), vec3(.6, .72, .79), frost) * (.78 + .34 * smear) * (.8 + .2 * specks) * (.7 + .34 * hash(vec2(pane, 3.7))) * (.5 + .5 * smoothstep(0., 1.9, s.y + noise(s * vec2(3., 1.)) * .9 - .3)) * .82;
-    glass *= 1. - .22 * smoothstep(.5, .85, noise(vec2(s.x * 6.5, s.y * .45 + pane * 9.))) * smoothstep(3.6, .8, s.y); // colature
-    vec3 back;
+    float pane = hash(vec2(floor(s.x / 1.5 + .5), step(2.72, s.y) + floor(p.y * .25) * 7.));
+    float clearBand = smoothstep(.52, 1.02, s.y) * smoothstep(2.68, 2.22, s.y);
+    float edge = exp(-min(m.x, m.y) * 7.5) + exp(-s.y * 2.6) * .72;
+    vec3 crystal = texture(tSup, vec3(s * .62, 13.)).rgb;
+    vec2 grime = texture(tRel, vec3(s * .6 + pane, 20.)).rg;
+    float smear = grime.r, specks = grime.g;
+    float frost = clamp(smoothstep(.24, .95, edge * .78 + noise(s * vec2(9., 7.)) * .42 * (.28 + edge)) * (.68 + crystal.g * .52), 0., 1.);
+    frost *= mix(1., .32, clearBand); // centro molto più trasparente!
+    // Fascia satinata discreta solo su alcuni pannelli interni per varietà d'ufficio
     int o = int(fK.z + .5);
-    if (o >= ${'${OUTSIDE}'}) back = COLD * .5 * (.75 + .5 * noise(s * .5 + uTime * .12));
-    else {
+    float privacy = (o < ${'${OUTSIDE}'}) ? step(.58, hash(vec2(pane, 11.3))) * smoothstep(.07, .01, abs(s.y - 1.38)) * .36 : 0.;
+    frost = max(frost, privacy);
+    vec3 tintVar = mix(vec3(.22, .38, .44), vec3(.30, .38, .40), pane);
+    vec3 glass = mix(tintVar * (.90 + .22 * pane), vec3(.58, .70, .77), frost) * (.82 + .28 * smear) * (.84 + .18 * specks) * (.78 + .26 * hash(vec2(pane, 3.7)));
+    glass *= 1. - .20 * smoothstep(.52, .85, noise(vec2(s.x * 6.5, s.y * .45 + pane * 9.))) * smoothstep(3.6, .8, s.y); // colature di condensa
+    // Micro-macchie secche di sangue sui pannelli bassi danneggiati
+    float bPatch = smoothstep(.66, .92, noise(s * vec2(2.4, 2.0) + pane * 17.)) * step(.62, hash(vec2(pane, 5.1))) * smoothstep(2.2, .3, s.y);
+    glass = mix(glass, vec3(.24, .035, .04), bPatch * .62);
+    vec3 back;
+    if (o >= ${'${OUTSIDE}'}) {
+      // Esterno: cielo notturno nevoso, sagome di pini lontani e fiocchi di neve trasversali
+      float skyT = smoothstep(.4, 3.2, s.y);
+      vec3 sky = mix(vec3(.06, .11, .19), vec3(.02, .045, .10), skyT);
+      float pine = step(s.y, .85 + .65 * abs(sin(s.x * 1.45 + 1.2)) + .35 * abs(sin(s.x * 3.7)));
+      float streak = smoothstep(.93, .99, noise(vec2(s.x * 3.2 - uTime * 1.3, s.y * 4.5 + uTime * .9)));
+      back = mix(sky, vec3(.018, .035, .032), pine * .85) + vec3(.32, .42, .52) * streak * .45;
+      back += COLD * .32 * (.75 + .5 * noise(s * .5 + uTime * .12));
+    } else {
+      // Interno: vera parallasse 3D nella stanza adiacente usando tRoom (0 draw call extra!)
       vec4 bl = texelFetch(tRoom, ivec2(0, o), 0), bc = texelFetch(tRoom, ivec2(1, o), 0), ba = texelFetch(tRoom, ivec2(2, o), 0), be = texelFetch(tRoom, ivec2(3, o), 0);
-      d = bl.xyz + vec3(clamp(p.x - bl.x, -bc.w, bc.w), 0., clamp(p.z - bl.z, -be.w, be.w)) - p; back = bc.rgb * bl.w * fK.w * .95 / (1. + dot(d, d) * .06);
-      d = ba.xyz - p; back += be.rgb * ba.w * fK.w * .45 / (.8 + dot(d, d) * .4);
+      vec4 bB = texelFetch(tRoom, ivec2(4, o), 0), bE = texelFetch(tRoom, ivec2(5, o), 0);
+      vec3 tr = normalize(-V + vec3(0., (smear - .5) * .035, 0.) - G * .04);
+      vec3 lo = vec3(bB.x, bE.x, bB.y), hi = vec3(bB.z, bE.y, bB.w);
+      vec3 sg = vec3(tr.x < 0. ? -1. : 1., tr.y < 0. ? -1. : 1., tr.z < 0. ? -1. : 1.);
+      vec3 tt = (mix(lo, hi, step(0., sg)) - (p - G * .08)) / (sg * max(abs(tr), 1e-3));
+      float mt = max(min(tt.x, min(tt.y, tt.z)), .05);
+      vec3 hp = (p - G * .08) + tr * mt;
+      vec3 gAdj = bc.rgb * bl.w * fK.w;
+      vec3 seen;
+      if (tt.y <= min(tt.x, tt.z)) {
+        vec3 td = hp - (bl.xyz + vec3(clamp(hp.x - bl.x, -bc.w, bc.w), 0., clamp(hp.z - bl.z, -be.w, be.w)));
+        seen = tr.y > 0. ? gAdj * (.08 + 1.8 * exp(-dot(td.xz, td.xz) / .18)) + vec3(.01, .016, .026) : gAdj * .09 + vec3(.012, .016, .022);
+      } else {
+        float hw = tt.x < tt.z ? hp.z : hp.x;
+        float mul = min(abs(fract(hw / 1.5 + .5) - .5) * 1.5, abs(hp.y - (hp.y > 4. ? 4. : 0.) - 2.72));
+        seen = (gAdj * .24 + vec3(.016, .026, .040)) * mix(.38, 1., smoothstep(0., .06, mul)) * (.55 + .45 * smoothstep(lo.y, hi.y, hp.y));
+        vec3 ad = hp - ba.xyz;
+        seen += be.rgb * ba.w * fK.w * .55 / (.6 + dot(ad, ad));
+      }
+      d = bl.xyz + vec3(clamp(p.x - bl.x, -bc.w, bc.w), 0., clamp(p.z - bl.z, -be.w, be.w)) - p;
+      vec3 wash = bc.rgb * bl.w * fK.w * .72 / (1. + dot(d, d) * .07);
+      back = mix(seen * 1.15 + wash * .35, wash, frost * .75);
     }
     float sh = shade(p, G);
-    c = glass * (dif * (1. - .9 * sh) * .55 + back * 1.5 * (1. - .95 * sh)) * mix(.55, 1., corner);
-    vec3 R = reflect(-V, normalize(G + vec3(0., (smear - .5) * .05, 0.)));
-    float fres = (.05 + .7 * pow(1. - max(dot(G, V), 0.), 4.)) * (1. - frost * .6);
-    c += (fres > .06 ? env(p + G * .02, R, .25 + frost * .5) : lampC * .13 + vec3(.012, .02, .032)) * fres + spec * .05; // di fronte il riflesso non si nota: basta la media
+    float opacity = mix(.28, .86, frost) * (1. - .15 * clearBand);
+    c = mix(back * (1. - .92 * sh), glass * (dif * .65 + back * 1.35 * (1. - .95 * sh)) * mix(.6, 1., corner), opacity);
+    c = mix(c, vec3(.20, .024, .028) * (dif + back * .5 + .04), bPatch * .52);
+    vec3 R = reflect(-V, normalize(G + vec3(0., (smear - .5) * .045, 0.)));
+    float fres = (.05 + .62 * pow(1. - max(dot(G, V), 0.), 4.)) * (1. - frost * .55);
+    c += (fres > .06 ? env(p + G * .02, R, .16 + frost * .45) : lampC * .12 + vec3(.012, .02, .032)) * fres + spec * .06;
   } else
   #endif
   {
@@ -307,7 +355,7 @@ void main() {
 /** `light`: le funzioni comuni di scene.ts. `here`: stanza in cui si trova un pezzo che si sposta. */
 export function roomMaterial(site: Site, uniforms: Record<string, IUniform>, light: string, sil: number, cut: boolean, here = 0): ShaderMaterial {
   return new ShaderMaterial({
-    vertexShader: VERT(site.count), fragmentShader: FRAG(light, sil).replace('${OUTSIDE}', String(site.count - 1)),
+    vertexShader: VERT(site.count), fragmentShader: FRAG(light, sil).replaceAll('${OUTSIDE}', String(site.count - 1)),
     uniforms: { ...uniforms, ...site.textures, uGain: { value: site.gain }, uHere: { value: here } },
     defines: cut ? { RITAGLIO: 1 } : {}, ...(cut ? { side: DoubleSide, alphaToCoverage: true } : {}),
   });

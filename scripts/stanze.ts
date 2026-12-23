@@ -118,6 +118,34 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     }
   }
 
+  // ---- Macchie di sangue deterministiche su vetri, corridoi e pilastri ----
+  const BLOOD_CELLS = ['sangue1', 'sangue2', 'sangue_mani', 'sangue_colata'] as const;
+  const avoidBlood = [...map.racks, ...map.points].map((q) => [q.x, q.z, q.floor] as const);
+  const nearAvoid = (x: number, z: number, fl: number) => avoidBlood.some(([ax, az, af]) => af === fl && Math.hypot(ax - x, az - z) < 1.15);
+  let bloodCount = 0;
+  const hotRooms = new Set(['T12', 'T8', 'T8b', 'T13', 'T17', 'T1', 'T10', 'P3', 'P1', 'T18', 'T19', 'T25']);
+  for (const b of map.boxes) {
+    if (bloodCount >= 66 || b.tag > 0 || b.kind !== 'vetro' || b.rooms.length === 0) continue;
+    const v = b.x2 - b.x1 < b.z2 - b.z1, c = v ? (b.x1 + b.x2) / 2 : (b.z1 + b.z2) / 2, [a, z] = v ? [b.z1, b.z2] : [b.x1, b.x2], len = z - a, h = b.y2 - b.y1, fl = floorOf(b.y1);
+    if (len < 1.35 || h < 1.5) continue;
+    const base = b.y1 - FLOOR_H * fl;
+    if (base > 1.2) continue; // salta i sopraluce alti
+    const roomA = map.rooms[b.rooms[0]!];
+    const chance = roomA && hotRooms.has(roomA.id) ? 0.62 : 0.34;
+    if (rnd() > chance) continue;
+    const sPos = a + 0.55 + rnd(0, Math.max(0.1, len - 1.1));
+    const wx = v ? c : sPos, wz = v ? sPos : c;
+    if (nearAvoid(wx, wz, fl)) continue;
+    const cell = pick(BLOOD_CELLS);
+    const sz = cell === 'sangue_colata' ? rnd(0.85, 1.35) : rnd(0.62, 1.15);
+    const wy = cell === 'sangue_colata' ? Math.min(2.62, b.y2 - FLOOR_H * fl - sz * 0.45) : rnd(0.85, 1.85);
+    sides(v, c, sPos, FLOOR_H * fl + wy, (s, room) => {
+      if (room === OUT || bloodCount >= 66) return;
+      s.card(cell, sz, sz, 0, 0, 0.032, { rz: cell === 'sangue_colata' ? 0 : rnd(-0.22, 0.22) });
+      bloodCount++;
+    });
+  }
+
   // ---- Porte e aperture ----
   for (const p of map.portals) {
     if (p.up) continue;

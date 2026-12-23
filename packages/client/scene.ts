@@ -933,7 +933,7 @@ export class View {
       const leaf = this.#cuts[i];
       if (leaf) leaf.visible = on;
       if (!on) continue;
-      const q = map.rooms[i]!, away = Math.hypot(Math.max(q.x1 - x, 0, x - q.x2), Math.max(q.z1 - z, 0, z - q.z2)), far = away > 8.5 ? 2 : away > 4.0 ? 0 : -1; // da lontano i dettagli minuti non si vedono: non si disegnano
+      const q = map.rooms[i]!, away = Math.hypot(Math.max(q.x1 - x, 0, x - q.x2), Math.max(q.z1 - z, 0, z - q.z2)), far = away > 7.5 ? 2 : away > 3.6 ? 0 : -1; // da lontano i dettagli minuti non si vedono: non si disegnano
       this.#rooms[i]!.renderOrder = away - 1000; // prima le vicine: coprono le lontane e la scheda grafica non le colora per niente
       this.#rooms[i]!.geometry.setDrawRange(0, far < 0 ? Infinity : this.#coarse[i * 4 + far]!);
       if (leaf) leaf.geometry.setDrawRange(0, far < 0 ? Infinity : this.#coarse[i * 4 + far + 1]!);
