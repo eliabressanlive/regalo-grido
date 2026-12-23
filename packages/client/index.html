@@ -37,7 +37,7 @@
     overflow: hidden;
     display: none;
   }
-  body:has(#ingresso:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #perso:not([hidden])) #menu-scena {
+  body:has(#ingresso:not([hidden]), #comandi-modale:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #perso:not([hidden])) #menu-scena {
     display: block;
   }
 
@@ -659,6 +659,119 @@
     gap: 0.6rem;
     padding-top: 0.1rem;
   }
+  .toggle-riga {
+    grid-template-columns: 7.5rem auto minmax(0, 1fr);
+    cursor: pointer;
+  }
+  .toggle-riga input[type=checkbox] {
+    width: 1.05rem;
+    height: 1.05rem;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--ambra);
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .toggle-riga output {
+    justify-self: end;
+    white-space: nowrap;
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    color: #b7d7f0;
+  }
+  .btn-secondario {
+    padding: 0.5rem 0.85rem;
+    font: 700 0.76rem/1.15 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #cfe4f5;
+    background: rgba(12, 26, 40, 0.85);
+    border: 1px solid #456d8e;
+    box-shadow: none;
+  }
+  .btn-secondario:hover {
+    color: #fff;
+    border-color: var(--ciano);
+    box-shadow: 0 0 12px rgba(92, 225, 255, 0.22);
+    filter: none;
+  }
+  #comandi-box {
+    background: rgba(4, 10, 17, 0.62);
+    border: 1px solid rgba(92, 144, 180, 0.32);
+    border-radius: 5px;
+    padding: 0.45rem 0.7rem;
+  }
+  #comandi-box summary {
+    cursor: pointer;
+    font: 700 0.78rem/1.4 var(--mono);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: #a8cbe6;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #comandi-box summary::-webkit-details-marker { display: none; }
+  #comandi-box summary::after { content: "▾"; color: var(--ambra); transition: transform 140ms ease; }
+  #comandi-box[open] summary::after { transform: rotate(180deg); }
+  #comandi-box[open] summary { margin-bottom: 0.55rem; }
+  #pannello-comandi { display: grid; gap: 0.55rem; }
+  .comandi-lista {
+    display: grid;
+    gap: 0.3rem;
+    max-height: 14.5rem;
+    overflow-y: auto;
+    padding-right: 0.2rem;
+  }
+  #comandi-modale { width: min(32rem, calc(100vw - 2rem)); }
+  #comandi-modale .comandi-lista { max-height: min(55vh, 24rem); }
+  .comando-riga {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.16rem 0;
+    font-size: 0.84rem;
+    color: #bed1e1;
+    border-bottom: 1px solid rgba(64, 102, 134, 0.18);
+  }
+  .comando-riga:last-child { border-bottom: 0; }
+  .tasto-btn {
+    min-width: 6.4rem;
+    padding: 0.26rem 0.58rem;
+    font: 700 0.74rem/1.2 var(--mono);
+    letter-spacing: 0.03em;
+    text-transform: none;
+    color: #ffe2b0;
+    background: linear-gradient(180deg, #1b2c3d 0%, #0d1824 100%);
+    border: 1px solid #486e8e;
+    border-bottom-width: 2px;
+    box-shadow: none;
+  }
+  .tasto-btn:hover {
+    border-color: var(--ciano);
+    box-shadow: 0 0 8px rgba(92, 225, 255, 0.25);
+    filter: none;
+  }
+  .tasto-btn.ascolta {
+    color: #fff;
+    background: rgba(20, 62, 88, 0.92);
+    border-color: var(--ciano);
+    box-shadow: 0 0 12px rgba(92, 225, 255, 0.45);
+  }
+  .comandi-barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding-top: 0.2rem;
+  }
+  #comandi-nota {
+    font: 600 0.7rem/1.3 var(--mono);
+    color: #95b5cf;
+  }
   .avviso-pausa {
     padding: 0.48rem 0.72rem;
     text-align: center;
@@ -964,9 +1077,22 @@
   <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
   <div id="campo-skin"><span class="campo-etichetta">Personaggio</span><div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Personaggio"></div></div>
   <button id="entra">Entra</button>
+  <button id="apri-comandi" class="btn-secondario" type="button">Comandi e mira</button>
   <p id="messaggio" role="status"></p>
   <p id="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
 </form>
+
+<div id="comandi-modale" class="scheda" hidden>
+  <div class="pausa-testa">
+    <div>
+      <span class="pausa-kicker">Personalizzazione</span>
+      <h2>Comandi e mira</h2>
+    </div>
+  </div>
+  <label class="riga toggle-riga">Mira a toggle <input id="mira-toggle-lobby" type="checkbox"><output id="mira-toggle-lobby-stato"></output></label>
+  <div id="comandi-modale-corpo"></div>
+  <button id="chiudi-comandi" type="button">Fatto</button>
+</div>
 
 <div id="pausa" class="scheda" hidden>
   <div class="pausa-testa">
@@ -987,18 +1113,23 @@
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H135 L148 3 L162 11 L178 6 L194 9 L212 3 L228 10 L246 7 H400" stroke="url(#arco-g1)" stroke-width="1.4" fill="none" class="arco-linea"/>
   </svg>
-  <dl>
-    <dt>WASD, Maiusc, Spazio</dt><dd>muoviti, scatta, salta</dd>
-    <dt>Mouse</dt><dd>sinistro spara, destro mira</dd>
-    <dt>F</dt><dd>tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere</dd>
-    <dt>R, V, Q, G</dt><dd>ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)</dd>
-    <dt>Esc, F3</dt><dd>pausa, misure</dd>
-  </dl>
+  <dl id="riepilogo-comandi"></dl>
   <div class="opzioni-blocco">
     <label class="riga">Sensibilità <input id="sens" type="range" min="0.2" max="3" step="0.05"><output></output></label>
     <label class="riga">Campo visivo <input id="fov" type="range" min="70" max="110" step="1"><output></output></label>
     <label class="riga">Volume <input id="volume" type="range" min="0" max="1" step="0.05"><output></output></label>
+    <label class="riga toggle-riga">Mira a toggle <input id="mira-toggle" type="checkbox"><output id="mira-toggle-stato"></output></label>
   </div>
+  <details id="comandi-box">
+    <summary>Personalizza comandi</summary>
+    <div id="pannello-comandi">
+      <div id="comandi-lista" class="comandi-lista"></div>
+      <div class="comandi-barra">
+        <span id="comandi-nota">Clicca un comando per cambiarlo</span>
+        <button id="ripristina-comandi" class="btn-secondario" type="button">Ripristina predefiniti</button>
+      </div>
+    </div>
+  </details>
   <p class="avviso-pausa">La partita non si ferma mentre sei in pausa.</p>
 </div>
 

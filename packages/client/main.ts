@@ -3,6 +3,11 @@ import { FLOOR_H } from '../sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
+import {
+  ACTIONS, AIM_CANCEL_BTNS, buildCodeMap, defaultBindings, keyLabel, mouseCode,
+  rebindAction, resolveButtons, sanitizeBindings, shortKeyLabel, wheelAction,
+  type ActionId, type Bindings,
+} from './comandi.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Net } from './net.ts';
@@ -46,7 +51,19 @@ const hud = new Hud();
 
 // ---- Opzioni ----
 
-const opt = { sens: 1, fov: 80, volume: 0.8, ...JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as object };
+interface ClientOpt { sens: number; fov: number; volume: number; aimToggle: boolean; keys: Bindings }
+const rawOpt = (() => { try { return JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as Record<string, unknown>; } catch { return {}; } })();
+const opt: ClientOpt = {
+  sens: typeof rawOpt.sens === 'number' ? rawOpt.sens : 1,
+  fov: typeof rawOpt.fov === 'number' ? rawOpt.fov : 80,
+  volume: typeof rawOpt.volume === 'number' ? rawOpt.volume : 0.8,
+  aimToggle: Boolean(rawOpt.aimToggle),
+  keys: sanitizeBindings(rawOpt.keys),
+};
+const saveOpt = () => localStorage.setItem('regalo-grido', JSON.stringify(opt));
+let codeMap = buildCodeMap(opt.keys);
+const useKey = () => shortKeyLabel(opt.keys.usa);
+
 for (const k of ['sens', 'fov', 'volume'] as const) {
   const el = $<HTMLInputElement>(k), out = el.nextElementSibling as HTMLOutputElement;
   el.value = String(opt[k]);
@@ -54,11 +71,107 @@ for (const k of ['sens', 'fov', 'volume'] as const) {
     opt[k] = Number(el.value);
     out.value = k === 'fov' ? `${opt.fov}°` : k === 'volume' ? `${Math.round(opt.volume * 100)}%` : opt.sens.toFixed(2);
     sound.volume = opt.volume;
-    localStorage.setItem('regalo-grido', JSON.stringify(opt));
+    saveOpt();
   };
   el.addEventListener('input', apply);
   apply();
 }
+
+let listening: ActionId | null = null;
+let aimToggled = false;
+const toggleInputs = [$<HTMLInputElement>('mira-toggle'), $<HTMLInputElement>('mira-toggle-lobby')];
+const toggleOuts = [$('mira-toggle-stato'), $('mira-toggle-lobby-stato')];
+const syncAimToggleUi = () => {
+  for (const el of toggleInputs) el.checked = opt.aimToggle;
+  for (const out of toggleOuts) out.textContent = opt.aimToggle ? 'Attivo' : 'Tieni premuto';
+};
+for (const el of toggleInputs) el.addEventListener('change', () => {
+  opt.aimToggle = el.checked;
+  aimToggled = false;
+  syncAimToggleUi();
+  renderSummary();
+  saveOpt();
+});
+
+const renderSummary = () => {
+  const k = opt.keys;
+  const move = [k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ');
+  const rows: [string, string][] = [
+    [`${move}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
+    [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
+    [shortKeyLabel(k.usa), 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
+    [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
+    ['Esc, F3', 'pausa, misure'],
+  ];
+  $('riepilogo-comandi').replaceChildren(...rows.flatMap(([key, desc]) => {
+    const dt = document.createElement('dt'); dt.textContent = key;
+    const dd = document.createElement('dd'); dd.textContent = desc;
+    return [dt, dd];
+  }));
+};
+
+const renderControlsList = () => {
+  $('comandi-lista').replaceChildren(...ACTIONS.map((a) => {
+    const row = document.createElement('div');
+    row.className = 'comando-riga';
+    const span = document.createElement('span');
+    span.textContent = a.label;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = listening === a.id ? 'tasto-btn ascolta' : 'tasto-btn';
+    btn.textContent = listening === a.id ? 'Premi un tasto…' : keyLabel(opt.keys[a.id]);
+    btn.addEventListener('click', () => {
+      listening = listening === a.id ? null : a.id;
+      $('comandi-nota').textContent = listening ? 'Premi tastiera, mouse o rotella · Esc annulla' : 'Clicca un comando per cambiarlo';
+      renderControlsList();
+    });
+    row.append(span, btn);
+    return row;
+  }));
+};
+
+const applyRebind = (code: string) => {
+  if (!listening) return;
+  if (code === 'F3') { $('comandi-nota').textContent = 'F3 è riservato alle misure'; return; }
+  opt.keys = rebindAction(opt.keys, listening, code);
+  codeMap = buildCodeMap(opt.keys);
+  listening = null;
+  $('comandi-nota').textContent = 'Comando salvato';
+  saveOpt();
+  renderControlsList();
+  renderSummary();
+};
+
+const closeLobbyControls = () => {
+  listening = null;
+  $('comandi-box').append($('pannello-comandi'));
+  $('comandi-modale').hidden = true;
+  if (me < 0) $('ingresso').hidden = false;
+  $('comandi-nota').textContent = 'Clicca un comando per cambiarlo';
+  renderControlsList();
+};
+$('apri-comandi').addEventListener('click', () => {
+  $('comandi-modale-corpo').append($('pannello-comandi'));
+  $('ingresso').hidden = true;
+  $('comandi-modale').hidden = false;
+  renderControlsList();
+});
+$('chiudi-comandi').addEventListener('click', closeLobbyControls);
+$('ripristina-comandi').addEventListener('click', () => {
+  listening = null;
+  opt.keys = defaultBindings();
+  opt.aimToggle = false;
+  aimToggled = false;
+  codeMap = buildCodeMap(opt.keys);
+  $('comandi-nota').textContent = 'Comandi predefiniti ripristinati';
+  saveOpt();
+  syncAimToggleUi();
+  renderControlsList();
+  renderSummary();
+});
+syncAimToggleUi();
+renderControlsList();
+renderSummary();
 
 // Risoluzione dinamica: scende se la GPU non regge, risale solo quando c'è margine da un po'.
 let scale = 1;
@@ -148,6 +261,8 @@ function start(id: number, look?: number): void {
   sim.view.state.fill(ST.FREE);
   if (look !== undefined) { yaw = look; pitch = 0; }
   lostAt = 0;
+  aimToggled = false;
+  if (!$('comandi-modale').hidden) closeLobbyControls();
   hud.show('perso', false);
   $('ingresso').hidden = true;
   $('gioco').hidden = false;
@@ -229,10 +344,6 @@ function roster(list: RosterEntry[]): void {
 
 // ---- Comandi ----
 
-const KEYS: Record<string, number> = {
-  KeyW: BTN.FWD, ArrowUp: BTN.FWD, KeyS: BTN.BACK, ArrowDown: BTN.BACK, KeyA: BTN.LEFT, ArrowLeft: BTN.LEFT, KeyD: BTN.RIGHT, ArrowRight: BTN.RIGHT,
-  ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.RELOAD, KeyF: BTN.USE, KeyV: BTN.MELEE, KeyQ: BTN.SWAP, Space: BTN.JUMP, KeyG: BTN.GRENADE,
-};
 let buttons = 0;
 let tapped = 0; // premuto e rilasciato tra due passi: vale comunque
 let yaw = visita ? 0 : Math.PI, pitch = 0;
@@ -240,21 +351,82 @@ let turnX = 0, turnY = 0, kick = 0;
 let auto: { buttons: number; spin: number; mira?: boolean } | null = null;
 let rawMouse = 'non provato';
 const press = (b: number) => { buttons |= b; tapped |= b; };
+const onActionDown = (btn: number, repeat: boolean) => {
+  if (opt.aimToggle && btn === BTN.AIM) {
+    if (!repeat) aimToggled = !aimToggled;
+    return;
+  }
+  if (opt.aimToggle && (btn & AIM_CANCEL_BTNS)) aimToggled = false;
+  if (!repeat) press(btn);
+};
+const onActionUp = (btn: number) => {
+  if (opt.aimToggle && btn === BTN.AIM) return;
+  buttons &= ~btn;
+};
 
 addEventListener('keydown', (e) => {
+  if (!listening) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.code === 'Escape') {
+    listening = null;
+    $('comandi-nota').textContent = 'Modifica annullata';
+    renderControlsList();
+    return;
+  }
+  applyRebind(e.code);
+}, true);
+addEventListener('mousedown', (e) => {
+  if (!listening) return;
+  e.preventDefault();
+  e.stopPropagation();
+  applyRebind(mouseCode(e.button));
+}, true);
+addEventListener('wheel', (e) => {
+  if (!listening || e.deltaY === 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  applyRebind(e.deltaY < 0 ? 'WheelUp' : 'WheelDown');
+}, { capture: true, passive: false });
+addEventListener('auxclick', (e) => {
+  if (locked() || listening) e.preventDefault();
+}, true);
+
+addEventListener('keydown', (e) => {
+  if (listening) return;
+  if (e.code === 'Escape' && !$('comandi-modale').hidden) { e.preventDefault(); closeLobbyControls(); return; }
   if (e.code === 'F3') { e.preventDefault(); $('misure').hidden = !$('misure').hidden; return; }
+  const btn = codeMap.get(e.code);
   // In pausa la barra spaziatrice deve ancora premere i pulsanti.
-  if (me < 0 || !KEYS[e.code] || (e.target as HTMLElement).matches?.(locked() ? 'input,select' : 'input,select,button')) return;
-  if (!e.repeat) press(KEYS[e.code]!);
+  if (me < 0 || !btn || (e.target as HTMLElement).matches?.(locked() ? 'input,select' : 'input,select,button')) return;
+  if (!e.repeat) onActionDown(btn, false);
   e.preventDefault();
 });
-addEventListener('keyup', (e) => { if (KEYS[e.code]) buttons &= ~KEYS[e.code]!; });
-addEventListener('blur', () => { buttons = 0; });
+addEventListener('keyup', (e) => {
+  const btn = codeMap.get(e.code);
+  if (btn) onActionUp(btn);
+});
+addEventListener('blur', () => { buttons = 0; aimToggled = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 const locked = () => document.pointerLockElement === canvas;
-addEventListener('mousedown', (e) => { if (locked()) press(e.button === 0 ? BTN.FIRE : e.button === 2 ? BTN.AIM : 0); });
-addEventListener('mouseup', (e) => { buttons &= ~(e.button === 0 ? BTN.FIRE : e.button === 2 ? BTN.AIM : 0); });
-addEventListener('wheel', () => { if (locked()) tapped |= BTN.SWAP; }, { passive: true });
+addEventListener('mousedown', (e) => {
+  if (!locked()) return;
+  const btn = codeMap.get(mouseCode(e.button));
+  if (btn) { onActionDown(btn, false); e.preventDefault(); }
+});
+addEventListener('mouseup', (e) => {
+  const btn = codeMap.get(mouseCode(e.button));
+  if (btn) onActionUp(btn);
+});
+addEventListener('wheel', (e) => {
+  if (!locked() || listening || e.deltaY === 0) return;
+  const btn = wheelAction(codeMap, e.deltaY);
+  if (opt.aimToggle && btn === BTN.AIM) aimToggled = !aimToggled;
+  else {
+    if (opt.aimToggle && (btn & AIM_CANCEL_BTNS)) aimToggled = false;
+    tapped |= btn;
+  }
+}, { passive: true });
 addEventListener('mousemove', (e) => {
   if (!locked()) return;
   const k = 0.0022 * opt.sens * (1 - 0.35 * (me >= 0 ? sim.players[base + P.aim]! : 0));
@@ -277,7 +449,7 @@ async function lock(): Promise<void> {
 canvas.addEventListener('click', () => void lock());
 $('riprendi').addEventListener('click', () => void lock());
 document.addEventListener('pointerlockchange', () => {
-  if (!locked()) buttons = 0;
+  if (!locked()) { buttons = 0; aimToggled = false; }
   if (me >= 0 && $('fine').hidden) $('pausa').hidden = locked();
   $('pausa-titolo').textContent = 'In pausa';
   $('riprendi').textContent = 'Riprendi';
@@ -308,8 +480,16 @@ let landed = 0;                 // molleggio delle ginocchia dopo un salto, da 1
 function stepLocal(): void {
   seq++;
   if (auto) { yaw += auto.spin; if (auto.mira) takeAim(); }
+  if (opt.aimToggle && aimToggled && (
+    pu[base + P.alive] !== LIFE.UP ||
+    pf[base + P.reload]! > 0 ||
+    pf[base + P.swap]! > 0 ||
+    pf[base + P.melee]! > 0 ||
+    pf[base + P.cook]! > 0 ||
+    pf[base + P.helping]! > 0
+  )) aimToggled = false;
   const h = seq % HIST;
-  histB[h] = auto ? auto.buttons : buttons | tapped;
+  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled);
   tapped = 0;
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
@@ -322,6 +502,14 @@ function stepLocal(): void {
   const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
+  if (opt.aimToggle && aimToggled && (
+    pu[base + P.alive] !== LIFE.UP ||
+    pf[base + P.reload]! > 0 ||
+    pf[base + P.swap]! > 0 ||
+    pf[base + P.melee]! > 0 ||
+    pf[base + P.cook]! > 0 ||
+    pf[base + P.helping]! > 0
+  )) aimToggled = false;
   if (pu[base + P.shots]! > shots) onMyShot();
   const cookNow = pf[base + P.cook]!, throwNow = pf[base + P.throwT]!;
   if (cook === 0 && cookNow > 0) sound.flat('spoletta', 0.65);
@@ -720,41 +908,41 @@ function musicBox(dt: number, x: number, y: number, z: number): void {
 const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeManutentore!, SEDE.badgeContatori!];
 /** Cosa succede premendo F qui e adesso: lo dice il core, che è anche chi lo farà. */
 function useText(): string {
-  const [kind, k] = sim.target(me), { map, site, siteF } = sim, point = map.points[k];
+  const [kind, k] = sim.target(me), { map, site, siteF } = sim, point = map.points[k], uk = useKey();
   const powered = point !== undefined && (site[S.lit]! >>> map.rooms[point.room]!.zone & 1) !== 0;
   switch (kind) {
     case USE.RACK: {
       const id = sim.weaponIds[k]!, w = config.armi[id - 1]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
-      return has < 0 ? `F: ${w.nome}, ${w.costo} kWh` : pu[base + P.reserve + has]! < w.riserva ? `F: munizioni, ${w.costoMunizioni} kWh` : '';
+      return has < 0 ? `${uk}: ${w.nome}, ${w.costo} kWh` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni, ${w.costoMunizioni} kWh` : '';
     }
     case USE.GATE: {
       const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
-      return zone === map.zones.length - 1 ? `F: versa ${Math.min(SEDE.rata!, due)} kWh per liberare la scala, ne mancano ${due}` : `F: apri ${map.zones[zone]!.nome}, ${map.zones[zone]!.costo} kWh`;
+      return zone === map.zones.length - 1 ? `${uk}: versa ${Math.min(SEDE.rata!, due)} kWh per liberare la scala, ne mancano ${due}` : `${uk}: apri ${map.zones[zone]!.nome}, ${map.zones[zone]!.costo} kWh`;
     }
-    case USE.INVERTER: return site[S.inverter] ? 'Inverter FV attivo' : 'F: avvia Inverter FV (sblocca corrente Ala est)';
-    case USE.MAIN: return site[S.inverter] ? 'F: attiva il quadro generale' : 'Quadro generale: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
+    case USE.INVERTER: return site[S.inverter] ? 'Inverter FV attivo' : `${uk}: avvia Inverter FV (sblocca corrente Ala est)`;
+    case USE.MAIN: return site[S.inverter] ? `${uk}: attiva il quadro generale` : 'Quadro generale: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
     case USE.SWITCH: {
       const name = map.zones[point!.arg]!.nome, wait = siteF[S.switchT + point!.arg]!;
       if (point!.arg >= 2 && !site[S.inverter]) return 'Quadro di zona: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
       if (!site[S.grid]) return 'Quadro di zona: prima va attivato il generale, al primo piano';
-      return wait > 0 ? `${name}: pronto tra ${Math.ceil(wait)} s` : site[S.lit]! >>> point!.arg & 1 ? `F: spegni ${name}` : `F: accendi ${name}`;
+      return wait > 0 ? `${name}: pronto tra ${Math.ceil(wait)} s` : site[S.lit]! >>> point!.arg & 1 ? `${uk}: spegni ${name}` : `${uk}: accendi ${name}`;
     }
     case USE.BADGE: {
       const b = point!.arg;
       if (pu[base + P.badges] === b || pu[base + P.badges + 1] === b || pu[base + P.badges + 2] === b) return '';
-      return powered ? `F: ${BADGE_NAMES[b]}, ${BADGE_COST[b]} kWh: ${BADGE_WHAT[b]}` : `${BADGE_NAMES[b]}: qui non c'è corrente`;
+      return powered ? `${uk}: ${BADGE_NAMES[b]}, ${BADGE_COST[b]} kWh: ${BADGE_WHAT[b]}` : `${BADGE_NAMES[b]}: qui non c'è corrente`;
     }
     case USE.TRAP: {
       const wait = siteF[S.trapWait + point!.arg]!, name = TRAP_NAMES[point!.arg]!;
-      return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `F: ${name}, ${SEDE.trappola} kWh`;
+      return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `${uk}: ${name}, ${SEDE.trappola} kWh`;
     }
-    case USE.EXT: return site[S.ext]! >>> k & 1 ? 'F: svuota l\'estintore' : 'Estintore scarico';
-    case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `F: Palline esplosive (${config.gioco.granate.massime}), ${config.gioco.granate.costo} kWh` : '';
-    case USE.GIFT: return `F: apri il pacco, ${SEDE.pacco} kWh`;
+    case USE.EXT: return site[S.ext]! >>> k & 1 ? `${uk}: svuota l'estintore` : 'Estintore scarico';
+    case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `${uk}: Palline esplosive (${config.gioco.granate.massime}), ${config.gioco.granate.costo} kWh` : '';
+    case USE.GIFT: return `${uk}: apri il pacco, ${SEDE.pacco} kWh`;
     case USE.TAKE: {
       const by = site[S.giftBy] === me;
-      if (site[S.giftState] === 2) return by ? `F: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}` : `${mateName(site[S.giftBy]!)} sta scegliendo`;
-      return by ? 'L\'altra arma è per un collega' : `F: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}`;
+      if (site[S.giftState] === 2) return by ? `${uk}: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}` : `${mateName(site[S.giftBy]!)} sta scegliendo`;
+      return by ? 'L\'altra arma è per un collega' : `${uk}: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}`;
     }
   }
   return '';
@@ -816,8 +1004,8 @@ function refreshHud(): void {
   const helping = pu[base + P.helping]! - 1, near = alive ? fallenNear(x, z) : -1;
   let done = pf[base + P.fix]! / (helping >= 0 ? config.gioco.cooperativa.tempoRialzo : config.gioco.economia.tempoPannello);
   if (helping >= 0) text = `Stai rialzando ${mateName(helping)}`;
-  else if (near >= 0) { text = `Tieni premuto F per rialzare ${mateName(near)}`; done = 0; }
-  else if (alive) text = useText() || (broken ? 'Tieni premuto F per riparare' : '');
+  else if (near >= 0) { text = `Tieni premuto ${useKey()} per rialzare ${mateName(near)}`; done = 0; }
+  else if (alive) text = useText() || (broken ? `Tieni premuto ${useKey()} per riparare` : '');
   hud.show('azione', text !== '');
   if (text) { hud.text('azione-testo', text); hud.style('azione', '--fatto', Math.min(1, done).toFixed(2)); }
   refreshTeam(life);
