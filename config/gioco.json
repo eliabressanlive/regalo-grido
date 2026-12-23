@@ -107,5 +107,17 @@
     "raggioGiocatore": 3.8,
     "dannoGiocatore": 65,
     "tempoLancio": 0.45
+  },
+  "macchine": {
+    "costoRicarica": 2500,
+    "costoVelocita": 3000,
+    "costoCadenza": 4000,
+    "costoSalute": 3500,
+    "costoPotenzia": 5000,
+    "ricarica": 0.5,
+    "velocita": 2,
+    "cadenza": 2,
+    "salute": 2,
+    "danno": 2
   }
 }

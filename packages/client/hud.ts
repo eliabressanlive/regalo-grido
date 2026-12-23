@@ -1,5 +1,6 @@
 // Interfaccia: tocca il DOM solo quando un valore cambia.
 import type { Summary } from '../proto/proto.ts';
+import { energia } from '../sim/energia.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -46,7 +47,7 @@ export class Hud {
 
   gain(kwh: number): void {
     const li = document.createElement('li');
-    li.textContent = `+${kwh}`;
+    li.textContent = `+${energia(kwh)}`;
     const ul = $('guadagni');
     ul.append(li);
     if (ul.childElementCount > 5) ul.firstElementChild!.remove();
@@ -67,7 +68,7 @@ export class Hud {
     $('fine-righe').replaceChildren(...s.righe.map((r) => {
       const tr = document.createElement('tr');
       if (r.id === me) tr.className = 'io';
-      for (const v of [r.nome, r.uccisioni, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.pannelli, r.rialzi, r.spesi]) {
+      for (const v of [r.nome, r.uccisioni, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.pannelli, r.rialzi, energia(r.spesi)]) {
         const td = document.createElement('td');
         td.textContent = String(v);
         tr.append(td);

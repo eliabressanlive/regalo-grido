@@ -1,5 +1,6 @@
 // Da config/mappa.json a tutto ciò che serve: collisioni, varchi, ingressi, punti d'uso e pezzi da disegnare.
 // Server e client usano questo stesso risultato, quindi non possono avere due mappe diverse.
+import { energia } from './energia.ts';
 
 export interface MapJson {
   scala: number;
@@ -31,11 +32,14 @@ export const DOOR_H = 2.35;
 export const SILL_H = 0.95;
 
 /** Tipi di punto, nell'ordine di `kind` in site.rs. */
-export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, granate: 6, inverter: 7 } as const;
+export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, granate: 6, inverter: 7, macchina: 8 } as const;
 export const BADGES = ['sicurezza', 'straordinari', 'manutentore', 'contatori'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
+export const MACHINES = ['ricarica', 'velocita', 'cadenza', 'salute', 'potenzia'] as const;
+/** Ingombro di una macchina: mezza larghezza, profondità, altezza. */
+export const MACHINE_SIZE = [0.5, 0.5, 2] as const;
 
-export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco';
+export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'macchina';
 export interface Box { x1: number; z1: number; x2: number; z2: number; y1: number; y2: number; flags: number; kind: Kind; rooms: number[]; tag: number;
   /** Quale arredo è, per chi lo disegna. */
   che?: string }
@@ -157,7 +161,7 @@ export function buildMap(j: MapJson): GameMap {
           if (name) sign(v, c + side * (WALL / 2 + 0.01), (a + b) / 2, high, side, name, 0.3, buy ? gate : undefined, true);
           if (!buy) continue;
           const z = zones[buy - 1]!;
-          if (rooms[me]!.zone !== buy - 1) sign(v, c + side * 0.22, (a + b) / 2, y + 1.9, side, `${z.nome}: ${z.costo} kWh`, 0.3, gate, false);
+          if (rooms[me]!.zone !== buy - 1) sign(v, c + side * 0.22, (a + b) / 2, y + 1.9, side, `${z.nome}: ${energia(z.costo)}`, 0.3, gate, false);
         }
       } });
     }
@@ -252,9 +256,13 @@ export function buildMap(j: MapJson): GameMap {
   for (const q of j.punti) {
     if (q.tipo === 'estintore') { map.extinguishers.push(spot(q)); continue; }
     const kind = POINT[q.tipo as keyof typeof POINT];
-    const arg = q.tipo === 'quadro' ? zoneAt(q.che!) : q.tipo === 'timbratrice' ? BADGES.indexOf(q.che as 'sicurezza') + 1 : q.tipo === 'trappola' ? TRAPS.indexOf(q.che as 'albero') : 0;
-    if (!kind || arg < 0 || (q.tipo === 'timbratrice' && arg === 0)) throw new Error(`mappa.json: punto sconosciuto ${q.tipo} ${q.che}`);
-    map.points.push({ ...spot(q), kind, arg });
+    const arg = q.tipo === 'quadro' ? zoneAt(q.che!) : q.tipo === 'timbratrice' ? BADGES.indexOf(q.che as 'sicurezza') + 1 : q.tipo === 'trappola' ? TRAPS.indexOf(q.che as 'albero') : q.tipo === 'macchina' ? MACHINES.indexOf(q.che as 'salute') + 1 : 0;
+    if (!kind || arg < 0 || ((q.tipo === 'timbratrice' || q.tipo === 'macchina') && arg === 0)) throw new Error(`mappa.json: punto sconosciuto ${q.tipo} ${q.che}`);
+    const s = spot(q);
+    map.points.push({ ...s, kind, arg });
+    if (kind !== POINT.macchina) continue;
+    const y = s.floor * FLOOR_H, [w, d, h] = MACHINE_SIZE, x = s.x - s.nx * 0.02, z = s.z - s.nz * 0.02, sx = Math.abs(s.nz) * w, sz = Math.abs(s.nx) * w;
+    box(Math.min(x, x + s.nx * d) - sx, Math.min(z, z + s.nz * d) - sz, Math.max(x, x + s.nx * d) + sx, Math.max(z, z + s.nz * d) + sz, y, y + h, SOLID, 'macchina', [s.room]);
   }
   j.pacchi.forEach((g, n) => {
     const s = spot(g), y = s.floor * FLOOR_H, cx = s.x + s.nx * 0.33, cz = s.z + s.nz * 0.33, [w, d] = s.nx ? [0.31, 0.55] : [0.55, 0.31];

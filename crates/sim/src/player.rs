@@ -81,7 +81,7 @@ fn walk(w: &World, p: &mut Player, b: u32) {
         p.crouch = (p.crouch + if b & btn::CROUCH != 0 { DT } else { -DT } / CROUCH_SECS).clamp(0.0, 1.0);
     }
     let slow = (1.0 - (1.0 - c.aim_speed) * p.aim) * (1.0 - (1.0 - c.crouch_speed) * p.crouch);
-    let speed = if running { c.sprint } else { c.walk * slow };
+    let speed = if running { c.sprint } else { c.walk * slow } * if site::boosted(p, site::perk::SPEED) { c.perk_speed } else { 1.0 };
     let (s, k) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
     // Angolo 0 guarda verso -Z, come la camera di Three.js.
     let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
@@ -129,7 +129,14 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     p.bloom *= 1.0 - 8.0 * DT;
 
     let s = p.slot as usize;
-    let wc = w.weapons[p.weapon[s] as usize];
+    let mut wc = w.weapons[p.weapon[s] as usize];
+    if p.power[s] != 0 {
+        wc.damage *= w.cfg.perk_dmg;
+    }
+    if site::boosted(p, site::perk::RATE) {
+        wc.gap = quicker(wc.gap, p.shots, w.cfg.perk_rate);
+        wc.burst_gap = quicker(wc.burst_gap, p.shots, w.cfg.perk_rate);
+    }
     let up = p.alive == life::UP;
     // Granata: tieni premuto G per cuocere la miccia, rilascia per lanciare.
     if up && p.cook == 0.0 && p.throw_t == 0.0 && pressed & btn::GRENADE != 0 && p.grenades > 0 && p.helping == 0 {
@@ -231,7 +238,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     }
     let empty = p.mag[s] == 0 && p.cooldown == 0.0;
     if (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
-        p.reload = wc.reload * if site::has(p, site::badge::OVERTIME) { w.cfg.reload_fast } else { 1.0 };
+        p.reload = wc.reload * if site::has(p, site::badge::OVERTIME) { w.cfg.reload_fast } else { 1.0 } * if site::boosted(p, site::perk::RELOAD) { w.cfg.perk_reload } else { 1.0 };
         p.burst = 0;
     }
 
@@ -242,6 +249,14 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         site::activate(w, i, p);
     }
     fix(w, i, p, b & btn::USE != 0);
+}
+
+/// Pausa tra i colpi con «Cadenza doppia». Si spara solo a tick interi: quelli che avanzano si alternano, così il doppio è davvero il doppio.
+fn quicker(secs: f32, shots: u32, times: f32) -> f32 {
+    let ticks = (secs / DT - 0.01).ceil().max(0.0);
+    let n = (shots % 1024) as f32;
+    let now = ((ticks * (n + 1.0) / times).floor() - (ticks * n / times).floor()).max(1.0);
+    if ticks > 0.0 { (now - 0.5) * DT } else { 0.0 }
 }
 
 fn eye(p: &Player) -> f32 {

@@ -26,6 +26,7 @@ pub mod what {
     pub const TAKE: u32 = 9;
     pub const GRENADE: u32 = 10;
     pub const INVERTER: u32 = 11;
+    pub const MACHINE: u32 = 12;
 }
 
 /// Tipi di `Point`.
@@ -36,12 +37,23 @@ mod kind {
     pub const TRAP: u32 = 4;
     pub const GRENADE: u32 = 6;
     pub const INVERTER: u32 = 7;
+    pub const MACHINE: u32 = 8;
 }
 
 pub mod badge {
     pub const SAFETY: u32 = 1;
     pub const OVERTIME: u32 = 2;
     pub const KEEPER: u32 = 3;
+}
+
+/// Le macchine: `arg` del loro punto.
+pub mod perk {
+    pub const RELOAD: u32 = 1;
+    pub const SPEED: u32 = 2;
+    pub const RATE: u32 = 3;
+    pub const HEALTH: u32 = 4;
+    /// Non resta addosso al giocatore: vale per l'arma che ha in mano.
+    pub const POWER: u32 = 5;
 }
 
 /// Perché non si può (`ev::REFUSE`).
@@ -141,6 +153,16 @@ pub fn zone_at(m: &Map, x: f32, z: f32, floor: u32) -> Option<u32> {
 
 pub fn has(p: &Player, b: u32) -> bool {
     p.badges.contains(&b)
+}
+
+/// Il giocatore ha pagato questa macchina.
+pub fn boosted(p: &Player, k: u32) -> bool {
+    p.perks >> k & 1 != 0
+}
+
+/// Salute piena, contando la macchina.
+pub fn max_hp(c: &Cfg, p: &Player) -> f32 {
+    c.hp * if boosted(p, perk::HEALTH) { c.perk_hp } else { 1.0 }
 }
 
 // ---- Varchi e zone ----
@@ -316,6 +338,7 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             kind::TRAP => what::TRAP,
             kind::GRENADE => what::GRENADE,
             kind::INVERTER => what::INVERTER,
+            kind::MACHINE => what::MACHINE,
             _ => continue,
         };
         offer(q.x, q.z, q.floor, kind, k);
@@ -354,6 +377,9 @@ fn give(w: &World, p: &mut Player, id: u32) {
         None if p.weapon[1] == 0 => 1,
         None => p.slot as usize,
     };
+    if p.weapon[s] != id {
+        p.power[s] = 0;
+    }
     p.weapon[s] = id;
     p.mag[s] = wc.mag as u32;
     p.reserve[s] = wc.reserve as u32;
@@ -363,7 +389,30 @@ fn give(w: &World, p: &mut Player, id: u32) {
     p.burst = 0;
 }
 
-/// Premuto «usa». Le armi alle rastrelliere e le granate si anticipano sul client; ciò che è di tutti lo decide il server.
+/// Una macchina: cambia solo chi la paga, quindi anche il client può anticiparla.
+fn machine(w: &mut World, i: usize, p: &mut Player, k: u32) {
+    let s = p.slot as usize;
+    let wc = w.weapons[p.weapon[s] as usize];
+    let full = p.mag[s] >= wc.mag as u32 && p.reserve[s] >= wc.reserve as u32;
+    let useless = if k == perk::POWER { p.power[s] != 0 && full } else { boosted(p, k) };
+    if useless || !pay(w, i, p, w.cfg.k_machine[k as usize - 1] as u32) {
+        return;
+    }
+    if k == perk::POWER {
+        p.power[s] = 1;
+        p.mag[s] = wc.mag as u32;
+        p.reserve[s] = wc.reserve as u32;
+        (p.reload, p.charge, p.burst, p.swap) = (0.0, 0.0, 0, player::SWAP_SECS);
+    } else {
+        p.perks |= 1 << k;
+        if k == perk::HEALTH {
+            p.hp = max_hp(&w.cfg, p);
+        }
+    }
+    w.event(ev::PERK, i as u32, k, p.x, p.y + 1.2, p.z);
+}
+
+/// Premuto «usa». Armi alle rastrelliere, granate e macchine si anticipano sul client; ciò che è di tutti lo decide il server.
 pub fn activate(w: &mut World, i: usize, p: &mut Player) {
     let (kind, k) = target(w, p);
     if kind == what::RACK {
@@ -376,6 +425,10 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
             p.grenades = max;
             w.event(ev::BUY, i as u32, 0, p.x, p.y + 1.2, p.z);
         }
+        return;
+    }
+    if kind == what::MACHINE {
+        machine(w, i, p, w.map.points[k].arg);
         return;
     }
     if w.m.authority == 0 {
@@ -1050,6 +1103,108 @@ mod tests {
         assert_eq!((w.site.gift_state, w.site.gift_by), (1, 1));
         enemy::leave(&mut w, 1);
         assert_eq!((w.site.gift_state, w.site.gift_w), (0, 0));
+    }
+
+    /// Mette una macchina al posto del primo punto e la usa.
+    fn machine_at(w: &mut World, k: u32) {
+        w.map.points[0] = Point { x: 10.2, z: 10.5, floor: 0, kind: kind::MACHINE, arg: k, room: 0 };
+        point(w, 0);
+    }
+
+    #[test]
+    fn machines_cost_a_lot_and_double_what_they_say() {
+        let mut w = two_floors();
+        w.site.lit = 0; // al buio funzionano lo stesso
+        w.players[0].kwh = 2499;
+        machine_at(&mut w, perk::RELOAD);
+        assert_eq!((w.players[0].perks, seen(&mut w, ev::DENY)), (0, 1), "non bastano");
+
+        w.players[0].kwh = 20_000;
+        for (k, left) in [(perk::RELOAD, 17_500), (perk::SPEED, 14_500), (perk::RATE, 10_500), (perk::HEALTH, 7000)] {
+            for _ in 0..2 {
+                machine_at(&mut w, k);
+                assert_eq!(w.players[0].kwh, left, "macchina {k}: si paga una volta sola");
+            }
+            assert_eq!(seen(&mut w, ev::PERK), 1);
+        }
+
+        // Salute: piena subito, e anche le cure arrivano fino al doppio.
+        assert_eq!(w.players[0].hp, 200.0);
+        w.players[0].hp = 150.0;
+        for _ in 0..60 * 8 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[0].hp, 200.0);
+
+        // Velocità: il doppio della camminata.
+        (w.players[0].x, w.players[0].z) = (12.0, 13.2);
+        w.cmd[0] = Cmd { buttons: btn::FWD, yaw: 49152, pitch: 0, view: w.m.tick * 16 };
+        for _ in 0..30 {
+            player::step(&mut w, 0);
+        }
+        assert!((w.players[0].vx.hypot(w.players[0].vz) - 8.4).abs() < 0.05, "{} {}", w.players[0].vx, w.players[0].vz);
+
+        // Cadenza e ricarica: metà del tempo, contato in tick.
+        let shots_in = |w: &mut World, n: u32| {
+            w.weapons[1].auto = 1.0;
+            (w.players[0].mag[0], w.players[0].cooldown, w.players[0].reload) = (500, 0.0, 0.0);
+            let from = w.players[0].shots;
+            for _ in 0..n {
+                w.cmd[0].buttons = btn::FIRE;
+                player::step(w, 0);
+            }
+            w.players[0].shots - from
+        };
+        w.weapons[1].gap = 0.078; // 5 tick: il doppio vuole pause di 2 e di 3
+        assert_eq!(shots_in(&mut w, 200), 80);
+        w.players[0].perks &= !(1 << perk::RATE);
+        assert_eq!(shots_in(&mut w, 200), 40);
+        (w.players[0].mag[0], w.players[0].cooldown, w.cmd[0].buttons) = (0, 0.0, 0);
+        player::step(&mut w, 0);
+        assert!((w.players[0].reload - 0.65).abs() < 1e-4, "{}", w.players[0].reload);
+
+        // Si resta potenziati anche dopo essere stati a terra, ma non dopo essere rimasti fuori.
+        w.players[0].alive = life::DOWN;
+        enemy::rise(&mut w, 0, 1);
+        assert_ne!(w.players[0].perks, 0);
+        enemy::join(&mut w, 0);
+        assert_eq!((w.players[0].perks, w.players[0].hp), (0, 100.0));
+    }
+
+    #[test]
+    fn the_last_machine_upgrades_only_the_weapon_in_hand() {
+        let mut w = two_floors();
+        let p = &mut w.players[0];
+        (p.kwh, p.weapon, p.mag, p.reserve, p.slot) = (20_000, [1, 2], [3, 2], [10, 5], 0);
+        machine_at(&mut w, perk::POWER);
+        let p = w.players[0];
+        assert_eq!((p.kwh, p.power, p.mag, p.reserve), (15_000, [1, 0], [10, 2], [90, 5]));
+        machine_at(&mut w, perk::POWER);
+        assert_eq!(w.players[0].kwh, 15_000, "potenziata e piena: niente da vendere");
+        w.players[0].reserve[0] = 1;
+        machine_at(&mut w, perk::POWER);
+        assert_eq!((w.players[0].kwh, w.players[0].reserve[0]), (10_000, 90), "da scarica la riempie di nuovo");
+
+        // Il colpo fa il doppio, e un'arma nuova al suo posto torna normale.
+        let hit = |w: &mut World| {
+            w.en.state[0] = st::CHASE;
+            (w.en.x[0], w.en.z[0], w.en.y[0], w.en.hp[0], w.en.max[0]) = (12.0, 11.4, 0.0, 5000.0, 5000.0);
+            for h in 0..HISTORY {
+                (w.hist[h].x[0], w.hist[h].z[0], w.hist[h].y[0], w.hist[h].state[0]) = (12.0, 11.4, 0.0, st::CHASE);
+            }
+            let p = &mut w.players[0];
+            (p.x, p.z, p.swap, p.cooldown, p.prev, p.bloom) = (12.0, 13.2, 0.0, 0.0, 0, 0.0);
+            w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: -3000, view: w.m.tick * 16 };
+            player::step(w, 0);
+            5000.0 - w.en.hp[0]
+        };
+        assert_eq!(hit(&mut w), 60.0);
+        w.players[0].power = [0, 0];
+        assert_eq!(hit(&mut w), 30.0);
+        w.players[0].power = [1, 1];
+        let mut p = w.players[0];
+        give(&w, &mut p, 3);
+        assert_eq!(p.power, [0, 1]);
     }
 
     #[test]

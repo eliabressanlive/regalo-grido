@@ -878,6 +878,10 @@
   #guadagni { position: absolute; right: 9rem; bottom: 6.4rem; margin: 0; padding: 0; list-style: none; text-align: right; color: #ffd79a; font-weight: 600; }
   #guadagni li { animation: sale .8s ease-out forwards; } @keyframes sale { to { transform: translateY(-1.6rem); opacity: 0; } }
   #badge { font-size: .85rem; color: #bfe3c9; } #badge:empty { display: none; }
+  #macchine { display: flex; gap: .3rem; justify-content: flex-end; margin-bottom: .2rem; } #macchine:empty { display: none; }
+  #macchine span { padding: .08rem .42rem; font-size: .74rem; font-weight: 600; color: #fff; background: #0c1824cc; border-bottom: 3px solid var(--luce); border-radius: 3px; }
+  #nome-arma.potenziata { background: linear-gradient(90deg, #ffd87a, #ff9ad8, #a9a0ff, #7fe9ff, #ffd87a) 0 / 300% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 1px 2px #000); animation: scintilla 5s linear infinite; }
+  @keyframes scintilla { to { background-position: 300% 0; } }
   #batteria { position: absolute; left: 1.5rem; bottom: 9.4rem; padding: .1rem .5rem; font-size: .9rem; color: #0f1a12; background: #8fdba6; border-radius: 3px; text-shadow: none; } #batteria.tempesta { background: var(--ambra); }
   #fiato { position: absolute; right: 1.5rem; bottom: 1rem; width: 8rem; height: 3px; background: #ffffff26; } #fiato i { display: block; height: 100%; width: 100%; background: #cfe6f7; transform-origin: right; transform: scaleX(var(--fiato, 1)); }
   #centro { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: var(--mirino, 1); }
@@ -1074,7 +1078,7 @@
   <div id="ondata"><small>ondata</small><span id="numero">–</span></div>
   <div id="stanza"></div>
   <div id="batteria" hidden></div>
-  <div id="arma"><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span><div id="granate" aria-label="Palline esplosive"><i></i><i></i><i></i><i></i></div></div>
+  <div id="arma"><div id="macchine"></div><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span><div id="granate" aria-label="Palline esplosive"><i></i><i></i><i></i><i></i></div></div>
   <ul id="guadagni"></ul>
   <div id="fiato"><i></i></div>
   <div id="ottica" hidden><i></i></div>
@@ -1197,7 +1201,7 @@
   <div class="banner" aria-hidden="true">
     <div class="stato-riga">
       <span class="stato-pill"><span class="led-rosso"></span>Rete collassata</span>
-      <span class="stato-v">0.0 kWh residui</span>
+      <span class="stato-v">0 Wh residui</span>
     </div>
   </div>
   <div class="titolo-box">
@@ -1207,7 +1211,7 @@
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H105 L120 2 L134 12 L152 4 L172 9 L190 2 L208 11 L226 5 L246 10 L264 3 L280 7 H400" stroke="url(#arco-g1)" stroke-width="1.5" fill="none" class="arco-linea"/>
   </svg>
-  <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>kWh spesi</th></tr></thead><tbody id="fine-righe"></tbody></table>
+  <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>Energia spesa</th></tr></thead><tbody id="fine-righe"></tbody></table>
   <button id="rigioca" type="button">Un'altra partita</button>
 </div>
 

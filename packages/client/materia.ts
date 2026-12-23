@@ -80,7 +80,7 @@ void main() {
 const FRAG = /* glsl */ `
 varying vec3 vP, vN, vO; varying vec4 vT; varying vec3 vK; varying vec2 vUv2; varying float vPart;
 uniform sampler2DArray tColor, tRelief;
-uniform mat3 uToWorld; uniform float uLit, uWarm, uCharge, uGlow, uSkin; uniform vec3 uWarmDir, uTeam, uFlashC; uniform vec4 uFlash;
+uniform mat3 uToWorld; uniform float uLit, uWarm, uCharge, uGlow, uSkin; uniform vec3 uWarmDir, uTeam, uFlashC; uniform vec4 uFlash; uniform float uSpark, uTime;
 const vec3 NEON = vec3(.74, .9, 1.), TREE = vec3(1., .5, .26);
 // La sede vista di riflesso: pavimento scuro, vetri lattiginosi con i montanti, neon a soffitto.
 vec3 room(vec3 d, float r) {
@@ -173,11 +173,22 @@ void main() {
     float core = pow(nv, 1.6);
     c = c * .6 + mix(vT.rgb, vec3(1., .96, .86), core * .45 * min(g, 1.)) * g * (.35 + core * 1.25);
   }
+  if (uSpark > 0.) { // arma potenziata: riflessi che cambiano colore, una banda di luce che la percorre e scintille sparse
+    vec3 hue = .55 + .45 * cos(6.2832 * (vO.z * 1.7 + vO.y * .8 - uTime * .16 + vec3(0., .33, .67)));
+    float band = exp(-pow((fract(vO.z * 1.1 + uTime * .32) - .5) * 16., 2.)), rim = pow(1. - nv, 3.), star = 0.;
+    // Due grane: polvere fitta e poche scintille grosse. Ogni granello si accende per conto suo.
+    for (int k = 0; k < 2; k++) {
+      vec3 cell = vO * (k == 0 ? 330. : 120.) + float(k) * 7.3, id = floor(cell);
+      float h = fract(sin(dot(id, vec3(127.1, 311.7, 74.7))) * 43758.5453), on = pow(max(sin(uTime * (1.4 + fract(h * 91.) * 3.) + h * 610.), 0.), k == 0 ? 9. : 40.);
+      star += step(k == 0 ? .78 : .86, h) * on * smoothstep(.5, .12, length(fract(cell) - .5)) * (k == 0 ? 1.6 : 5.);
+    }
+    c += (hue * (.025 + band * .3 + rim * .3) + mix(vec3(1., .93, .75), hue + .3, .45) * star * (1. + band * 2.)) * uSpark;
+  }
   gl_FragColor = vec4(c / (1. + .3 * c), 1.);
   #include <colorspace_fragment>
 }`;
 
-export interface GunUniforms { uPart: { value: Matrix4[] }; uGrip: { value: number }; uToWorld: { value: Matrix3 }; uLit: { value: number }; uWarm: { value: number }; uCharge: { value: number }; uGlow: { value: number }; uSkin: { value: number }; uWarmDir: { value: Vector3 }; uTeam: { value: Color }; uFlashC: { value: Color }; uFlash: { value: Vector4 } }
+export interface GunUniforms { uPart: { value: Matrix4[] }; uGrip: { value: number }; uToWorld: { value: Matrix3 }; uLit: { value: number }; uWarm: { value: number }; uCharge: { value: number }; uGlow: { value: number }; uSkin: { value: number }; uWarmDir: { value: Vector3 }; uTeam: { value: Color }; uFlashC: { value: Color }; uFlash: { value: Vector4 }; uSpark: { value: number }; uTime: { value: number } }
 
 /** Un materiale per uso: stesso programma, valori propri. `defines`: MANO, ISTANZE. */
 export function gunMaterial(art: Art, defines: Record<string, number> = {}, shared: Partial<GunUniforms> = {}): ShaderMaterial & { uniforms: GunUniforms } {
@@ -185,7 +196,7 @@ export function gunMaterial(art: Art, defines: Record<string, number> = {}, shar
     vertexShader: VERT, fragmentShader: FRAG, defines,
     uniforms: {
       tColor: { value: art.color }, tRelief: { value: art.relief }, uPart: { value: Array.from({ length: 5 }, () => new Matrix4()) }, uGrip: { value: 0 }, uToWorld: { value: new Matrix3() },
-      uLit: { value: 0.7 }, uWarm: { value: 0 }, uCharge: { value: 1 }, uGlow: { value: 1 }, uSkin: { value: 0 }, uWarmDir: { value: new Vector3(0, 1, 0) }, uTeam: { value: new Color('#b32a22') }, uFlashC: { value: new Color(1, 0.8, 0.5) }, uFlash: { value: new Vector4() }, ...shared,
+      uLit: { value: 0.7 }, uWarm: { value: 0 }, uCharge: { value: 1 }, uGlow: { value: 1 }, uSkin: { value: 0 }, uWarmDir: { value: new Vector3(0, 1, 0) }, uTeam: { value: new Color('#b32a22') }, uFlashC: { value: new Color(1, 0.8, 0.5) }, uFlash: { value: new Vector4() }, uSpark: { value: 0 }, uTime: { value: 0 }, ...shared,
     },
   }) as unknown as ShaderMaterial & { uniforms: GunUniforms };
 }

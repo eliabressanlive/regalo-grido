@@ -162,13 +162,14 @@ pub fn remember(w: &mut World) {
 
 fn heal(w: &mut World) {
     for p in w.players.iter_mut().filter(|p| p.alive == life::UP) {
-        p.hp = p.hp.min(w.cfg.hp); // un amministratore può averla abbassata
-        if p.hp == w.cfg.hp {
+        let full = site::max_hp(&w.cfg, p);
+        p.hp = p.hp.min(full); // un amministratore può averla abbassata
+        if p.hp == full {
             continue;
         }
         p.heal -= DT;
         if p.heal <= 0.0 {
-            p.hp = (p.hp + w.cfg.heal_rate * DT).min(w.cfg.hp);
+            p.hp = (p.hp + w.cfg.heal_rate * DT).min(full);
         }
     }
 }

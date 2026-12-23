@@ -1,5 +1,7 @@
-import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PERK, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { energia } from '../sim/energia.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
+import { Color } from 'three';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
@@ -15,7 +17,7 @@ import { Net } from './net.ts';
 import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
-import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
+import { BADGE_NAMES, BADGE_WHAT, MACHINE_COLORS, MACHINE_NAMES, MACHINE_WHAT, TRAP_NAMES } from './testi.ts';
 
 const STEP = 1000 / TICK_HZ;
 /** Nemici e compagni mostrati con 4 tick (66 ms) di ritardo, tra due posizioni note. */
@@ -562,7 +564,7 @@ function stepLocal(): void {
   if (!air && flying && pf[base + P.vy]! > 0) sound.flat('passo', 0.3, 0.7);
   if (air && !flying) { sound.flat('passo', 0.4, 0.6); myStep = 0; if (!calm) landed = 1; }
   if (flying) myStep = 0;
-  if (myStep > 1.9) { myStep = 0; sound.flat('passo', pf[base + P.crouch]! > 0.5 ? 0.1 : 0.22, 0.9 + Math.random() * 0.2); }
+  if (myStep > (Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) > 7 ? 2.9 : 1.9)) { myStep = 0; sound.flat('passo', pf[base + P.crouch]! > 0.5 ? 0.1 : 0.22, 0.9 + Math.random() * 0.2); }
   if (!net) return;
 
   const n = Math.min(INPUT_REPEAT, seq);
@@ -601,6 +603,9 @@ const TRAIL: Record<string, [number, number, number] | undefined> = {
   eliolancia: [1, 0.55, 0.15], fotone: [0.22, 1.0, 0.48], eliostato: [1, 0.9, 0.5], arco: [0.25, 0.88, 1.0], accumulatore: [1, 0.72, 0.25],
 };
 
+/** La scia di un'arma potenziata, quale che sia. */
+const POWERED: [number, number, number] = [1.1, 0.55, 1.5];
+
 /** Altezza degli occhi sui piedi, come `eye` nel core. */
 const myEye = () => (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE + (EYE_CROUCH - EYE) * pf[base + P.crouch]!);
 
@@ -617,7 +622,7 @@ function onMyShot(): void {
   view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + myEye(), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
   // La scia parte dalla canna che si vede, non dall'occhio.
   const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + myEye();
-  const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id];
+  const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id] && pu[base + P.power + pu[base + P.slot]!] ? POWERED : TRAIL[w.id];
   let best = 0;
   let lastArc: [number, number, number] = [mx, my, mz];
   for (let k = 0; k < sim.shotN[0]!; k++) {
@@ -775,13 +780,13 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       break;
     case EV.BUY: if (mine) sound.flat('compra', 0.7); break;
     case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
-    case EV.DENY: if (mine) { sound.flat('negato', 0.6); hud.note(`Servono ${b} kWh`, 1.5); } break;
+    case EV.DENY: if (mine) { sound.flat('negato', 0.6); hud.note(`Servono ${energia(b)}`, 1.5); } break;
     case EV.REFUSE: if (mine) { sound.flat('negato', 0.6); hud.note(REFUSED[b]!, 2); } break;
     case EV.OPEN:
       sound.at('cede', x, y, z, 1, 1, true); view.burst(x, y, z, 30, 3.5, 0.06, 0.3, 0.26, 0.2, 1.4);
       hud.note(a === sim.map.zones.length - 1 ? 'La scala è libera: si sale' : `${sim.map.zones[a]!.nome}: passaggio aperto`, 3);
       break;
-    case EV.PAID: if (mine) sound.flat('compra', 0.7); if (b) hud.note(`Scala: mancano ${b} kWh`, 2); break;
+    case EV.PAID: if (mine) sound.flat('compra', 0.7); if (b) hud.note(`Scala: mancano ${energia(b)}`, 2); break;
     case EV.GLASS: sound.at('vetro', x, y, z, 1, vary, true); view.burst(x, y, z, 40, 4, 0.05, 0.6, 0.75, 0.82, 1.5); hud.note('Un pannello di vetro ha ceduto', 3); break;
     case EV.GRID: sound.flat('corrente', 0.8); hud.note(`Quadro generale attivo: la batteria regge ${config.gioco.sede!.zoneAccese} zone`, 5); break;
     case EV.INVERTER: sound.flat('corrente', 0.9); hud.note('Inverter FV attivo · Ala ovest accesa · Attività Ala est sbloccate', 5); break;
@@ -793,6 +798,14 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.GIFT: sound.at('sorpresa', x, y, z, 1, 1, true); break;
     case EV.TAKE: { const w = config.armi[b - 1]!.nome; if (mine) { sound.flat('compra', 0.7); hud.note(w, 2); } else { sound.at('compra', x, y, z, 0.7); hud.note(`${mateName(a)} prende: ${w}`, 2); } break; }
     case EV.BADGE: if (mine) { sound.flat('timbro', 0.8); hud.note(`${BADGE_NAMES[b]}: ${BADGE_WHAT[b]}`, 4); } else sound.at('timbro', x, y, z, 0.8); break;
+    case EV.PERK: {
+      const [r, g, u] = new Color(MACHINE_COLORS[b]).toArray();
+      if (mine) { sound.flat('macchina', 0.8); hud.note(b === PERK.POWER ? `Arma potenziata: ${MACHINE_WHAT[b]}` : `${MACHINE_NAMES[b]}: ${MACHINE_WHAT[b]}`, 4); }
+      else { sound.at('macchina', x, y, z, 0.8); hud.note(`${mateName(a)}: ${MACHINE_NAMES[b]}`, 2); }
+      view.flash(x, y, z, calm ? 0.5 : 1.6);
+      view.burst(x, y, z, calm ? 12 : 34, 3.4, 0.035, r! * 2, g! * 2, u! * 2, 1.1);
+      break;
+    }
     case EV.TRAP: sound.at(a === 2 ? 'tapparella' : 'scarica', x, y, z, 1, 1, true); hud.note(TRAP_NAMES[a]!, 2); break;
     case EV.SKY: sound.at('scricchiolio', x, FLOOR_H + 3.5, z, 1, vary, true); view.burst(x, FLOOR_H * 2 - 0.3, z, 16, 2, 0.05, 0.6, 0.75, 0.82, 1.6); break;
     case EV.THROW: if (!mine) sound.at('lancio', x, y, z, 0.7, vary); break;
@@ -951,6 +964,7 @@ function musicBox(dt: number, x: number, y: number, z: number): void {
 
 // ---- Interfaccia di gioco ----
 
+const MAC = config.gioco.macchine, MACHINE_COST = [0, MAC.costoRicarica, MAC.costoVelocita, MAC.costoCadenza, MAC.costoSalute, MAC.costoPotenzia];
 const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeManutentore!, SEDE.badgeContatori!];
 /** Cosa succede premendo F qui e adesso: lo dice il core, che è anche chi lo farà. */
 function useText(): string {
@@ -959,11 +973,11 @@ function useText(): string {
   switch (kind) {
     case USE.RACK: {
       const id = sim.weaponIds[k]!, w = config.armi[id - 1]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
-      return has < 0 ? `${uk}: ${w.nome}, ${w.costo} kWh` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni, ${w.costoMunizioni} kWh` : '';
+      return has < 0 ? `${uk}: ${w.nome}, ${energia(w.costo)}` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni, ${energia(w.costoMunizioni)}` : '';
     }
     case USE.GATE: {
       const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
-      return zone === map.zones.length - 1 ? `${uk}: versa ${Math.min(SEDE.rata!, due)} kWh per liberare la scala, ne mancano ${due}` : `${uk}: apri ${map.zones[zone]!.nome}, ${map.zones[zone]!.costo} kWh`;
+      return zone === map.zones.length - 1 ? `${uk}: versa ${energia(Math.min(SEDE.rata!, due))} per liberare la scala, mancano ${energia(due)}` : `${uk}: apri ${map.zones[zone]!.nome}, ${energia(map.zones[zone]!.costo)}`;
     }
     case USE.INVERTER: return site[S.inverter] ? 'Inverter FV attivo' : `${uk}: avvia Inverter FV (sblocca corrente Ala est)`;
     case USE.MAIN: return site[S.inverter] ? `${uk}: attiva il quadro generale` : 'Quadro generale: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
@@ -976,14 +990,21 @@ function useText(): string {
     case USE.BADGE: {
       const b = point!.arg;
       if (pu[base + P.badges] === b || pu[base + P.badges + 1] === b || pu[base + P.badges + 2] === b) return '';
-      return powered ? `${uk}: ${BADGE_NAMES[b]}, ${BADGE_COST[b]} kWh: ${BADGE_WHAT[b]}` : `${BADGE_NAMES[b]}: qui non c'è corrente`;
+      return powered ? `${uk}: ${BADGE_NAMES[b]}, ${energia(BADGE_COST[b]!)}: ${BADGE_WHAT[b]}` : `${BADGE_NAMES[b]}: qui non c'è corrente`;
     }
     case USE.TRAP: {
       const wait = siteF[S.trapWait + point!.arg]!, name = TRAP_NAMES[point!.arg]!;
-      return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `${uk}: ${name}, ${SEDE.trappola} kWh`;
+      return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `${uk}: ${name}, ${energia(SEDE.trappola!)}`;
     }
-    case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `${uk}: Palline esplosive (${config.gioco.granate.massime}), ${config.gioco.granate.costo} kWh` : '';
-    case USE.GIFT: return `${uk}: apri il pacco, ${SEDE.pacco} kWh`;
+    case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `${uk}: Palline esplosive (${config.gioco.granate.massime}), ${energia(config.gioco.granate.costo)}` : '';
+    case USE.MACHINE: {
+      const m = point!.arg, what = `${energia(MACHINE_COST[m]!)}: ${MACHINE_WHAT[m]}`;
+      if (m !== PERK.POWER) return pu[base + P.perks]! >>> m & 1 ? '' : `${uk}: ${MACHINE_NAMES[m]}, ${what}`;
+      const slot = pu[base + P.slot]!, w = config.armi[pu[base + P.weapon + slot]! - 1]!;
+      if (!pu[base + P.power + slot]) return `${uk}: potenzia ${w.nome}, ${what}`;
+      return pu[base + P.mag + slot]! < w.caricatore || pu[base + P.reserve + slot]! < w.riserva ? `${uk}: riempi ${w.nome}, ${energia(MACHINE_COST[m]!)}` : '';
+    }
+    case USE.GIFT: return `${uk}: apri il pacco, ${energia(SEDE.pacco!)}`;
     case USE.TAKE: {
       const arma = config.armi[site[S.giftW]! - 1]!.nome;
       return site[S.giftBy] === me ? `${uk}: prendi ${arma}` : `${arma}: è di ${mateName(site[S.giftBy]!)}`;
@@ -992,7 +1013,7 @@ function useText(): string {
   return '';
 }
 
-let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '';
+let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '', perksShown = 0, powerShown = false;
 const gPips = [...$('granate').children] as HTMLElement[];
 function refreshHud(): void {
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
@@ -1007,7 +1028,7 @@ function refreshHud(): void {
   if (!w || visita) return;
   const aim = pf[base + P.aim]!, life = pu[base + P.alive]!, alive = life === LIFE.UP;
   hud.text('numero', ring.wave ? String(ring.wave) : '–');
-  hud.text('kwh', `${pu[base + P.kwh]} kWh`);
+  hud.text('kwh', energia(pu[base + P.kwh]!));
   let badges = '';
   for (let k = 0; k < 3; k++) { const b = pu[base + P.badges + k]!; if (b) badges = badges ? `${badges} · ${BADGE_NAMES[b]}` : BADGE_NAMES[b]!; }
   hud.text('badge', badges);
@@ -1020,7 +1041,13 @@ function refreshHud(): void {
     hud.text('batteria', `${storm ? 'Tempesta' : 'Batteria'}: ${on} di ${storm ? SEDE.zoneInTempesta : SEDE.zoneAccese} zone`);
     if (storm !== stormNow) { stormNow = storm; $('batteria').classList.toggle('tempesta', storm); }
   }
-  hud.text('nome-arma', w.nome);
+  const perks = pu[base + P.perks]!, power = pu[base + P.power + slot]! !== 0;
+  if (perks !== perksShown) {
+    perksShown = perks;
+    $('macchine').replaceChildren(...MACHINE_NAMES.flatMap((name, m) => { if (!(perks >>> m & 1)) return []; const el = document.createElement('span'); el.textContent = name; el.style.setProperty('--luce', MACHINE_COLORS[m]!); return [el]; }));
+  }
+  if (power !== powerShown) { powerShown = power; $('nome-arma').classList.toggle('potenziata', power); }
+  hud.text('nome-arma', power ? `${w.nome} ✦` : w.nome);
   hud.text('colpi', String(pu[base + P.mag + slot]));
   hud.text('riserva', `/ ${pu[base + P.reserve + slot]}`);
   const gN = pu[base + P.grenades]!, gCook = pf[base + P.cook]!;
@@ -1052,7 +1079,7 @@ function refreshHud(): void {
     }
     $('bonus').replaceChildren(...pills);
   }
-  hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / config.gioco.giocatore.vita).toFixed(2));
+  hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / (config.gioco.giocatore.vita * (perks >>> PERK.HEALTH & 1 ? MAC.salute : 1))).toFixed(2));
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
   const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim)) * (1 - (1 - config.gioco.giocatore.dispersioneAccovacciato) * pf[base + P.crouch]!);
   hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
@@ -1203,7 +1230,7 @@ function frame(now: number): void {
     if (visita) mine = false;
     sim.x.animate(s, x, feet, z);
     const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
-    if (mine && w) hands.update(s, pf, pu, base, w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
+    if (mine && w) hands.update(s, pf, pu, base, pu[base + P.perks]! >>> PERK.RATE & 1 ? { ricarica: w.ricarica, caricatore: w.caricatore, cadenza: w.cadenza / MAC.cadenza } : w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
     view.roll = mine ? hands.roll : 0;
     turnX = turnY = 0;
     const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;
@@ -1281,6 +1308,8 @@ Object.assign(window, {
     stacca: () => net?.abandon(),
     guida: (b: number, spin = 0) => { auto = b < 0 ? null : { buttons: b, spin }; },
     guarda: (y: number, p = 0) => { yaw = y; pitch = p; },
+    /** Mostra un evento come se venisse dal server: serve alle foto. */
+    evento: onEvent,
     vai: (x: number, z: number, floor = 0) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; pu[base + P.floor] = floor; pu[base + P.air] = 0; pf[base + P.vy] = 0; pf[base + P.y] = prevY = sim.x.ground(x, z, floor); },
     stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2, r.floor]; },
     azzera: () => { maxCalls = maxTris = 0; allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },

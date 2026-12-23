@@ -142,6 +142,7 @@ pub mod ev {
     pub const INVERTER: u32 = 33; // a giocatore: inverter FV attivato (Ala ovest)
     pub const DROP_SPAWN: u32 = 34; // a tipo drop (1..3)
     pub const DROP_TAKE: u32 = 35; // a giocatore, b tipo drop (1..3)
+    pub const PERK: u32 = 36; // a giocatore, b macchina (site::perk)
 }
 
 #[repr(C)]
@@ -246,6 +247,15 @@ pub struct Cfg {
     pub grenade_self_radius: f32,
     pub grenade_self_dmg: f32,
     pub grenade_throw: f32,
+    // macchine
+    /// Prezzi, nell'ordine di `site::perk`.
+    pub k_machine: [f32; 5],
+    /// Durata della ricarica; poi quante volte tanto velocità, cadenza, salute e danno.
+    pub perk_reload: f32,
+    pub perk_speed: f32,
+    pub perk_rate: f32,
+    pub perk_hp: f32,
+    pub perk_dmg: f32,
 }
 
 #[repr(C)]
@@ -504,6 +514,10 @@ pub struct Player {
     pub life_at: u32,
     /// Quanto è accovacciato, da 0 a 1.
     pub crouch: f32,
+    /// Macchine già pagate, un bit per numero (`site::perk`). Si perdono solo restando fuori dall'ondata.
+    pub perks: u32,
+    /// Quali delle due armi sono potenziate.
+    pub power: [u32; 2],
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -923,7 +937,7 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.crouch.to_bits()].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.crouch.to_bits(), p.perks, p.power[0], p.power[1]].iter().for_each(|v| mix(*v));
     }
     for g in &w.grenades {
         if g.fuse > 0.0 {
@@ -970,6 +984,7 @@ pub(crate) mod tests {
             aid_fast: 0.5, reload_fast: 0.6, fix_fast: 0.5, tough: 2.0,
             grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
             grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,
+            k_machine: [2500.0, 3000.0, 4000.0, 3500.0, 5000.0], perk_reload: 0.5, perk_speed: 2.0, perk_rate: 2.0, perk_hp: 2.0, perk_dmg: 2.0,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,

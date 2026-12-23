@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { Color, Vector3 } from 'three';
-import { buildMap, DOOR_H, FLOOR_H, POINT, SILL_H, type Box, type Gate, type GameMap } from '../packages/sim/mappa.ts';
+import { buildMap, DOOR_H, FLOOR_H, MACHINE_SIZE, POINT, SILL_H, type Box, type Gate, type GameMap } from '../packages/sim/mappa.ts';
 import { ROOMS } from './ambienti.ts';
 import { cable, carton, DARK, GOLD, GREEN, GREY, HUES, PARTY, RED, STEEL, wreath } from './arredi.ts';
 import { ball, bar, Bucket, cone, cyl, droop, K, lathe, pick, plate, range, ring, rnd, shadeStage, Stage, tube, type P3 } from './pezzi.ts';
@@ -236,6 +236,27 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     s.box(1.56, 0.86, 0.045, 0, 0.92, 0.0225, 'vernice', '#23483a', { r: 0.014 }); for (const k of [-1, 1]) s.box(1.62, 0.05, 0.07, 0, 0.895 + (k > 0 ? 0.86 : 0), 0.035, 'noce', '#4a3020', { r: 0.012 }).box(0.05, 0.9, 0.07, k * 0.795, 0.9, 0.035, 'noce', '#4a3020', { r: 0.012, t: true }).box(0.05, 0.05, 0.1, k * 0.34, 1.27, 0.08, 'acciaio', STEEL, { r: 0.01 });
     s.garland(droop([-0.82, 1.84, 0.08], [0.82, 1.84, 0.08], 0.08), { hues: [5, 0], h: 0.17, every: 0.2 });
   });
+  /** Armadio con vetrina accesa, un simbolo grande che si riconosce da lontano, pulsante e cassetto. Sempre in funzione, anche al buio. */
+  const machine = (s: Stage, kind: number) => {
+    const [half, D, H] = MACHINE_SIZE, W = half * 2, [skin, glow] = ([['#6e4a14', '#ffb02e'], ['#12486a', '#38c6ff'], ['#7a1a14', '#ff4a2a'], ['#17552f', '#3dff86'], ['#42206c', '#c06bff']] as const)[kind - 1]!, on = { k: K.sempre, e: 1.35 };
+    s.box(W - 0.02, 0.14, D - 0.04, 0, 0, D / 2 - 0.02, 'vernice', '#1c2226', { r: 0.012 }).box(W, H - 0.2, D - 0.06, 0, 0.12, D / 2 - 0.03, 'vernice', skin, { r: 0.03 }).box(W + 0.02, 0.1, D, 0, H - 0.1, D / 2, 'vernice', '#20272b', { r: 0.025 });
+    // Vetrina con il simbolo, incorniciata dalla luce.
+    const F = D - 0.055, Y = 1.24;
+    s.box(W - 0.16, 1.02, 0.02, 0, Y - 0.51, F, 'vernice', '#0b1014', { r: 0.008 });
+    for (const k of [-1, 1]) s.box(0.028, 1.06, 0.03, k * (half - 0.075), Y - 0.53, F + 0.008, 'liscio', glow, { r: 0.008, ...on }).box(W - 0.15, 0.028, 0.03, 0, Y + k * 0.53 - 0.014, F + 0.008, 'liscio', glow, { r: 0.008, ...on });
+    const z = F + 0.03, lit = (w: number, h: number, x: number, y: number, rz = 0) => s.add(bar(w, h, 0.03), 'liscio', glow, x, Y + y, z, { ...on, rz });
+    if (kind === 1) { s.add(ring(0.24, 0.032, 26, 7, Math.PI * 1.6), 'liscio', glow, 0, Y, z, { ...on, rz: 0.75 }).add(cone(0.085, 0.16, 4), 'liscio', glow, 0.19, Y + 0.155, z, { ...on, rz: -2.35 }); lit(0.07, 0.2, 0, -0.01); s.add(cone(0.035, 0.07, 8), 'liscio', glow, 0, Y + 0.125, z, on); }
+    else if (kind === 2) for (const m of [-1, 0, 1]) { lit(0.24, 0.055, m * 0.19 - 0.02, 0.075, -0.75); lit(0.24, 0.055, m * 0.19 - 0.02, -0.075, 0.75); }
+    else if (kind === 3) for (const m of [-1, 0, 1]) { s.add(cyl(0.05, 0.05, 0.26, 12), 'liscio', glow, m * 0.17, Y - 0.08, z, on).add(cone(0.05, 0.13, 12), 'liscio', glow, m * 0.17, Y + 0.115, z, on); lit(0.12, 0.03, m * 0.17, -0.25); }
+    else if (kind === 4) { lit(0.16, 0.5, 0, 0); lit(0.5, 0.16, 0, 0); }
+    else { lit(0.085, 0.36, 0.015, 0.145, -0.5); lit(0.27, 0.075, 0, 0); lit(0.085, 0.36, -0.015, -0.145, -0.5); for (const [x, y, r] of [[-0.27, 0.27, 0.05], [0.27, -0.24, 0.05], [0.28, 0.3, 0.035], [-0.28, -0.28, 0.035]] as const) { lit(r * 2.6, r * 0.4, x, y); lit(r * 0.4, r * 2.6, x, y); } }
+    // Sotto: lettore, pulsante, cassetto e la presa di corrente che sale al soffitto.
+    s.box(W - 0.16, 0.2, 0.03, 0, 0.46, F, 'vernice', '#2a3237', { r: 0.01 }).card('cruscotto', 0.22, 0.15, -0.24, 0.56, F + 0.02, { k: K.sempre, e: 1 }).add(cyl(0.05, 0.055, 0.04, 16), 'liscio', glow, 0.24, 0.56, F + 0.03, { ...on, rx: Math.PI / 2 });
+    s.box(W - 0.24, 0.17, 0.05, 0, 0.2, F, 'acciaio', GREY, { r: 0.012 }).box(W - 0.34, 0.1, 0.012, 0, 0.23, F + 0.047, 'liscio', '#050607', { r: 0 });
+    s.add(cyl(0.03, 0.03, 1.9, 8, true), 'acciaio', GREY, half - 0.2, H + 0.95, 0.12);
+    cable(s, [[-half + 0.16, H, 0.14], [-half + 0.1, H + 0.7, 0.07], [-half + 0.16, H + 1.85, 0.1]], DARK, 0.014);
+    s.garland(droop([-half + 0.04, H - 0.05, D + 0.02], [half - 0.04, H - 0.05, D + 0.02], 0.08), { hues: [5, 0], h: 0.14, every: 0.2 }).snow(W * 0.9, 0.05, D * 0.7, 0, H, D / 2);
+  };
   for (const q of map.extinguishers) wall(q, (s) => { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); });
   for (const q of map.points) wall(q, (s) => {
     if (q.kind === POINT.generale) { s.box(1.66, 2.1, 0.3, 0, 0.05, 0.15, 'vernice', '#4a575f', { r: 0.02 }); for (const k of [-1, 1]) { s.box(0.74, 1.86, 0.03, k * 0.39, 0.16, 0.31, 'vernice', '#56646d', { r: 0.012 }); for (const m of range(5)) s.box(0.5, 0.012, 0.02, k * 0.39, 0.3 + m * 0.045, 0.325, 'vernice', '#39444b', { r: 0.004, o: 0 }); s.box(0.03, 0.18, 0.04, k * 0.1, 1.0, 0.335, 'acciaio', STEEL, { r: 0.008 }); } s.card('pericolo', 0.34, 0.34, -0.42, 1.62, 0.33).card('cruscotto', 0.4, 0.42, 0.42, 1.55, 0.33, { k: K.acceso, e: 1.1 }).box(0.16, 0.34, 0.1, 0, 0.98, 0.36, 'vernice', '#a2241a', { r: 0.02 }).box(0.05, 0.3, 0.05, 0, 1.12, 0.43, 'acciaio', STEEL, { r: 0.015, rx: 0.5 }); for (const k of range(4)) s.add(cyl(0.035, 0.035, 1.9, 9, true), 'acciaio', GREY, -0.6 + k * 0.4, 3.1, 0.12); }
@@ -259,6 +280,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       cable(s, [[0.28, 1.88, 0.1], [0.34, 2.55, 0.08], [0.28, 3.85, 0.1]], '#c94324', 0.016);
       cable(s, [[-0.28, 1.88, 0.1], [-0.34, 2.55, 0.08], [-0.28, 3.85, 0.1]], '#2b78a8', 0.016);
     }
+    else if (q.kind === POINT.macchina) machine(s, q.arg);
   });
 
   // ---- Varchi ----
@@ -345,6 +367,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     ...map.boxes.filter((b) => b.kind === 'pacco').map((b) => ({ room: b.rooms[0]!, what: 'pacco', r: [b.x1, b.z1, b.x2, b.z2] as Rect, y: 0.7 })),
     { room: map.rooms.findIndex((r) => r.id === 'P9'), what: 'salto', r: [map.jump[0], map.jump[1], map.jump[0] + 1, map.jump[1] + 0.6], y: 1.9 },
     ...map.portals.filter((p) => !p.up && map.rooms[p.a]!.over < 0 && map.rooms[p.b]!.over < 0).flatMap((p) => [p.a, p.b].map((room) => ({ room, what: 'varco', r: [Math.min(p.x1, p.x2) - (p.x1 === p.x2 ? 0.7 : -0.1), Math.min(p.z1, p.z2) - (p.z1 === p.z2 ? 0.7 : -0.1), Math.max(p.x1, p.x2) + (p.x1 === p.x2 ? 0.7 : -0.1), Math.max(p.z1, p.z2) + (p.z1 === p.z2 ? 0.7 : -0.1)] as Rect, y: 1.9 }))),
+    ...map.boxes.filter((b) => b.kind === 'macchina').map((b) => ({ room: b.rooms[0]!, what: 'macchina', r: [b.x1, b.z1, b.x2, b.z2] as Rect, y: 2 })),
     ...[...map.racks, ...map.points, ...map.extinguishers].map((q) => ({ room: q.room, what: 'punto', r: [q.x + Math.min(0.35 * q.nx, 0.6 * q.nx) - Math.abs(q.nz) * 0.4, q.z + Math.min(0.35 * q.nz, 0.6 * q.nz) - Math.abs(q.nx) * 0.4, q.x + Math.max(0.35 * q.nx, 0.6 * q.nx) + Math.abs(q.nz) * 0.4, q.z + Math.max(0.35 * q.nz, 0.6 * q.nz) + Math.abs(q.nx) * 0.4] as Rect, y: 1.7 })),
   ];
   const outside = stages[OUT]!.solid.pos, entered = new Set<string>();
@@ -376,7 +399,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       }
     });
   });
-  for (const [q, half, y1, y2, what] of [...map.racks.map((q) => [q, 0.8, 0.9, 1.8, 'rastrelliera'] as const), ...map.points.map((q) => [q, q.kind === POINT.generale ? 0.83 : q.kind === POINT.granate ? 0.5 : q.kind === POINT.inverter ? 0.48 : q.kind === POINT.timbratrice ? 0.3 : 0.21, 0.7, 1.7, 'dispositivo'] as const), ...map.extinguishers.map((q) => [q, 0.21, 0.7, 1.7, 'estintore'] as const)]) {
+  for (const [q, half, y1, y2, what] of [...map.racks.map((q) => [q, 0.8, 0.9, 1.8, 'rastrelliera'] as const), ...map.points.map((q) => [q, q.kind === POINT.generale ? 0.83 : q.kind === POINT.granate || q.kind === POINT.macchina ? 0.5 : q.kind === POINT.inverter ? 0.48 : q.kind === POINT.timbratrice ? 0.3 : 0.21, 0.7, 1.7, 'dispositivo'] as const), ...map.extinguishers.map((q) => [q, 0.21, 0.7, 1.7, 'estintore'] as const)]) {
     const r = map.rooms[q.room]!, v = q.nx !== 0, m = v ? q.z : q.x, [full, hidden] = backing(v, v ? (q.nx > 0 ? r.x1 : r.x2) : q.nz > 0 ? r.z1 : r.z2, m - half, m + half, r.y + y1, r.y + y2); if (full < 0.95 || hidden) report.push(`${r.id}: ${what} ${hidden ? 'dentro un pilastro' : 'senza parete'} a ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`);
   }
 

@@ -29,8 +29,11 @@ export function gruppi(cfg: Config): Gruppo[] {
       ['vita', 'Salute', 1, 1000, 1], ['curaAlSecondo', 'Salute recuperata al secondo', 0, 500, 1], ['camminata', 'Velocità (m/s)', 1, 10, 0.1], ['scatto', 'Velocità in scatto (m/s)', 1, 10, 0.1], ['altezzaSalto', 'Altezza del salto (m)', 0, 1.5, 0.05],
     ]) },
     { nome: 'Energia', valori: [
-      ...righe('economia', [['iniziale', 'A inizio partita', 0, 60_000, 50], ['colpo', 'Per un colpo a segno', 0, 1000, 1], ['uccisione', 'Per un Brinato', 0, 1000, 1], ['precisione', 'Per un Brinato alla testa', 0, 1000, 1], ['pannello', 'Per un pannello montato', 0, 1000, 1]]),
-      ...righe('sede', [['pacco', 'Prezzo del pacco di Natale', 0, 60_000, 50]]),
+      ...righe('economia', [['iniziale', 'A inizio partita (Wh)', 0, 60_000, 50], ['colpo', 'Per un colpo a segno (Wh)', 0, 1000, 1], ['uccisione', 'Per un Brinato (Wh)', 0, 1000, 1], ['precisione', 'Per un Brinato alla testa (Wh)', 0, 1000, 1], ['pannello', 'Per un pannello montato (Wh)', 0, 1000, 1]]),
+      ...righe('sede', [['pacco', 'Prezzo del pacco di Natale (Wh)', 0, 60_000, 50]]),
     ] },
+    { nome: 'Macchine', valori: righe('macchine', [
+      ['ricarica', 'Ricarica rapida: durata (× quella normale)', 0.1, 1, 0.05], ['velocita', 'Velocità (×)', 1, 2, 0.1], ['cadenza', 'Cadenza (×)', 1, 4, 0.1], ['salute', 'Salute (×)', 1, 10, 0.1], ['danno', 'Danno dell\'arma potenziata (×)', 1, 20, 0.1],
+    ]) },
   ];
 }

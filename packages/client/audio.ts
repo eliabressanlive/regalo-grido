@@ -44,6 +44,7 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     scarica: [1.2, (t, r) => saw(t * 100) * (0.5 + 0.5 * Math.sin(TAU * 13 * t)) * env(t, 0, 0.5) * 0.7 + q(r()) * env(t, 0, 0.3) * 0.4 * (Math.sin(TAU * 31 * t) > 0 ? 1 : 0.2)],
     tapparella: [0.8, (t, r) => (((t * 26) % 1) < 0.2 ? 1 : 0.15) * v(r()) * (t < 0.6 ? 0.7 : 0) + ring(t, 0.6, 88, 0.08) * 0.9],
     timbro: [0.6, (t, r) => ring(t, 0, 140, 0.04) * 0.8 + w(r()) * env(t, 0, 0.03) * 2.4 + ring(t, 0.16, 988, 0.16) * 0.22 + ring(t, 0.26, 1319, 0.2) * 0.2],
+    macchina: [1.5, (t, r) => ring(t, 0, 120, 0.05) * 0.7 + w(r()) * env(t, 0, 0.03) * 2 + ring(t, 0.13, 175, 0.05) * 0.6 + Math.sin(TAU * (180 * t + 260 * t * t)) * Math.min(1, t * 3) * env(t, 0.55, 0.14) * 0.3 + [0, 7, 12, 19].reduce((m, n, k) => m + ring(t, 0.55 + k * 0.05, 440 * 2 ** (n / 12), 0.32) * 0.17, 0) + q(r()) * env(t, 0.55, 0.05) * 0.3],
     sorpresa: [1.7, (t, r) => [0, 3, 7, 10, 14, 19].reduce((m, n, k) => m + ring(t, 0.15 + k * 0.2, 523 * 2 ** (n / 12), 0.22) * 0.2, 0) + o(r()) * Math.min(1, t) * (t < 1.4 ? 0.12 : 0)],
     fusibile: [0.34, (t, r) => a(r()) * env(t, 0, 0.022) * 0.9 + Math.sin(TAU * (130 * t + 14 * (1 - Math.exp(-t * 60)))) * env(t, 0, 0.05) * 0.8 + c(r()) * env(t, 0.012, 0.09) * 0.22],
     schiaccianoci: [0.7, (t, r) => b(r()) * env(t, 0, 0.09) * 4.2 + Math.sin(TAU * (48 * t + 9 * (1 - Math.exp(-t * 30)))) * env(t, 0, 0.13) + ring(t, 0.03, 620, 0.03) * 0.3 + d(r()) * env(t, 0.03, 0.2) * 0.5],

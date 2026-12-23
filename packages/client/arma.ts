@@ -358,7 +358,7 @@ export class Hands {
     this.#pull = Math.max(0, this.#pull - dt * 9); this.#heat = Math.max(0, this.#heat - dt * 0.4); this.#flashT -= dt;
 
     // ---- Passo, respiro, corsa ----
-    if (!air) this.#step += dt * speed * 1.75;
+    if (!air) this.#step += dt * Math.min(speed, 7.5) * 1.75; // con «Velocità doppia» il passo si allunga, non diventa un tremito
     this.#idle += dt;
     this.#run += ((u[b + P.running]! && !air ? 1 : 0) - this.#run) * Math.min(1, dt * 9);
     const bob = Math.min(1, speed / 4) * still * (free * 0.92 + 0.08) * (1 + this.#run * 0.9), st = this.#step, sway = still * (0.25 + free * 0.75), run = this.#run;
@@ -470,6 +470,9 @@ export class Hands {
     this.#p.set(0, s.tip[1] + 0.02, s.tip[0]).applyMatrix4(this.#root.matrix);
     U.uFlash.value.set(this.#p.x, this.#p.y, this.#p.z, this.#flashT > 0 && s.flash.size > 0 ? (this.#flashT / 0.05) * (0.5 + 1.1 * still) * 2.4 : 0);
     U.uCharge.value = Math.min(1, mag / Math.max(1, w.caricatore));
+    // Potenziata: si accende da sola mentre l'arma torna su dalla macchina.
+    U.uSpark.value = u[b + P.power + slot]! ? Math.min(1, U.uSpark.value + dt * 2.5) : 0;
+    U.uTime.value = (U.uTime.value + dt * (0.35 + 0.65 * still)) % 1000;
     // Il vetro pulsa piano, dà un guizzo a ogni colpo e sfarfalla quando resta poco.
     const poor = mag > 0 && mag <= w.caricatore * 0.25 ? 0.75 + 0.25 * Math.sin(this.#seen * 23) * still : 1;
     U.uGlow.value = (1 + Math.sin(this.#seen * 2.1) * 0.05 + Math.exp(-this.#since * 16) * 1.3 * still) * poor;

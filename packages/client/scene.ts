@@ -5,13 +5,14 @@ import {
   InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix3, Matrix4, Mesh, MeshBasicMaterial, NearestFilter, PerspectiveCamera,
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
+import { energia } from '../sim/energia.ts';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
 import { EYE, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, S, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { Herd, type FoeArt } from './brinati.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 import { ROOM, roomMaterial, siteMesh, type Site } from './stanze.ts';
-import { BADGE_NAMES, TRAP_NAMES } from './testi.ts';
+import { BADGE_NAMES, MACHINE_COLORS, MACHINE_NAMES, TRAP_NAMES } from './testi.ts';
 import { Sightlines } from './vista.ts';
 
 const SIL = 8;
@@ -19,6 +20,8 @@ const LAMPS = 6;
 const BITS = 320;
 const ZONES = 8;
 const SIGNALS = 96;
+/** Il colore di ogni macchina, come lo vuole lo shader delle lucine. */
+const GLOW = MACHINE_COLORS.map((c) => new Color(c || '#000').toArray() as [number, number, number]);
 const TRAILS = 20;
 const PUFFS = 28;
 const lin = (css: string) => new Color(css).toArray() as [number, number, number];
@@ -474,14 +477,14 @@ export class View {
       this.scene.add(m);
       this.#rackGuns.push({ mesh: m, room: r.room, u: look.uniforms });
       const w = cfg.armi.find((k) => k.id === r.arma)!;
-      map.signs.push({ text: `${w.nome}  ${w.costo ? `${w.costo} kWh` : `munizioni ${w.costoMunizioni} kWh`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17 });
+      map.signs.push({ text: `${w.nome}  ${w.costo ? energia(w.costo) : `munizioni ${energia(w.costoMunizioni)}`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17 });
     }
     const shown = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1 }, uWarm: { value: 0.5 } });
     for (const w of cfg.armi) { const m = new Mesh(art.forms.get(w.id)!, shown); m.frustumCulled = false; m.visible = false; m.scale.setScalar(1.6); this.scene.add(m); this.#giftGuns.push(m); }
-    const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeManutentore, e.badgeContatori];
+    const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeManutentore, e.badgeContatori], m = cfg.gioco.macchine, machines = [m.costoRicarica, m.costoVelocita, m.costoCadenza, m.costoSalute, m.costoPotenzia];
     for (const q of map.points) {
-      const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.inverter ? 'Inverter FV · Sblocco Ala Est' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${prices[q.arg]} kWh` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${e.trappola} kWh` : q.kind === POINT.granate ? `Palline  ${cfg.gioco.granate.costo} kWh` : '';
-      if (text) map.signs.push({ text, x: q.x + q.nx * 0.03, y: q.floor * FLOOR_H + (q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.granate ? 2.02 : 1.9), z: q.z + q.nz * 0.03, nx: q.nx, nz: q.nz, size: 0.15 });
+      const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.inverter ? 'Inverter FV · Sblocco Ala Est' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${energia(prices[q.arg]!)}` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${energia(e.trappola)}` : q.kind === POINT.granate ? `Palline  ${energia(cfg.gioco.granate.costo)}` : q.kind === POINT.macchina ? `${MACHINE_NAMES[q.arg]}  ${energia(machines[q.arg - 1]!)}` : '';
+      if (text) map.signs.push({ text, x: q.x + q.nx * (q.kind === POINT.macchina ? 0.12 : 0.03), y: q.floor * FLOOR_H + (q.kind === POINT.macchina ? 2.3 : q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.granate ? 2.02 : 1.9), z: q.z + q.nz * (q.kind === POINT.macchina ? 0.12 : 0.03), nx: q.nx, nz: q.nz, size: q.kind === POINT.macchina ? 0.2 : 0.15 });
       if (q.kind === POINT.granate) {
         const gLook = gunMaterial(art, {}, { uToWorld: this.#toWorld, uGlow: { value: 1.3 } }), gGeo = art.forms.get('x-granata')!;
         for (const off of [-0.3, -0.1, 0.1, 0.3]) {
@@ -534,7 +537,7 @@ export class View {
     g.font = '600 28px system-ui, "Segoe UI", sans-serif';
     g.textBaseline = 'middle';
     const wide = texts.map((t, i) => {
-      const w = Math.min(COL - 4, g.measureText(t).width + 30), closed = t.includes('kWh'), x = Math.floor(i / ROWS) * COL, y = (i % ROWS) * ROW;
+      const w = Math.min(COL - 4, g.measureText(t).width + 30), closed = /\d k?Wh$/.test(t), x = Math.floor(i / ROWS) * COL, y = (i % ROWS) * ROW;
       g.fillStyle = closed ? '#3a2410' : '#14222e';
       g.fillRect(x, y, w, ROW - 2);
       g.fillStyle = closed ? '#ffb454' : '#cfe0ec';
@@ -693,6 +696,10 @@ export class View {
       else if (q.kind === POINT.timbratrice) { if (power) light(x, y - 0.18, z, 0.03, 1, 0.62, 0.15); }
       else if (q.kind === POINT.trappola) { if (power && f[S.trapWait + q.arg]! <= 0) light(x, y - 0.12, z, 0.03, blink, 0.08, 0.04); }
       else if (q.kind === POINT.granate) light(x, y + 0.04, z, 0.026, 1, 0.68, 0.18);
+      else if (q.kind === POINT.macchina) { // alone morbido davanti alla vetrina: si nota da lontano, anche al buio
+        const [r, g, b] = GLOW[q.arg]!, a = this.#calm ? 0.34 : 0.3 + 0.08 * Math.sin(t * 2.4 + q.arg * 1.7);
+        light(q.x + q.nx * 0.62, room.y + 1.24, q.z + q.nz * 0.62, 0.5, r * a, g * a, b * a, 1);
+      }
       else if (q.kind === POINT.inverter) { if (site[S.inverter]) light(x, y + 0.35, z, 0.03, 0.12, 0.95, 0.35); else light(x, y + 0.35, z, 0.038, blink, blink * 0.48, 0.06); }
     }
     const gm = this.#grenadeMesh.instanceMatrix.array as Float32Array;

@@ -239,7 +239,12 @@
     { "tipo": "estintore", "stanza": "T25", "lato": "S", "c": 46.4 },
     { "tipo": "granate", "stanza": "P9", "lato": "E", "c": 11.76 },
     { "tipo": "granate", "stanza": "T2", "lato": "S", "c": 9.8 },
-    { "tipo": "inverter", "stanza": "T1", "lato": "O", "c": 4.5 }
+    { "tipo": "inverter", "stanza": "T1", "lato": "O", "c": 4.5 },
+    { "tipo": "macchina", "che": "ricarica", "stanza": "T10", "lato": "E", "c": 10.4 },
+    { "tipo": "macchina", "che": "velocita", "stanza": "P6", "lato": "S", "c": 27.7 },
+    { "tipo": "macchina", "che": "cadenza", "stanza": "T5", "lato": "S", "c": 27.5 },
+    { "tipo": "macchina", "che": "salute", "stanza": "T17", "lato": "E", "c": 10.2 },
+    { "tipo": "macchina", "che": "potenzia", "stanza": "T22", "lato": "E", "c": 24.15 }
   ],
   "pacchi": [
     { "stanza": "T1", "lato": "S", "c": 2 },

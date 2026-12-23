@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import ndc from 'node-datachannel';
 import { readFileSync } from 'node:fs';
-import { BTN, LIFE, M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
+import { BTN, LIFE, M, MAX_PLAYERS, P, PERK, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
 import { loadConfig } from '../packages/server/config.ts';
+import { POINT } from '../packages/sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, SnapRing, type ClientJson, type RosterEntry, type ServerJson, type Summary } from '../packages/proto/proto.ts';
 import { startServer } from '../packages/server/server.ts';
 
@@ -207,7 +208,7 @@ try {
   assert.ok(a2.end!.righe.every((q) => Number.isInteger(q.rialzi) && Number.isInteger(q.spesi)));
   const last = await new Mate().join('Ultimo');
   await until('riepilogo anche per chi arriva dopo', () => last.end !== null);
-  ok('fine partita con rialzi e kWh spesi');
+  ok('fine partita con rialzi ed energia spesa');
 
   // Console degli amministratori: il server ascolta solo chi ha dato il codice.
   const DMG = 'armi.fusibile.danno', HP = 'gioco.giocatore.vita', all = [a2, g, last];
@@ -240,6 +241,23 @@ try {
   await until('valori di nuovo come all\'inizio', () => [a2, last, late, back].every((x) => x.sim.tune(DMG) === 30 && x.sim.tune(HP) === 100));
   await until('la salute rientra nel massimo', () => a2.f[P.hp] === 100);
   ok('console: solo con il codice si riavvia, si caccia e si cambiano i valori, uguali per tutti');
+
+  // Accovacciarsi si vede dagli altri; una macchina vale per chi la paga e basta.
+  const flags = () => late.ring.mates.flags[back.id]!;
+  back.buttons = BTN.CROUCH;
+  await until('gli altri vedono Giulia accovacciata', () => (flags() & MATE.CROUCH) !== 0);
+  await until('del tutto giù', () => back.f[P.crouch] === 1);
+  back.buttons = 0;
+  await until('e poi di nuovo in piedi', () => (flags() & MATE.CROUCH) === 0);
+  const machine = sim.map.points.find((q) => q.kind === POINT.macchina && q.arg === PERK.HEALTH)!;
+  sim.players[F(back.id, P.x)] = machine.x + machine.nx * 0.9;
+  sim.players[F(back.id, P.z)] = machine.z + machine.nz * 0.9;
+  sim.playersU[F(back.id, P.kwh)] = 3600;
+  back.buttons = BTN.USE;
+  await until('Giulia ha la salute doppia', () => back.f[P.hp] === 200);
+  assert.deepEqual([back.u[P.kwh], back.u[P.perks], late.u[P.perks], late.f[P.hp]], [100, 1 << PERK.HEALTH, 0, 100]);
+  back.buttons = 0;
+  ok('accovacciata visibile agli altri, macchina pagata solo da chi la usa');
   for (const x of [a2, last, late, back]) x.cut();
   await until('tutto torna libero', () => sim.match[M.phase] === PHASE.IDLE);
   console.log('PROVA COOPERATIVA SUPERATA');
