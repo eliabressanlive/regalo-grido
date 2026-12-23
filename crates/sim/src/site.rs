@@ -26,6 +26,7 @@ pub mod what {
     /// L'arma di sinistra o di destra nel pacco aperto.
     pub const TAKE: u32 = 9;
     pub const GRENADE: u32 = 10;
+    pub const INVERTER: u32 = 11;
 }
 
 /// Tipi di `Point`.
@@ -36,6 +37,7 @@ mod kind {
     pub const TRAP: u32 = 4;
     pub const EXT: u32 = 5;
     pub const GRENADE: u32 = 6;
+    pub const INVERTER: u32 = 7;
 }
 
 pub mod badge {
@@ -51,6 +53,7 @@ mod why {
     pub const FULL: u32 = 3;
     pub const EMPTY: u32 = 4;
     pub const NO_GRID: u32 = 5;
+    pub const NO_INVERTER: u32 = 6;
 }
 
 pub mod trap {
@@ -239,6 +242,7 @@ pub fn open_everything(w: &mut World) {
     w.site.zones = u32::MAX;
     w.site.lit = u32::MAX;
     w.site.grid = 1;
+    w.site.inverter = 1;
     wake_openings(w);
     refresh_gates(w);
 }
@@ -248,6 +252,7 @@ pub fn open_zones(w: &mut World, zones: u32, lit: u32) {
     w.site.zones = zones | 1;
     w.site.lit = lit;
     w.site.grid = 1;
+    w.site.inverter = 1;
     wake_openings(w);
     refresh_gates(w);
 }
@@ -315,6 +320,7 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             kind::TRAP => what::TRAP,
             kind::EXT => what::EXT,
             kind::GRENADE => what::GRENADE,
+            kind::INVERTER => what::INVERTER,
             _ => continue,
         };
         offer(q.x, q.z, q.floor, kind, k);
@@ -403,9 +409,21 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
                 open_zone(w, zone, i);
             }
         }
+        what::INVERTER => {
+            if w.site.inverter == 0 {
+                w.site.inverter = 1;
+                w.site.lit |= 1 << 1;
+                w.site.lit_at[1] = w.m.tick;
+                w.event(ev::INVERTER, i as u32, 0, p.x, p.y + 1.3, p.z);
+            }
+        }
         what::MAIN => {
-            w.site.grid = 1;
-            w.event(ev::GRID, i as u32, 0, p.x, p.y + 1.3, p.z);
+            if w.site.inverter == 0 {
+                refuse(w, i, p, why::NO_INVERTER);
+            } else {
+                w.site.grid = 1;
+                w.event(ev::GRID, i as u32, 0, p.x, p.y + 1.3, p.z);
+            }
         }
         what::SWITCH => flip(w, i, p, w.map.points[k].arg),
         what::BADGE => {
@@ -539,7 +557,9 @@ fn shed(w: &mut World) {
 }
 
 fn flip(w: &mut World, i: usize, p: &mut Player, zone: u32) {
-    if w.site.grid == 0 {
+    if zone >= 2 && w.site.inverter == 0 {
+        refuse(w, i, p, why::NO_INVERTER);
+    } else if w.site.grid == 0 {
         refuse(w, i, p, why::NO_GRID);
     } else if w.site.switch_t[zone as usize] > 0.0 {
         refuse(w, i, p, why::WAIT);

@@ -127,7 +127,8 @@ export class Bot {
         }
       }
     }
-    if (open(6) && !site[S.grid]) return front(map.points.find((q) => q.kind === POINT.generale)!, USE.MAIN);
+    if (open(1) && !site[S.inverter]) return front(map.points.find((q) => q.kind === POINT.inverter)!, USE.INVERTER);
+    if (open(6) && site[S.inverter] && !site[S.grid]) return front(map.points.find((q) => q.kind === POINT.generale)!, USE.MAIN);
     // Un'arma migliore, un badge acceso, il pacco se è in una zona aperta.
     if (kwh >= 1500 && weapons[1] && site[S.gift]! < map.gifts.length && open(map.rooms[map.gifts[site[S.gift]!]!.room]!.zone) && site[S.giftState] === 0 && this.#ready('pacco', 60 * 50)) return front(map.gifts[site[S.gift]!]!, USE.GIFT);
     for (const [k, r] of map.racks.entries()) {
@@ -141,8 +142,8 @@ export class Bot {
     void x; void z; void floor;
     return null;
   }
-  /** Prossima zona da aprire: verso la scala, poi il resto. */
-  #next(): number { const z = this.#sim.site[S.zones]!; return [2, 3, 4, 6, 1, 5].find((k) => !(z >> k & 1)) ?? -1; }
+  /** Prossima zona da aprire: prima l'Ala ovest (Inverter FV), poi verso la scala e il resto. */
+  #next(): number { const z = this.#sim.site[S.zones]!; return [1, 2, 3, 4, 6, 5].find((k) => !(z >> k & 1)) ?? -1; }
   #ready(key: string, wait: number): boolean { return this.#t - (this.#done.get(key) ?? -1e9) > wait; }
 
   /** Decide e scrive il comando di questo tick. */

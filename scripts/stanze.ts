@@ -218,6 +218,17 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       s.box(0.94, 0.032, 0.2, 0, 1.24, 0.11, 'noce', '#4a3020', { r: 0.008 }).card('striscia', 0.86, 0.07, 0, 1.72, 0.044);
       s.garland(droop([-0.5, 1.88, 0.08], [0.5, 1.88, 0.08], 0.06), { hues: [5, 0], h: 0.15, every: 0.2 });
     }
+    else if (q.kind === POINT.inverter) {
+      s.box(0.96, 1.68, 0.26, 0, 0.2, 0.13, 'vernice', '#1d5668', { r: 0.025 });
+      s.box(0.84, 0.56, 0.03, 0, 1.24, 0.265, 'vernice', '#e0a92b', { r: 0.012 });
+      s.card('cruscotto', 0.36, 0.36, 0.18, 1.52, 0.285, { k: K.acceso, e: 1.3 });
+      s.card('pericolo', 0.28, 0.28, -0.22, 1.52, 0.285);
+      s.card('modulo', 0.78, 0.62, 0, 0.62, 0.265);
+      for (const k of range(6)) s.box(0.03, 0.18, 0.05, -0.35 + k * 0.14, 1.02, 0.26, 'acciaio', STEEL, { r: 0.006 });
+      for (const k of [-0.28, 0.28]) s.add(cyl(0.028, 0.028, 2.0, 8, true), 'acciaio', GREY, k, 2.85, 0.1);
+      cable(s, [[0.28, 1.88, 0.1], [0.34, 2.55, 0.08], [0.28, 3.85, 0.1]], '#c94324', 0.016);
+      cable(s, [[-0.28, 1.88, 0.1], [-0.34, 2.55, 0.08], [-0.28, 3.85, 0.1]], '#2b78a8', 0.016);
+    }
   });
 
   // ---- Varchi ----

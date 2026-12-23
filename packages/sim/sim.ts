@@ -21,11 +21,11 @@ export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
   OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, EXT: 26, SKY: 27, REFUSE: 28, CHANT: 29,
-  THROW: 30, BOUNCE: 31, BOOM: 32,
+  THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33,
 } as const;
 /** Cosa si può usare: `what` in site.rs. */
-export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, EXT: 7, GIFT: 8, TAKE: 9, GRENADE: 10 } as const;
-export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'È scarico', 'Prima va attivato il quadro generale, al primo piano'] as const;
+export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, EXT: 7, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11 } as const;
+export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'È scarico', 'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)'] as const;
 /** Oltre questa differenza di quota si è su due piani diversi. */
 export const SAME_FLOOR = 1.5;
 
@@ -52,9 +52,9 @@ export const PLAYER_WORDS = 50;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, ext: 8, gift: 9, giftState: 10, giftT: 11, giftBy: 12, giftW: 13,
-  trapT: 15, trapWait: 18, switchT: 21, litAt: 29, clouds: 37,
+  trapT: 15, trapWait: 18, switchT: 21, litAt: 29, clouds: 37, inverter: 53,
 } as const;
-export const SITE_WORDS = 53;
+export const SITE_WORDS = 54;
 export const CLOUDS = 4;
 export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12 } as const;
 export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi'] as const;

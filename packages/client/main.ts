@@ -560,6 +560,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.PAID: if (mine) sound.flat('compra', 0.7); if (b) hud.note(`Scala: mancano ${b} kWh`, 2); break;
     case EV.GLASS: sound.at('vetro', x, y, z, 1, vary, true); view.burst(x, y, z, 40, 4, 0.05, 0.6, 0.75, 0.82, 1.5); hud.note('Un pannello di vetro ha ceduto', 3); break;
     case EV.GRID: sound.flat('corrente', 0.8); hud.note(`Quadro generale attivo: la batteria regge ${config.gioco.sede!.zoneAccese} zone`, 5); break;
+    case EV.INVERTER: sound.flat('corrente', 0.9); hud.note('Inverter FV attivo · Ala ovest accesa · Attività Ala est sbloccate', 5); break;
     case EV.POWER: sound.at(b & 1 ? 'corrente' : 'spegni', x, y, z, 0.9, 1, true); break;
     case EV.STORM:
       if (a === 0) { sound.flat('sirena', 0.7); hud.note(`Tempesta in arrivo: resteranno accese ${config.gioco.sede!.zoneInTempesta} zone`, 6); }
@@ -721,9 +722,11 @@ function useText(): string {
       const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
       return zone === map.zones.length - 1 ? `F: versa ${Math.min(SEDE.rata!, due)} kWh per liberare la scala, ne mancano ${due}` : `F: apri ${map.zones[zone]!.nome}, ${map.zones[zone]!.costo} kWh`;
     }
-    case USE.MAIN: return 'F: attiva il quadro generale';
+    case USE.INVERTER: return site[S.inverter] ? 'Inverter FV attivo' : 'F: avvia Inverter FV (sblocca corrente Ala est)';
+    case USE.MAIN: return site[S.inverter] ? 'F: attiva il quadro generale' : 'Quadro generale: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
     case USE.SWITCH: {
       const name = map.zones[point!.arg]!.nome, wait = siteF[S.switchT + point!.arg]!;
+      if (point!.arg >= 2 && !site[S.inverter]) return 'Quadro di zona: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
       if (!site[S.grid]) return 'Quadro di zona: prima va attivato il generale, al primo piano';
       return wait > 0 ? `${name}: pronto tra ${Math.ceil(wait)} s` : site[S.lit]! >>> point!.arg & 1 ? `F: spegni ${name}` : `F: accendi ${name}`;
     }

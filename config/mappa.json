@@ -238,7 +238,9 @@
     { "tipo": "estintore", "stanza": "T17", "lato": "S", "c": 38 },
     { "tipo": "estintore", "stanza": "T18", "lato": "N", "c": 43.7 },
     { "tipo": "estintore", "stanza": "T25", "lato": "S", "c": 46.4 },
-    { "tipo": "granate", "stanza": "P9", "lato": "E", "c": 10.6 }
+    { "tipo": "granate", "stanza": "P9", "lato": "E", "c": 10.6 },
+    { "tipo": "granate", "stanza": "T2", "lato": "S", "c": 9.8 },
+    { "tipo": "inverter", "stanza": "T1", "lato": "O", "c": 4.5 }
   ],
   "pacchi": [
     { "stanza": "T1", "lato": "S", "c": 2 },

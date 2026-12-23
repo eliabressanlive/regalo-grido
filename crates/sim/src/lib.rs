@@ -128,6 +128,7 @@ pub mod ev {
     pub const THROW: u32 = 30; // a giocatore: lancia una granata
     pub const BOUNCE: u32 = 31; // a slot granata: rimbalza
     pub const BOOM: u32 = 32; // a giocatore: esplosione
+    pub const INVERTER: u32 = 33; // a giocatore: inverter FV attivato (Ala ovest)
 }
 
 #[repr(C)]
@@ -517,6 +518,8 @@ pub struct Site {
     pub lit_at: [u32; MAX_ZONES],
     /// x, z, piano, secondi rimasti.
     pub clouds: [[f32; 4]; MAX_CLOUDS],
+    /// Inverter FV nell'Ala ovest (T1 IT) attivo: sblocca il Quadro generale e l'Ala est.
+    pub inverter: u32,
 }
 
 #[repr(C)]

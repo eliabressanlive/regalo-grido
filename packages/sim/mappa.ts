@@ -31,7 +31,7 @@ export const DOOR_H = 2.35;
 export const SILL_H = 0.95;
 
 /** Tipi di punto, nell'ordine di `kind` in site.rs. */
-export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, estintore: 5, granate: 6 } as const;
+export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, estintore: 5, granate: 6, inverter: 7 } as const;
 export const BADGES = ['sicurezza', 'straordinari', 'manutentore', 'contatori'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
