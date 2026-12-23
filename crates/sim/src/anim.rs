@@ -56,6 +56,8 @@ pub struct Anim {
     /// 0 nascosto, 1 in piedi, 2 a terra, 3 accovacciato.
     pub pshow: [u32; MAX_PLAYERS],
     pub pcolor: [[f32; 3]; MAX_PLAYERS],
+    /// Secondi che restano al gesto del lancio: li mette JavaScript all'arrivo dell'evento.
+    pub pthrow: [f32; MAX_PLAYERS],
     /// Quanto è accovacciato ogni compagno: la rete dice solo sì o no.
     low: [f32; MAX_PLAYERS],
     last_x: [f32; MAX_ENEMIES + MAX_PLAYERS],
@@ -160,6 +162,8 @@ const HUES: [[[f32; 3]; 4]; 3] = [
     [[1.40, 0.72, 0.16], [1.20, 0.25, 0.10], [1.50, 0.95, 0.28], [1.30, 0.52, 0.14]],
 ];
 /// Occhi d'aurora: verdi, viola quando lo Zampognaro chiama.
+/// Durata del gesto di lancio di un compagno.
+const THROW_SECS: f32 = 0.55;
 const EYE_GLOW: [[f32; 3]; 2] = [[0.30, 1.50, 0.80], [1.15, 0.50, 1.70]];
 
 fn noise(a: usize, b: u32) -> f32 {
@@ -262,6 +266,20 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
         } else {
             (-0.05, 1.35 + pp, 1.35 + pp, 0.12, pp * 0.6)
         };
+        // Lancio: braccio sinistro su e indietro, poi una frustata in avanti con tutto il busto.
+        an.pthrow[i] = (an.pthrow[i] - dt).max(0.0);
+        let p = 1.0 - an.pthrow[i] / THROW_SECS;
+        let (raise, twist) = if p >= 1.0 || fallen {
+            (0.0, 0.0)
+        } else if p < 0.25 {
+            (1.75 * p / 0.25, 0.5 * p / 0.25)
+        } else if p < 0.5 {
+            let k = (p - 0.25) / 0.25;
+            (1.75 - 2.45 * k, 0.5 - 0.95 * k)
+        } else {
+            let k = 1.0 - (p - 0.5) / 0.5;
+            (-0.7 * k, -0.45 * k)
+        };
         let ice = an.pcolor[i];
         let dark = ice.map(|v| v * 0.55);
         let pale = [0.85, 0.66, 0.52];
@@ -288,7 +306,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
             let breath = (t * 2.2 + i as f32).sin() * 0.015;
             let kl = -((an.stride[b] + 1.2).sin().max(0.0) * stride * 1.1).min(1.2);
             let kr = -((-an.stride[b] + 1.2).sin().max(0.0) * stride * 1.1).min(1.2);
-            (-0.04 - breath - 0.05 * (pace / 5.0).min(1.0) - 0.24 * low, swing * 0.06, pp * 0.65 + 0.2 * low, 1.25 + pp + swing * 0.08 + 0.24 * low, 1.28 + pp - swing * 0.08 + 0.24 * low, 0.35, 0.22, swing * stride * (1.0 - 0.5 * low) + fold, kl - 2.0 * fold, -swing * stride * (1.0 - 0.5 * low) + fold, kr - 2.0 * fold, 0.06 + 0.08 * (pace / 5.0).min(1.0), swing * 0.06)
+            (-0.04 - breath - 0.05 * (pace / 5.0).min(1.0) - 0.24 * low, swing * 0.06 + twist, pp * 0.65 + 0.2 * low, 1.25 + pp + swing * 0.08 + 0.24 * low + raise, 1.28 + pp - swing * 0.08 + 0.24 * low, 0.35, 0.22, swing * stride * (1.0 - 0.5 * low) + fold, kl - 2.0 * fold, -swing * stride * (1.0 - 0.5 * low) + fold, kr - 2.0 * fold, 0.06 + 0.08 * (pace / 5.0).min(1.0), swing * 0.06)
         };
         let p_root = m34_mul(
             m34_trans(x, base + if fallen { -0.66 } else { bob - sink }, z),

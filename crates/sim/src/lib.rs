@@ -759,7 +759,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 68] = [
+    const O: [usize; 69] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -827,6 +827,7 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, anim.bone_mats),
         offset_of!(World, grenades),
         offset_of!(World, anim.pbone_mats),
+        offset_of!(World, anim.pthrow),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)

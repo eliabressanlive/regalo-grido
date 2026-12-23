@@ -165,6 +165,18 @@ function sample(tr: Track, t: number, out: Float32Array): void {
   for (let k = 1; k < a.length; k++) out[k - 1] = a[k]! + (b[k]! - a[k]!) * f;
 }
 
+/** Mano sinistra con la pallina, in secondi da quando si preme: la prende in basso, la mostra, strappa l'anello, la tiene pronta dietro. */
+const COOK: Track = [
+  [0, -0.16, -0.36, 0.1, 0.5, -0.5, 2.4, 1], [0.17, -0.1, 0.0, -0.08, 0.45, -0.25, 1.55, 1], [0.27, -0.075, 0.02, -0.1, 0.35, 0.0, 1.45, 1], [0.34, -0.15, 0.05, -0.05, 0.6, -0.45, 1.85, 1],
+  [0.6, -0.17, 0.1, -0.02, 0.42, -0.2, 1.75, 1], [1.1, -0.19, 0.14, 0.04, 0.62, -0.18, 1.8, 1], [9, -0.19, 0.14, 0.04, 0.62, -0.18, 1.8, 1],
+];
+/** Lancio, da 0 a 1: carica dietro la spalla, frustata in avanti con le dita che si aprono, il braccio prosegue e torna all'arma. */
+const TOSS: Track = [
+  [0, -0.2, 0.17, 0.1, 0.95, -0.25, 1.75, 1], [0.13, -0.19, 0.2, 0.09, 1.05, -0.28, 1.7, 1], [0.32, -0.07, 0.08, -0.34, 0.42, -0.22, 1.5, 0.1], [0.5, -0.02, -0.1, -0.37, 0.62, -0.26, 1.3, 0], [0.72, -0.03, -0.34, -0.24, 0.75, -0.3, 1.6, 0.4], [1, -0.02, -0.36, -0.1, 0.6, -0.4, 2.2, 0.5],
+];
+/** Momento del lancio in cui la pallina lascia la mano. */
+const LET_GO = 0.27;
+
 /** Molla smorzata, a passi brevi: lo stesso rinculo a 30, 60 o 144 immagini al secondo. */
 class Spring {
   x = 0; v = 0;
@@ -244,8 +256,10 @@ export class Hands {
   readonly #back = new Spring(); readonly #up = new Spring(); readonly #side = new Spring(); readonly #tilt = new Spring();
   readonly #swayX = new Spring(); readonly #swayY = new Spring(); readonly #drop = new Spring(); readonly #lean = new Spring();
   #since = 9; #flashT = 0; #step = 0; #run = 0; #idle = 0; #heat = 0; #open = 0; #spin = 0; #spinV = 0;
-  #reloadT = 0; #reloadMax = 1; #lastId = -1; #air = false; #ejected = true; #pull = 0; #seen = 0; #cookVis = 0;
-  readonly #t = new Float32Array(8);
+  #reloadT = 0; #reloadMax = 1; #lastId = -1; #air = false; #ejected = true; #pull = 0; #seen = 0; #cookVis = 0; #cookT = 0; #cookWas = 0; #tossed = false; #tossP = 1;
+  /** Dov'era la sinistra all'inizio del lancio: si parte da lì, anche con un tocco rapido. */
+  readonly #from = new Float32Array(8);
+  readonly #t = new Float32Array(8); readonly #toss = new Float32Array(8);
   readonly #m = new Matrix4(); readonly #n = new Matrix4(); readonly #e = new Euler(0, 0, 0, 'YXZ'); readonly #q = new Quaternion(); readonly #p = new Vector3(); readonly #s = new Vector3(1, 1, 1);
   readonly #tint = new Color();
   // Fumo e bossoli: serbatoi fissi, niente memoria nuova a ogni colpo.
@@ -382,17 +396,23 @@ export class Hands {
     const cookLeft = f[b + P.cook]!, throwT = f[b + P.throwT]!;
     this.#cookVis += ((cookLeft > 0 ? 1 : 0) - this.#cookVis) * Math.min(1, dt * 14);
     const cookDip = this.#cookVis * (1 - aim * 0.5);
+    this.#cookT = cookLeft > 0 ? this.#cookT + dt : 0;
+    if (cookLeft <= 0 && this.#cookWas > 0) this.#tossed = this.#cookWas > 0.05; // scoppiata in mano: niente da lanciare
+    this.#cookWas = cookLeft;
+    const tp = throwT > 0 && this.#tossed ? 1 - Math.min(1, throwT / 0.45) : 1, swing = tp < 1 ? Math.sin(Math.PI * Math.min(1, tp / 0.8)) * (0.4 + 0.6 * still) : 0;
+    if (this.#tossP < LET_GO && tp >= LET_GO) { this.punch = Math.min(3, this.punch + 1.6 * still); this.roll += 0.022 * still; this.#side.v += 1.4 * still; this.#tilt.v -= 2.6 * still; }
+    this.#tossP = tp;
     const m = f[b + P.melee]! > 0 ? 1 - f[b + P.melee]! / meleeSecs : 1, jab = m < 1 ? Math.sin(Math.PI * Math.min(1, m / 0.55)) : 0;
     const kick = 1 - aim * 0.35;
     this.#root.position.set(
-      s.hip[0] * free - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05 + cookDip * 0.04,
-      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06 - cookDip * 0.12,
-      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run + cookDip * 0.03,
+      s.hip[0] * free - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05 + cookDip * 0.04 + swing * 0.075,
+      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06 - cookDip * 0.12 - swing * 0.09,
+      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run + cookDip * 0.03 + swing * 0.05,
     );
     this.#root.rotation.set(
       this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob - 0.9 * dip - 0.3 * run + this.#drop.x * 1.4 + t[3]! - cookDip * 0.35,
-      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25 - cookDip * 0.18,
-      this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob + 0.16 * run + 0.5 * dip + t[5]!,
+      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25 - cookDip * 0.18 - swing * 0.3,
+      this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob + 0.16 * run + 0.5 * dip + t[5]! - swing * 0.28,
     );
 
     // ---- Parti mobili ----
@@ -433,17 +453,18 @@ export class Hands {
     if (on) sample(rel.left, rt, t); else { for (let i = 0; i < 6; i++) t[i] = s.left[i]!; t[6] = s.grip; }
     // Colpo di torcia: la sinistra lascia l'arma e porta la torcia in avanti.
     const strike = m < 0.8, reach = strike ? Math.sin(Math.PI * Math.min(1, m / 0.8)) ** 0.5 : 0;
-    const cooking = cookLeft > 0 && !strike, throwing = !cooking && !strike && throwT > 0;
+    const cooking = cookLeft > 0 && !strike, throwing = !cooking && !strike && tp < 1;
     if (strike) { const mix = (i: number, v: number) => { t[i] = t[i]! + (v - t[i]!) * reach; }; mix(0, -0.3 + jab * 0.18); mix(1, 0.02 + jab * 0.05); mix(2, 0.05 - jab * 0.3); mix(3, 0.5 - jab * 0.5); mix(4, -0.5 + jab * 0.35); mix(5, 1.4); mix(6, 1); }
     else if (cooking) {
       const shake = cookLeft < 1.2 ? Math.sin(this.#seen * 46) * (1.2 - cookLeft) * 0.006 * still : 0;
-      const cv = this.#cookVis;
-      const mix = (i: number, v: number) => { t[i] = t[i]! + (v - t[i]!) * cv; };
-      mix(0, -0.17 + shake); mix(1, 0.12 + shake * 0.6); mix(2, -0.02); mix(3, 0.42); mix(4, -0.2); mix(5, 1.75); mix(6, 1);
+      sample(COOK, this.#cookT, t);
+      t[0] = t[0]! + shake; t[1] = t[1]! + shake * 0.6;
+      this.#from.set(t);
     } else if (throwing) {
-      const tf = Math.sin(Math.PI * Math.min(1, throwT / 0.45));
-      const mix = (i: number, v: number) => { t[i] = t[i]! + (v - t[i]!) * tf; };
-      mix(0, -0.09); mix(1, 0.1); mix(2, -0.24); mix(3, -0.25); mix(4, -0.12); mix(5, 1.5); mix(6, 0.25);
+      // Dal punto in cui era la mano alla carica, poi il gesto intero, poi di nuovo sull'arma.
+      const end = ease(Math.max(0, (tp - 0.78) / 0.22)), start = 1 - ease(Math.min(1, tp / 0.14)), w = this.#toss;
+      sample(TOSS, tp, w);
+      for (let i = 0; i < 7; i++) t[i] = (w[i]! + (this.#from[i]! - w[i]!) * start) * (1 - end) + t[i]! * end;
     }
     this.#left.position.set(t[0]!, t[1]!, t[2]!);
     this.#left.rotation.set(t[3]!, t[4]!, t[5]!, 'YXZ');
@@ -451,11 +472,13 @@ export class Hands {
     this.#torch.visible = strike;
     if (strike) { this.#left.updateMatrix(); this.#torch.matrix.copy(this.#left.matrix).multiply(this.#m.makeRotationY(Math.PI / 2)); }
 
-    this.#grenade.visible = cooking;
-    if (cooking) {
+    this.#grenade.visible = (cooking && this.#cookT > 0.05) || (throwing && tp < LET_GO);
+    if (this.#grenade.visible) {
       this.#left.updateMatrix();
       this.#grenade.matrix.copy(this.#left.matrix).multiply(this.#m.makeTranslation(0.028, 0.028, -0.095));
       const rate = cookLeft < 1 ? 26 : 9;
+      // Più la miccia brucia, più la pallina crepita.
+      this.#gu.uSpark.value = Math.min(1, this.#cookT * 0.45); this.#gu.uTime.value = (this.#gu.uTime.value + dt * (1 + this.#cookT) * (0.35 + 0.65 * still)) % 1000;
       this.#gu.uGlow.value = 1.2 + Math.sin(this.#seen * rate) * 0.65 * still + Math.max(0, 1.5 - cookLeft) * 0.7;
     }
 

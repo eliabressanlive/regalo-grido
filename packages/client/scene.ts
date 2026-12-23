@@ -6,6 +6,7 @@ import {
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { energia } from '../sim/energia.ts';
+import { Blasts } from './esplosione.ts';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
 import { EYE, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, S, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
@@ -22,8 +23,8 @@ const ZONES = 8;
 const SIGNALS = 96;
 /** Il colore di ogni macchina, come lo vuole lo shader delle lucine. */
 const GLOW = MACHINE_COLORS.map((c) => new Color(c || '#000').toArray() as [number, number, number]);
-const TRAILS = 20;
-const PUFFS = 28;
+const TRAILS = 64;
+const PUFFS = 40;
 const lin = (css: string) => new Color(css).toArray() as [number, number, number];
 
 const LIGHT = /* glsl */ `
@@ -525,7 +526,8 @@ export class View {
     this.#trails.setColorAt(0, new Color());
     this.#trails.frustumCulled = false;
     this.#clouds = new Sprites(art, PUFFS, false);
-    this.scene.add(this.#trails, this.#clouds.mesh);
+    this.#blasts = new Blasts(art.effects, calm);
+    this.scene.add(this.#trails, this.#clouds.mesh, this.#blasts.group);
   }
 
   #signs(): Mesh {
@@ -599,6 +601,7 @@ export class View {
   }
 
   #updateAir(dt: number): void {
+    this.#blasts.update(dt, this.light.level);
     const m = this.#m, t = this.#tr, c = this.#cl, cam = this.camera.matrixWorld.elements;
     let live = false;
     for (let i = 0; i < TRAILS; i++) {
@@ -630,7 +633,22 @@ export class View {
     if (live) this.#clouds.send();
   }
 
-  flash(x: number, y: number, z: number, power: number): void { this.#u.uFlash.value.set(x, y, z, power); }
+  /** Una luce sola per tutti: un bagliore più debole non spegne quello più forte. `fade`: quanto in fretta cala. */
+  flash(x: number, y: number, z: number, power: number, fade = 26): void { if (this.#u.uFlash.value.w > power * 1.5) return; this.#u.uFlash.value.set(x, y, z, power); this.#fade = fade; }
+
+  /** Una pallina o un razzo che scoppia: fuoco, onda, schegge, scie di scintille. */
+  blast(x: number, y: number, z: number, radius: number): void {
+    const calm = this.#calm, floor = this.#sim.x.ground(x, z, y > FLOOR_H - 0.3 ? 1 : 0);
+    this.#blasts.add(x, y, z, floor, radius);
+    this.flash(x, y + 0.5, z, calm ? 1.5 : 6, calm ? 12 : 7);
+    this.burst(x, y + 0.25, z, calm ? 14 : 40, 9, 0.05, 1.8, 0.8, 0.2, 1.1); // tizzoni
+    this.burst(x, y + 0.25, z, calm ? 8 : 26, 7, 0.042, 0.95, 0.14, 0.1, 1.6); // vetro rosso e oro
+    this.burst(x, y + 0.25, z, calm ? 4 : 14, 7.5, 0.036, 1.3, 0.95, 0.35, 1.6);
+    for (let k = 0; k < (calm ? 6 : 18); k++) {
+      const a = Math.random() * 6.283, up = 0.12 + Math.random() * 0.85, side = Math.sqrt(1 - up * up), L = radius * (0.4 + Math.random() * 0.45);
+      this.trace(x, y + 0.15, z, x + Math.cos(a) * side * L, y + 0.15 + up * L * 0.75, z + Math.sin(a) * side * L, 1.5, 0.75 + Math.random() * 0.3, 0.25, 0.16 + Math.random() * 0.2);
+    }
+  }
   setGrenades(count: number, data: Float32Array): void {
     this.#gCount = Math.min(MAX_GRENADES, count);
     if (this.#gCount > 0) this.#gData.set(data.subarray(0, this.#gCount * 8));
@@ -647,6 +665,12 @@ export class View {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
   }
+
+  readonly #blasts: Blasts;
+  #fade = 26;
+  readonly #roll = new Float32Array(MAX_GRENADES);
+  readonly #rollAxis = new Vector3(0, 1, 0);
+  readonly #rollSize = new Vector3(1.25, 1.25, 1.25);
 
   /** Varchi, corrente, pacco, trappole: tutto ciò che cambia nella sede, letto dallo stato del core. */
   #updateSite(dt: number): void {
@@ -718,11 +742,11 @@ export class View {
         rn++;
         light(gx, gy, gz, 0.085, 1.5, 0.72, 0.18);
       } else {
-        const spin = t * 5.2 + k * 1.7, c = Math.cos(spin) * 1.25, sn = Math.sin(spin) * 1.25, at = gn * 16;
-        gm[at] = c; gm[at + 1] = 0; gm[at + 2] = -sn; gm[at + 3] = 0;
-        gm[at + 4] = 0; gm[at + 5] = 1.25; gm[at + 6] = 0; gm[at + 7] = 0;
-        gm[at + 8] = sn; gm[at + 9] = 0; gm[at + 10] = c; gm[at + 11] = 0;
-        gm[at + 12] = gx; gm[at + 13] = gy; gm[at + 14] = gz; gm[at + 15] = 1;
+        // Rotola nel verso in cui va, tanto più in fretta quanto più corre.
+        const dx = this.#gData[o + 5]!, dz = this.#gData[o + 7]!, run = Math.hypot(dx, dz), at = gn * 16, m = this.#m;
+        this.#roll[k] = this.#roll[k]! + dt * Math.min(16, 1 + run * 38);
+        if (run > 0.004) this.#rollAxis.set(dz / run, 0, -dx / run); else this.#rollAxis.set(0, 1, 0);
+        m.makeRotationAxis(this.#rollAxis, this.#roll[k]!).scale(this.#rollSize).setPosition(gx, gy, gz).toArray(gm, at);
         gn++;
         const pulse = fuse < 1.0 ? 0.6 + 0.4 * Math.sin(t * 32) : 0.75 + 0.25 * Math.sin(t * 10);
         light(gx, gy + 0.07, gz, fuse < 1.0 ? 0.055 : 0.036, 1.2 * pulse, (fuse < 0.7 ? 0.25 : 0.65) * pulse, 0.15 * pulse);
@@ -809,7 +833,7 @@ export class View {
     u.uCam.value.set(x, y, z);
     u.uDir.value.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
     u.uTime.value += dt;
-    u.uFlash.value.w *= Math.exp(-dt * 26);
+    u.uFlash.value.w *= Math.exp(-dt * this.#fade);
 
     this.#updateSite(dt);
     let room = map.rooms.length;
@@ -944,6 +968,7 @@ export class View {
     this.#herd.warm();
     for (const m of this.#mates) { m.count = 1; m.visible = true; }
     this.#tPBones.needsUpdate = true;
+    this.#blasts.warm(true);
     for (const o of this.scene.children) o.visible = true;
     this.burst(tx, 1, tz, 1, 0, 0.001, 0, 0, 0, 0.1);
     this.renderer.compile(this.scene, this.camera);
@@ -954,6 +979,7 @@ export class View {
     this.puff(tx, 1, tz, 0.01, 0, 0, 0, 0, 0.001);
     this.draw(tx, EYE, tz + 4, 0, 0, 0, 0.016, weapon);
     weapon.warm(false);
+    this.#blasts.warm(false);
     this.refresh();
   }
 }

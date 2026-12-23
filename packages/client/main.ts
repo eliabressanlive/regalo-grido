@@ -808,18 +808,15 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     }
     case EV.TRAP: sound.at(a === 2 ? 'tapparella' : 'scarica', x, y, z, 1, 1, true); hud.note(TRAP_NAMES[a]!, 2); break;
     case EV.SKY: sound.at('scricchiolio', x, FLOOR_H + 3.5, z, 1, vary, true); view.burst(x, FLOOR_H * 2 - 0.3, z, 16, 2, 0.05, 0.6, 0.75, 0.82, 1.6); break;
-    case EV.THROW: if (!mine) sound.at('lancio', x, y, z, 0.7, vary); break;
+    case EV.THROW: if (!mine) { sound.at('lancio', x, y, z, 0.7, vary); if (a < MAX_PLAYERS) sim.anim.pthrow[a] = 0.55; } break;
     case EV.BOUNCE: sound.at('rimbalzo', x, y, z, 0.65, 0.9 + Math.random() * 0.25); break;
     case EV.BOOM:
       sound.at('esplosione', x, y, z, 1, 0.94 + Math.random() * 0.12, true, 42);
-      view.flash(x, y + 0.3, z, calm ? 1.5 : 4.5);
-      view.burst(x, y + 0.25, z, calm ? 16 : 42, 6.2, 0.065, 1.8, 0.95, 0.25, 0.95);
-      view.burst(x, y + 0.25, z, calm ? 10 : 24, 5.2, 0.055, 0.95, 0.18, 0.14, 1.2);
-      view.puff(x, y + 0.3, z, 1.45, 1.0, 0.65, 0.25, 0.65, 0.5);
-      view.puff(x, y + 0.6, z, 1.9, 0.38, 0.4, 0.44, 0.5, 1.25);
+      view.blast(x, y, z, config.gioco.granate.raggio);
       if (!calm) {
         const dist = Math.hypot(x - pf[base + P.x]!, y - pf[base + P.y]!, z - pf[base + P.z]!);
-        if (dist < 10) kick += (1 - dist / 10) * 0.09;
+        if (dist < 10) kick += (1 - dist / 10) * 0.06;
+        if (dist < 14) shake = Math.max(shake, 1 - dist / 14);
       }
       break;
     case EV.DROP_SPAWN:
@@ -918,7 +915,11 @@ function interpolate(now: number): void {
     if (gkind === 1) {
       view.puff(gx, gy, gz, 0.36, 0.88, 0.68, 0.45, 0.36, 0.28);
       if (now > gSparkT) view.burst(gx, gy, gz, 2, 1.2, 0.025, 1.9, 0.9, 0.25, 0.18);
-    } else if (now > gSparkT && Math.random() < 0.35) view.burst(gx, gy + 0.06, gz, 1, 1.4, 0.016, 1.7, 0.85, 0.25, 0.22);
+    } else if (now > gSparkT) { // miccia accesa: scintille e una scia che ne disegna l'arco
+      view.burst(gx, gy + 0.07, gz, 1, 1.8, 0.016, 1.9, 0.95, 0.3, 0.3);
+      const cam = view.camera.position;
+      if (Math.hypot(dx, dy, dz) > 0.06 && Math.hypot(gx - cam.x, gy - cam.y, gz - cam.z) > 3.5) view.trace(gx - dx * 1.6, gy - dy * 1.6, gz - dz * 1.6, gx, gy, gz, 1.3, 0.6, 0.2, 0.24);
+    }
   }
   if (now > gSparkT) gSparkT = now + 70;
   view.setGrenades(nB, gOut);
@@ -1199,6 +1200,8 @@ function adapt(dt: number, js: number): void {
   else if (fastT > 6000 && scale < 1) { if (scale + 0.1 < ceiling || fastT > 30_000) { scale = Math.min(1, scale + 0.1); fastT = 0; resize(); } }
 }
 
+/** Scossone di un'esplosione vicina, da 0 a 1: solo a schermo, la mira non cambia. */
+let shake = 0;
 let eye = EYE, low = 0; // `low`: quanto si è già abbassata la vista
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -1231,13 +1234,15 @@ function frame(now: number): void {
     sim.x.animate(s, x, feet, z);
     const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
     if (mine && w) hands.update(s, pf, pu, base, pu[base + P.perks]! >>> PERK.RATE & 1 ? { ricarica: w.ricarica, caricatore: w.caricatore, cadenza: w.cadenza / MAC.cadenza } : w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
-    view.roll = mine ? hands.roll : 0;
+    shake = Math.max(0, shake - s * 1.9);
+    const jolt = shake * shake, wob = (k: number) => Math.sin(now * 0.001 * k) * Math.sin(now * 0.0017 * k + k);
+    view.roll = (mine ? hands.roll : 0) + jolt * wob(41) * 0.07;
     turnX = turnY = 0;
     const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;
     hud.show('ottica', scopeOn);
     const fov = opt.fov - (w?.id === 'eliostato' ? 44 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
-    view.draw(x, feet + eye - low * (EYE - EYE_CROUCH) - landed * 0.07, z, feet, look, pitch + kick, s, mine && !scopeOn ? hands : null);
+    view.draw(x, feet + eye - low * (EYE - EYE_CROUCH) - landed * 0.07, z, feet, look + jolt * wob(37) * 0.05, pitch + kick + jolt * wob(53) * 0.06, s, mine && !scopeOn ? hands : null);
     sound.listen(x, feet, z, look);
     groans(s);
     musicBox(s, x, feet, z);
