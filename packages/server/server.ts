@@ -13,8 +13,9 @@ import { loadConfig, ROOT } from './config.ts';
 
 const STEP_MS = 1000 / TICK_HZ;
 const SNAP_EVERY = 2;
-const QUEUE = 32;
-/** Comandi accumulabili dopo un ritardo di rete: oltre, chi ne manda troppi non va più veloce. */
+/** Oltre due secondi di comandi: quanti ne arrivano insieme se il server resta fermo. Perderne uno sposta chi gioca. */
+const QUEUE = 128;
+/** Comandi concessi in più del tempo trascorso, per i ritardi di rete: chi ne manda troppi non va più veloce. */
 const BURST = 12;
 const MAX_MSG_PER_S = 400;
 /** Chi perde la rete ritrova posto e stato entro questo tempo. */
@@ -72,7 +73,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
   ]);
   // Il resto si comprime una volta sola, all'avvio.
   const packed = new Set(['/client.js', '/sim.wasm', '/armi.bin', '/suoni.bin', '/brinati.bin', '/skin.bin', '/stanze.bin']);
-  for (const f of ['superfici', 'effetti', 'skin', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli', 'menu-testata', 'menu-brina', 'menu-fine']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
+  for (const f of ['superfici', 'effetti', 'brinati', 'skin', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli', 'menu-testata', 'menu-brina', 'menu-fine']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
   for (const f of ['armi.bin', 'suoni.bin', 'brinati.bin', 'skin.bin', 'stanze.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
   for (const f of packed) files.get(f)![1] = gzipSync(files.get(f)![1], { level: 6 });
 
@@ -323,7 +324,8 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     if (seats.some(Boolean) && !clients.some(Boolean)) { tick++; return; }
     for (const c of clients) {
       if (!c) continue;
-      c.budget = Math.min(c.budget + 1, BURST);
+      // Un comando per tick, anche se il tick è vuoto: quelli in ritardo restano dovuti, o la coda non si smaltirebbe più.
+      c.budget = Math.min(c.budget + 1, QUEUE);
       let todo = c.len > 3 ? 2 : 1; // recupera piano se la coda si allunga
       while (todo-- > 0 && c.len > 0 && c.budget >= 1) {
         sim.command(c.id, c.buttons[c.head]!, c.yaws[c.head]!, c.pitches[c.head]!, c.views[c.head]!);
@@ -363,7 +365,11 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
   let timer: NodeJS.Timeout;
   const loop = () => {
     for (let n = 0; performance.now() >= next && n < 5; n++) { step(); next += STEP_MS; }
-    if (performance.now() - next > 250) next = performance.now(); // PC sospeso: non rincorrere
+    const behind = performance.now() - next;
+    if (behind > 250) { // PC sospeso: non si rincorre, ma chi giocava ha continuato e i suoi comandi valgono
+      for (const c of clients) if (c) c.budget = Math.min(c.budget + Math.round(behind / STEP_MS), QUEUE);
+      next = performance.now();
+    }
     timer = setTimeout(loop, Math.max(0, next - performance.now()));
   };
 

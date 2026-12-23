@@ -3,6 +3,8 @@ import { buildMap, type GameMap, type MapJson } from './mappa.ts';
 
 export const MAX_PLAYERS = 6;
 export const MAX_ENEMIES = 32;
+/** Ossa di un Brinato: le stesse di scripts/brinati.ts e crates/sim/src/foe_data.rs. */
+export const FOE_BONES = 21;
 export const MAX_GRENADES = 8;
 export const GRENADE_WORDS = 13;
 export const TICK_HZ = 60;
@@ -20,14 +22,14 @@ export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5,
 export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
-  OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, EXT: 26, SKY: 27, REFUSE: 28, CHANT: 29,
+  OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, SKY: 27, REFUSE: 28, CHANT: 29,
   THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35,
 } as const;
 export const MAX_DROPS = 4;
 export const DROP = { NONE: 0, INSTA: 1, AMMO: 2, DOUBLE: 3 } as const;
 /** Cosa si può usare: `what` in site.rs. */
-export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, EXT: 7, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11 } as const;
-export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'È scarico', 'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)'] as const;
+export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11 } as const;
+export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)'] as const;
 /** Oltre questa differenza di quota si è su due piani diversi. */
 export const SAME_FLOOR = 1.5;
 
@@ -48,17 +50,16 @@ export const P = {
   fix: 13, runOut: 14, queued: 15, alive: 16, running: 17, slot: 18, weapon: 19, mag: 21, reserve: 23, kwh: 25,
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
-  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49,
+  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50,
 } as const;
-export const PLAYER_WORDS = 50;
+export const PLAYER_WORDS = 51;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
-  zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, ext: 8, gift: 9, giftState: 10, giftT: 11, giftBy: 12, giftW: 13,
-  trapT: 15, trapWait: 18, switchT: 21, litAt: 29, clouds: 37, inverter: 53,
-  instaT: 54, doublePts: 55, dropsWave: 56, drops: 57,
+  zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
+  trapT: 14, trapWait: 17, switchT: 20, litAt: 28, inverter: 36,
+  instaT: 37, doublePts: 38, dropsWave: 39, drops: 40,
 } as const;
-export const SITE_WORDS = 77;
-export const CLOUDS = 4;
+export const SITE_WORDS = 60;
 export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12 } as const;
 export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi'] as const;
 export const EVENT_WORDS = 6;
@@ -72,8 +73,8 @@ const CFG = {
   economia: ['iniziale', 'colpo', 'uccisione', 'precisione', 'pannello', 'pannelloMassimo', 'tempoPannello'],
   cooperativa: ['tempoATerra', 'tempoRialzo', 'vitaRialzo', 'protezione', 'rialziDaSolo', 'attesaDaSolo', 'compenso'],
   sede: ['rata', 'scalaPerGiocatore', 'pacco', 'tempoPacco', 'attesaPacco', 'zoneAccese', 'zoneInTempesta', 'attesaQuadro', 'ogniTempesta', 'ritardoTempesta',
-    'richiamoLuce', 'camminoMassimo', 'trappola', 'attesaTrappola', 'durataLuminarie', 'durataAlbero', 'durataTapparella', 'durataNuvola', 'lentezzaNuvola', 'raggioNuvola',
-    'ogniEstintori', 'badgeSicurezza', 'badgeStraordinari', 'badgeManutentore', 'badgeContatori', 'rialzoRapido', 'ricaricaRapida', 'montaggioRapido', 'pannelloDuro'],
+    'richiamoLuce', 'camminoMassimo', 'trappola', 'attesaTrappola', 'durataLuminarie', 'durataAlbero', 'durataTapparella', 'velocitaRallentato',
+    'badgeSicurezza', 'badgeStraordinari', 'badgeManutentore', 'badgeContatori', 'rialzoRapido', 'ricaricaRapida', 'montaggioRapido', 'pannelloDuro'],
   granate: ['iniziali', 'massime', 'perOndata', 'costo', 'miccia', 'velocita', 'raggio', 'danno', 'raggioGiocatore', 'dannoGiocatore', 'tempoLancio'],
 } as const;
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
@@ -227,7 +228,7 @@ export class Sim {
     this.anim = {
       mats: f('mats', bodies * 11 * 16), colors: f('colors', bodies * 11 * 3), parts: u('parts', 1),
       lightMats: f('lightMats', MAX_ENEMIES * 9 * 16), lightColors: f('lightColors', MAX_ENEMIES * 9 * 3), lights: u('lights', 1),
-      boneMats: f('boneMats', MAX_ENEMIES * 11 * 12), pboneMats: f('pboneMats', MAX_PLAYERS * 11 * 12),
+      boneMats: f('boneMats', MAX_ENEMIES * FOE_BONES * 12), pboneMats: f('pboneMats', MAX_PLAYERS * 11 * 12),
       sil: f('sil', 12 * 4), silN: u('silN', 1), px: f('px', MAX_PLAYERS), pz: f('pz', MAX_PLAYERS), pyaw: f('pyaw', MAX_PLAYERS), ppitch: f('ppitch', MAX_PLAYERS), pshow: u('pshow', MAX_PLAYERS), pcolor: f('pcolor', MAX_PLAYERS * 3),
       py: f('py', MAX_PLAYERS), silY: f('silY', 12),
     };

@@ -1,4 +1,4 @@
-//! La sede: quote dei due piani, varchi, zone, batteria, pacco di Natale, badge, trappole, estintori.
+//! La sede: quote dei due piani, varchi, zone, batteria, pacco di Natale, badge, trappole.
 
 use crate::*;
 use std::f32::consts::TAU;
@@ -21,7 +21,6 @@ pub mod what {
     pub const SWITCH: u32 = 4;
     pub const BADGE: u32 = 5;
     pub const TRAP: u32 = 6;
-    pub const EXT: u32 = 7;
     pub const GIFT: u32 = 8;
     /// L'arma di sinistra o di destra nel pacco aperto.
     pub const TAKE: u32 = 9;
@@ -35,7 +34,6 @@ mod kind {
     pub const SWITCH: u32 = 2;
     pub const BADGE: u32 = 3;
     pub const TRAP: u32 = 4;
-    pub const EXT: u32 = 5;
     pub const GRENADE: u32 = 6;
     pub const INVERTER: u32 = 7;
 }
@@ -51,9 +49,8 @@ mod why {
     pub const DARK: u32 = 1;
     pub const WAIT: u32 = 2;
     pub const FULL: u32 = 3;
-    pub const EMPTY: u32 = 4;
-    pub const NO_GRID: u32 = 5;
-    pub const NO_INVERTER: u32 = 6;
+    pub const NO_GRID: u32 = 4;
+    pub const NO_INVERTER: u32 = 5;
 }
 
 pub mod trap {
@@ -218,7 +215,6 @@ pub fn reset(w: &mut World) {
     w.site.zones = 1;
     w.site.lit = 1;
     w.site.gates = gates;
-    w.site.ext = u32::MAX;
     w.site.gift = gift;
     w.tough = [0; MAX_OPENINGS];
     for o in &mut w.map.open[..w.map.n_open as usize] {
@@ -318,7 +314,6 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             kind::SWITCH => what::SWITCH,
             kind::BADGE => what::BADGE,
             kind::TRAP => what::TRAP,
-            kind::EXT => what::EXT,
             kind::GRENADE => what::GRENADE,
             kind::INVERTER => what::INVERTER,
             _ => continue,
@@ -449,18 +444,6 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
             } else if pay(w, i, p, c.k_trap as u32) {
                 spring(w, t, &q, i);
             }
-        }
-        what::EXT => {
-            if w.site.ext >> k & 1 == 0 {
-                refuse(w, i, p, why::EMPTY);
-                return;
-            }
-            w.site.ext &= !(1 << k);
-            let (s, co) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
-            let ahead = ray::map(&w.map, [p.x, p.y + 1.2, p.z], [-s, 0.0, -co], 2.6);
-            let old = (0..MAX_CLOUDS).min_by(|a, b| w.site.clouds[*a][3].total_cmp(&w.site.clouds[*b][3])).unwrap_or(0);
-            w.site.clouds[old] = [p.x - s * ahead, p.z - co * ahead, p.floor as f32, c.cloud_secs];
-            w.event(ev::EXT, k as u32, i as u32, p.x - s * ahead, p.y + 1.0, p.z - co * ahead);
         }
         what::GIFT => {
             if pay(w, i, p, c.k_gift as u32) {
@@ -710,19 +693,6 @@ pub fn tick(w: &mut World) {
             }
         }
     }
-    for k in 0..MAX_CLOUDS {
-        let c = &mut w.site.clouds[k];
-        if c[3] <= 0.0 {
-            continue;
-        }
-        c[3] = (c[3] - DT).max(0.0);
-        let c = *c;
-        for e in 0..MAX_ENEMIES {
-            if w.en.floor[e] == c[2] as u32 && (w.en.x[e] - c[0]).hypot(w.en.z[e] - c[1]) < w.cfg.cloud_r {
-                w.en.slow[e] = w.en.slow[e].max(0.2);
-            }
-        }
-    }
     if w.site.gift_state != 0 {
         w.site.gift_t -= DT;
         if w.site.gift_t <= 0.0 {
@@ -765,9 +735,6 @@ pub fn wave_begun(w: &mut World) {
     w.site.double_pts = 0;
     w.site.drops_wave = 0;
     refresh_gates(w);
-    if w.m.wave > 1 && (w.m.wave - 1).is_multiple_of(w.cfg.ext_every as u32) {
-        w.site.ext = u32::MAX;
-    }
 }
 
 /// Peso di un ingresso: il calore delle zone accese attira.
@@ -813,10 +780,10 @@ mod tests {
         w.map.n_gates = 1;
         w.map.zone_cost[1] = 1000.0;
         w.map.n_racks = 0;
-        for (k, (kind, arg)) in [(kind::MAIN, 0), (kind::SWITCH, 0), (kind::SWITCH, 1), (kind::BADGE, 1), (kind::TRAP, 1), (5, 0)].into_iter().enumerate() {
+        for (k, (kind, arg)) in [(kind::MAIN, 0), (kind::SWITCH, 0), (kind::SWITCH, 1), (kind::BADGE, 1), (kind::TRAP, 1)].into_iter().enumerate() {
             w.map.points[k] = Point { x: 10.2, z: 10.5 + k as f32 * 1.6, floor: 0, kind, arg, room: 0 };
         }
-        w.map.n_points = 6;
+        w.map.n_points = 5;
         w.map.gifts[0] = GiftSpot { x: 19.8, z: 12.0, nx: -1.0, nz: 0.0, floor: 0, zone: 0 };
         w.map.n_gifts = 1;
         w.nav.build(&w.map);
@@ -1005,13 +972,33 @@ mod tests {
         let mut w = two_floors();
         point(&mut w, 2);
         assert_eq!((seen(&mut w, ev::REFUSE), w.site.lit), (1, 1), "prima serve il quadro generale");
+
+        // Il quadro e le zone dalla 2 in su aspettano l'inverter, che accende da solo la zona 1.
+        let refused = |w: &mut World| {
+            let why: Vec<u32> = w.events[..w.event_n as usize].iter().filter(|e| e.kind == ev::REFUSE).map(|e| e.b).collect();
+            w.event_n = 0;
+            why
+        };
+        point(&mut w, 0);
+        assert_eq!((w.site.grid, refused(&mut w)), (0, vec![why::NO_INVERTER]), "il quadro non parte senza inverter");
+        let mut p = w.players[0];
+        flip(&mut w, 0, &mut p, 2);
+        assert_eq!((w.site.lit, refused(&mut w)), (1, vec![why::NO_INVERTER]));
+        w.map.points[5] = Point { x: 12.0, z: 19.8, floor: 0, kind: kind::INVERTER, arg: 0, room: 0 };
+        w.map.n_points = 6;
+        press(&mut w, 12.0, 19.1, TAU / 2.0);
+        assert_eq!((w.site.inverter, w.site.lit, seen(&mut w, ev::INVERTER)), (1, 3, 1));
+
         point(&mut w, 0);
         assert_eq!((w.site.grid, seen(&mut w, ev::GRID)), (1, 1));
         point(&mut w, 2);
-        assert_eq!(w.site.lit, 3);
+        assert_eq!(w.site.lit, 1, "l'interruttore spegne la zona accesa dall'inverter");
         w.event_n = 0;
         point(&mut w, 2);
-        assert_eq!((w.site.lit, seen(&mut w, ev::REFUSE)), (3, 1), "venti secondi tra un cambio e l'altro");
+        assert_eq!((w.site.lit, refused(&mut w)), (1, vec![why::WAIT]), "venti secondi tra un cambio e l'altro");
+        wait(&mut w, 20.1);
+        point(&mut w, 2);
+        assert_eq!(w.site.lit, 3);
         w.m.tick += 1;
         power(&mut w, 4, true, 0);
         w.m.tick += 1;
@@ -1082,7 +1069,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tree_stuns_and_an_extinguisher_works_once() {
+    fn the_tree_stuns_and_must_recharge() {
         let mut w = two_floors();
         w.players[0].kwh = 2000;
         w.en.state[0] = st::CHASE;
@@ -1091,18 +1078,6 @@ mod tests {
         assert_eq!((w.en.stagger[0], w.players[0].kwh), (6.0, 1200));
         point(&mut w, 4);
         assert_eq!((w.players[0].kwh, seen(&mut w, ev::REFUSE)), (1200, 1), "deve ricaricarsi");
-        (w.en.x[0], w.en.z[0]) = (12.0, 18.5);
-        point(&mut w, 5);
-        w.site.clouds[0][0] = 12.0;
-        w.site.clouds[0][1] = 18.5;
-        wait(&mut w, 0.1);
-        assert!(w.en.slow[0] > 0.0);
-        point(&mut w, 5);
-        assert_eq!(seen(&mut w, ev::REFUSE), 1);
-        w.m.wave = 5;
-        wave_begun(&mut w);
-        point(&mut w, 5);
-        assert_eq!(seen(&mut w, ev::EXT), 1, "ricaricato dopo quattro ondate");
     }
 
     #[test]
@@ -1137,6 +1112,7 @@ mod tests {
         w.players[1].alive = life::UP;
         w.m.phase = phase::WAVE;
         w.m.wave = 1;
+        (w.players[0].x, w.players[0].z) = (17.0, 15.5); // la partenza qui cade dentro il muro della scala
 
         // Insta-Kill: 30s, uccide un nemico da 1000 HP con un solo colpo di pistola.
         w.site.drops[0] = [w.players[0].x, w.players[0].y, w.players[0].z, 25.0, drop::INSTA as f32];
@@ -1176,8 +1152,9 @@ mod tests {
         enemy::remember(&mut w);
         w.players[0].cooldown = 0.0;
         w.players[0].prev = 0;
-        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: -3000, view: w.m.tick * 16 };
         player::step(&mut w, 0);
+        assert_eq!(w.shots[0].kind, 2, "al corpo: in testa vale di più");
         let gain = w.players[0].kwh - before;
         assert_eq!(gain, (w.cfg.k_hit + w.cfg.k_kill) as u32 * 2, "attesi punti doppi, got {gain}");
         wave_cleared(&mut w);

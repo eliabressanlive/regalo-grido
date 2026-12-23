@@ -106,6 +106,8 @@ const ONE = '#ffffff';
 /** Un ambiente in costruzione. `who`: a quale stanza appartiene una faccia (serve a muri e varchi). */
 export class Stage {
   readonly solid: Bucket; readonly cut: Bucket; readonly bulbs: number[]; readonly volumes: number[][];
+  /** Ingombro dei ritagli appesi o posati: serve solo ai controlli, non fa ombra. */
+  readonly cards: number[][] = [];
   readonly #m = [new Matrix4()];
   who: ((p: Vector3, n: Vector3) => { solid: Bucket; room: number; back: number } | null) | null = null;
   room: number;
@@ -168,12 +170,13 @@ export class Stage {
 
   /** Un ritaglio del foglio: centro, larghezza, altezza; guarda verso +z locale. `bow`: quanto si incurva in avanti. */
   card(cell: Cell, w: number, h: number, x: number, y: number, z: number, o: Look & { c?: string; bow?: number; part?: [number, number, number, number]; flip?: boolean } = {}): this {
-    const m = this.#local(x, y, z, o), nm = new Matrix3().getNormalMatrix(m), [cx, cy, cw, ch] = CELLS[cell], [u0, v0, u1, v1] = o.part ?? [0, 0, 1, 1], kind = o.k ?? K.dipinto, tint = enc(o.c ?? ONE, kind === K.dipinto ? 0 : (o.e ?? 1) / 4), n = o.bow ? 4 : 1, at = this.cut.own.length;
+    const m = this.#local(x, y, z, o), nm = new Matrix3().getNormalMatrix(m), [cx, cy, cw, ch] = CELLS[cell], [u0, v0, u1, v1] = o.part ?? [0, 0, 1, 1], kind = o.k ?? K.dipinto, tint = enc(o.c ?? ONE, kind === K.dipinto ? 0 : (o.e ?? 1) / 4), n = o.bow ? 4 : 1, at = this.cut.own.length, q0 = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
     for (let i = 0; i <= n; i++) for (const b of [0, 1]) {
       const t = i / n, s = t * 2 - 1, u = o.flip ? 1 - t : t, z1 = o.bow ? o.bow * (1 - s * s) : 0;
       const N = new Vector3(o.bow ? (2 * o.bow * s) / (w / 2) : 0, 0, 1).applyMatrix3(nm).normalize();
       this.cut.vert(new Vector3((s * w) / 2, (b - 0.5) * h, z1).applyMatrix4(m), N, tint, (cx + 1 + (u0 + (u1 - u0) * u) * (cw - 2)) / SHEET, (cy + 1 + (v1 - (v1 - v0) * b) * (ch - 2)) / SHEET_H, [0, kind, this.room, this.room]);
     }
+    if (!this.shell) { this.cut.pos.slice(at * 3).forEach((p, i) => { q0[i % 3] = Math.min(q0[i % 3]!, p); q0[(i % 3) + 3] = Math.max(q0[(i % 3) + 3]!, p); }); this.cards.push(q0); }
     for (let i = 0; i < n; i++) { const q = at + i * 2; this.cut.idx.push(q, q + 2, q + 3, q, q + 3, q + 1); }
     return this;
   }

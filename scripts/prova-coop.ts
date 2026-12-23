@@ -120,7 +120,7 @@ try {
   sim.site[S.grid] = 1;
   sim.site[S.lit] = 0b1000001;
   await sleep(150);
-  for (const x of [a, b, c, d, e, f]) for (const w of [S.zones, S.lit, S.gates, S.due, S.grid, S.gift, S.giftState, S.ext]) assert.equal(x.sim.site[w], sim.site[w], `sede diversa per ${x.id}, parola ${w}`);
+  for (const x of [a, b, c, d, e, f]) for (const w of [S.zones, S.lit, S.gates, S.due, S.grid, S.gift, S.giftState]) assert.equal(x.sim.site[w], sim.site[w], `sede diversa per ${x.id}, parola ${w}`);
   assert.ok(SITE_WORDS > 40);
   const at = ((c.ring.len - 1) % SnapRing.SIZE) * MAX_PLAYERS + d.id;
   assert.equal(c.ring.pY[at], 4, 'chi è di sopra si vede di sopra');

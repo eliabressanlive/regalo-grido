@@ -31,7 +31,7 @@ export const DOOR_H = 2.35;
 export const SILL_H = 0.95;
 
 /** Tipi di punto, nell'ordine di `kind` in site.rs. */
-export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, estintore: 5, granate: 6, inverter: 7 } as const;
+export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, granate: 6, inverter: 7 } as const;
 export const BADGES = ['sicurezza', 'straordinari', 'manutentore', 'contatori'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
@@ -53,6 +53,8 @@ export interface Point extends Spot { kind: number; arg: number }
 export interface Sign { text: string; x: number; y: number; z: number; nx: number; nz: number; size: number; gate?: number; when?: boolean }
 export interface GameMap {
   rooms: Room[]; boxes: Box[]; portals: Portal[]; openings: Opening[]; gates: Gate[]; racks: Rack[]; points: Point[]; gifts: Spot[]; signs: Sign[];
+  /** Solo scenografia: appesi alla parete, non si usano e il core non li conosce. */
+  extinguishers: Spot[];
   zones: { id: string; nome: string; costo: number }[];
   spawns: [number, number][]; tree: [number, number];
   /** x1, z1, x2, z2, linea tra le due rampe, inizio del pianerottolo. */
@@ -71,9 +73,10 @@ export function buildMap(j: MapJson): GameMap {
     x1: s.r[0]! * k, z1: s.r[1]! * k, x2: s.r[2]! * k, z2: s.r[3]! * k,
   }));
   if (rooms.some((r, i) => r.over >= 0 && rooms.slice(i).some((q) => q.over < 0))) throw new Error('mappa.json: i vuoti vanno in fondo alle stanze');
+  for (const [i, a] of rooms.entries()) for (const b of rooms.slice(i + 1)) if (a.floor === b.floor && Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 0.01 && Math.min(a.z2, b.z2) - Math.max(a.z1, b.z1) > 0.01) throw new Error(`mappa.json: ${a.id} e ${b.id} si sovrappongono`);
   const v0 = j.scale.vano.map((n) => n * k), hole = rooms.find((r) => r.over >= 0 && j.stanze[r.over]!.id === 'T12')!;
   const map: GameMap = {
-    rooms, zones, boxes: [], portals: [], openings: [], gates: [], racks: [], points: [], gifts: [], signs: [],
+    rooms, zones, boxes: [], portals: [], openings: [], gates: [], racks: [], points: [], gifts: [], signs: [], extinguishers: [],
     spawns: j.partenze.map(([x, z]) => [x! * k, z! * k]), tree: [j.arredi.albero[0]! * k, j.arredi.albero[1]! * k],
     stairs: [v0[0]!, v0[1]!, v0[2]!, v0[3]!, ((j.scale.rampe[0]!.r[1]! + j.scale.rampe[2]!.r[3]!) / 2) * k, j.scale.rampe[1]!.r[0]! * k],
     hole: [hole.x1, hole.z1, hole.x2, hole.z2],
@@ -247,6 +250,7 @@ export function buildMap(j: MapJson): GameMap {
   };
   for (const r of j.rastrelliere) map.racks.push({ ...spot(r), arma: r.arma });
   for (const q of j.punti) {
+    if (q.tipo === 'estintore') { map.extinguishers.push(spot(q)); continue; }
     const kind = POINT[q.tipo as keyof typeof POINT];
     const arg = q.tipo === 'quadro' ? zoneAt(q.che!) : q.tipo === 'timbratrice' ? BADGES.indexOf(q.che as 'sicurezza') + 1 : q.tipo === 'trappola' ? TRAPS.indexOf(q.che as 'albero') : 0;
     if (!kind || arg < 0 || (q.tipo === 'timbratrice' && arg === 0)) throw new Error(`mappa.json: punto sconosciuto ${q.tipo} ${q.che}`);

@@ -152,6 +152,19 @@ try {
   assert.ok(a.snaps / SECONDS > 27 && b.snaps / SECONDS > 27, 'servono circa 30 snapshot al secondo');
   assert.ok(cheatPath / SECONDS < 4.2 * 1.1, 'mandare più comandi non deve far correre di più');
   assert.ok(st.tickMs.p99 < 4, 'tick p99 oltre 4 ms');
+
+  // Il server resta fermo 0,7 s mentre si continua a giocare: nessun comando va perso e il ritardo non resta.
+  const jam = performance.now();
+  while (performance.now() - jam < 700);
+  for (let k = 0; k < 120; k++) {
+    for (let n = k === 0 ? 42 : 1; n > 0; n--) for (const x of [a, b]) x.command(BTN.FWD, (x.seq * 180) & 0xffff);
+    await sleep(1000 / TICK_HZ);
+  }
+  await sleep(400);
+  const queued = server.stats().giocatori.filter((g) => g.id !== cheat.id).map((g) => g.coda);
+  console.log('dopo un blocco di 0,7 s:', { diversi: a.mismatches + b.mismatches, coda: queued, eseguiti: [a.ring.ack - a.seq, b.ring.ack - b.seq] });
+  assert.equal(a.mismatches + b.mismatches, 0, 'un blocco del server non deve far perdere comandi');
+  assert.ok(Math.max(...queued) <= 3, 'dopo un blocco la coda deve smaltirsi');
   for (const x of [a, b, cheat]) x.close();
   console.log('PROVA DI RETE SUPERATA');
 } catch (e) {

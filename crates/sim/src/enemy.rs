@@ -199,10 +199,11 @@ fn fall(w: &mut World, i: usize) {
     let c = w.cfg;
     let p = &mut w.players[i];
     p.alive = life::DOWN;
+    p.life_at = w.m.tick + 1;
     p.auto = (alone && p.lives > 0) as u32;
     p.lives -= p.auto;
     p.down = if p.auto != 0 { c.solo_secs } else { c.down_secs };
-    (p.vx, p.vz, p.running, p.run_out, p.fix, p.helping, p.help, p.help_t) = (0.0, 0.0, 0, 0.0, 0.0, 0, 0.0, 0.0);
+    (p.fix, p.helping, p.help, p.help_t) = (0.0, 0, 0.0, 0.0); // lo slancio finisce in `player::step`
     p.burst = 0;
     if let Some(last) = p.badges.iter().rposition(|b| *b != 0) {
         p.badges[last] = 0;
@@ -228,6 +229,7 @@ pub fn rise(w: &mut World, i: usize, by: u32) {
     let c = w.cfg;
     let p = &mut w.players[i];
     p.alive = life::UP;
+    p.life_at = w.m.tick + 1;
     p.hp = c.aid_hp;
     p.heal = c.heal_wait;
     p.safe = c.safe_secs;
@@ -778,7 +780,7 @@ fn chase(w: &mut World, e: usize) {
         uz = nz / l;
     }
     let boost = if w.en.buff[e] > 0.0 { 1.28 } else { 1.0 };
-    let slow_mult = if w.en.slow[e] > 0.0 { w.cfg.cloud_slow } else { 1.0 };
+    let slow_mult = if w.en.slow[e] > 0.0 { w.cfg.slowed } else { 1.0 };
     let s = (w.en.speed[e] * boost).min(6.05) * slow_mult;
     face(w, e, ux, uz);
     drive(w, e, ux * s, uz * s, 9.0);

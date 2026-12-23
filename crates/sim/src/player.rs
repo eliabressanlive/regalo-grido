@@ -6,8 +6,10 @@ use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 pub const SWAP_SECS: f32 = 0.45;
 /// Un clic arrivato poco prima che l'arma sia pronta vale lo stesso.
 const CLICK_MEMORY: f32 = 0.12;
-/// Riavvolgimento massimo: 200 ms.
+/// Riavvolgimento massimo per colpire: 200 ms.
 const MAX_REWIND: u32 = 12;
+/// Per camminare tra i Brinati vale invece tutta la storia: il client ha urtato quelli che vedeva, anche se il comando arriva tardi.
+const MAX_WALK_REWIND: u32 = HISTORY as u32 - 2;
 pub const USE_RANGE: f32 = 1.7;
 /// Tiene vivo il rialzo tra un comando e l'altro, anche se la rete ne perde qualcuno.
 const AID_MEMORY: f32 = 0.25;
@@ -24,13 +26,13 @@ pub fn step(w: &mut World, i: usize) {
         return;
     }
     if w.m.authority != 0 {
-        rewind(w, cmd.view);
+        rewind(w, cmd.view, MAX_WALK_REWIND);
     }
     let b = cmd.buttons;
     let pressed = b & !p.prev;
     p.prev = b;
 
-    if p.alive == life::UP {
+    if on_foot(w, &p, cmd.view) {
         // Uno per pressione: tenere il tasto non fa rimbalzare. Chi rialza un collega resta dov'è.
         if pressed & btn::JUMP != 0 && p.air == 0 && p.helping == 0 && p.stamina >= w.cfg.jump_cost {
             p.vy = (2.0 * site::GRAVITY * w.cfg.jump_h).sqrt();
@@ -38,10 +40,23 @@ pub fn step(w: &mut World, i: usize) {
             p.air = 1;
         }
         walk(w, &mut p, b);
+    } else {
+        (p.vx, p.vz, p.running, p.run_out) = (0.0, 0.0, 0, 0.0);
     }
     site::stand(&w.map, &mut p);
+    if w.m.authority != 0 && cmd.view < w.m.tick.saturating_sub(MAX_REWIND) * 16 {
+        rewind(w, cmd.view, MAX_REWIND);
+    }
     act(w, i, &mut p, b, pressed);
     w.players[i] = p;
+}
+
+/// Cadute e rialzi li decide il server, e il client li scopre con comandi già in volo. Per il movimento valgono quindi
+/// da quando il comando li vede: chi cade fa ancora quei passi, chi è rialzato li aspetta, e la previsione non sbaglia.
+/// Il server concede al massimo mezzo secondo.
+fn on_foot(w: &World, p: &Player, view: u32) -> bool {
+    let unseen = view < p.life_at * 16 && (w.m.authority == 0 || w.m.tick < p.life_at + HISTORY as u32);
+    (p.alive == life::UP) != unseen
 }
 
 fn walk(w: &World, p: &mut Player, b: u32) {
@@ -554,9 +569,9 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
 }
 
 /// Riporta la vista dei nemici all'istante mostrato a chi comanda.
-fn rewind(w: &mut World, view: u32) {
+fn rewind(w: &mut World, view: u32, most: u32) {
     let now = w.m.tick;
-    let view = view.clamp(now.saturating_sub(MAX_REWIND) * 16, now * 16);
+    let view = view.clamp(now.saturating_sub(most) * 16, now * 16);
     // Il client interpola tra snapshot, che escono nei tick pari: qui si fa lo stesso.
     let a = (view >> 4) & !1;
     let b = if a + 2 > now { a } else { a + 2 };
@@ -758,7 +773,44 @@ mod tests {
         };
         assert!(shoot(100 * 16) >= 2, "10 tick fa era davanti al mirino");
         assert!(shoot(110 * 16) < 2, "adesso non più");
-        assert!(shoot(5 * 16) < 2, "nessuno torna indietro di oltre 200 ms");
+        // Al tick 98 non c'era ancora: il client lo mostra già dove compare al 100, quindi lì si colpisce.
+        assert!(shoot(99 * 16) >= 2, "appena comparso, ma già sullo schermo");
+
+        // Il limite: 12 tick, cioè 200 ms. Davanti al mirino fino al tick `last`, poi di lato.
+        let late = |last: u32, view: u32| {
+            let mut w = ready();
+            for t in 80..=110u32 {
+                w.m.tick = t;
+                put_enemy(&mut w, 0, if t <= last { 15.0 } else { 17.0 }, 13.0, 90.0);
+            }
+            w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: -900, view };
+            step(&mut w, 0);
+            w.shots[0].kind
+        };
+        assert!(late(98, 98 * 16) >= 2, "200 ms esatti valgono ancora");
+        for view in [98 * 16, 96 * 16, 80 * 16, 5 * 16, 0] {
+            assert!(late(97, view) < 2, "nessuno torna indietro di oltre 200 ms: vista {view}");
+        }
+    }
+
+    #[test]
+    fn a_slowing_weapon_halves_the_pace() {
+        let walked = |slow: f32| {
+            let mut w = ready();
+            w.weapons[1].slow = slow;
+            w.m.phase = phase::WAVE;
+            put_enemy(&mut w, 0, 15.0, 11.0, 1000.0);
+            w.en.speed[0] = 2.0;
+            w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: -900, view: w.m.tick * 16 };
+            step(&mut w, 0);
+            assert!(w.shots[0].kind >= 2);
+            for _ in 0..60 {
+                enemy::tick(&mut w);
+            }
+            w.en.z[0] - 11.0
+        };
+        let (free, slowed) = (walked(0.0), walked(1.5));
+        assert!(free > 1.5 && (slowed / free - 0.5).abs() < 0.02, "{slowed} contro {free}");
     }
 
     #[test]
@@ -873,6 +925,7 @@ mod tests {
         w.players[1].x = 17.0;
         knock_down(&mut w, 0);
         let (x, z) = (w.players[0].x, w.players[0].z);
+        w.cmd[0].view = (w.m.tick + 1) * 16;
         w.cmd[0].buttons = btn::FWD | btn::SPRINT;
         for _ in 0..30 {
             step(&mut w, 0);
@@ -895,6 +948,90 @@ mod tests {
         assert_eq!(w.m.phase, phase::WAVE, "l'altro è ancora in piedi");
         enemy::begin_wave(&mut w, 3);
         assert_eq!((w.players[0].alive, w.players[0].weapon), (life::UP, [1, 0]));
+    }
+
+    /// Il client scopre cadute e rialzi con comandi già in volo: ripetendoli deve ritrovarsi dov'era.
+    #[test]
+    fn falling_and_rising_never_surprise_the_prediction() {
+        const LAG: usize = 4; // passi tra il comando e il server, e tra il server e lo snapshot
+        let (mut server, mut client) = (pair(), pair());
+        client.m.authority = 0;
+        server.players[1].x = 17.0;
+        let (mut cmds, mut states) = (Vec::<Cmd>::new(), Vec::<(u32, usize, Player)>::new());
+        let (mut stopped, mut moved) = (0, 0);
+        for t in 0..400usize {
+            if t >= LAG {
+                let (tick, ack, own) = states[t - LAG];
+                let old = (client.players[0].x, client.players[0].z);
+                client.players[0] = own;
+                for c in &cmds[ack..] {
+                    client.cmd[0] = *c;
+                    step(&mut client, 0);
+                }
+                let now = (client.players[0].x, client.players[0].z);
+                assert!(t == LAG || (now.0 - old.0).hypot(now.1 - old.1) < 1e-5, "passo {t}: da {old:?} a {now:?}");
+                // Gira in tondo a scatti. Lo snapshot appena arrivato è il massimo che può mostrare.
+                let c = Cmd { buttons: btn::FWD | if t % 50 < 25 { btn::SPRINT } else { 0 }, yaw: (t as u32 * 900) & 0xffff, pitch: 0, view: tick * 16 };
+                cmds.push(c);
+                client.cmd[0] = c;
+                step(&mut client, 0);
+            }
+            if t >= 2 * LAG {
+                let was = (server.players[0].x, server.players[0].z);
+                server.cmd[0] = cmds[t - 2 * LAG];
+                step(&mut server, 0);
+                let still = was == (server.players[0].x, server.players[0].z);
+                stopped += (still && (150..250).contains(&t)) as u32;
+                moved += (!still && t >= 250) as u32;
+            }
+            if t == 130 {
+                let (x, z) = (server.players[0].x, server.players[0].z);
+                enemy::strike_dmg(&mut server, 0, x, z, 1e6);
+                assert_eq!(server.players[0].alive, life::DOWN);
+            }
+            if t == 230 {
+                enemy::rise(&mut server, 0, 1);
+            }
+            enemy::tick(&mut server);
+            states.push((server.m.tick, (t + 1).saturating_sub(2 * LAG), server.players[0]));
+        }
+        assert!(stopped > 75, "a terra si sta fermi: {stopped}");
+        assert!(moved > 100, "rialzati si cammina: {moved}");
+    }
+
+    /// Un comando arrivato tardi urta i Brinati dov'erano sullo schermo, ma non può colpirli oltre i 200 ms.
+    #[test]
+    fn a_late_step_bumps_into_what_was_on_screen() {
+        let walk_at = |now: u32| {
+            let mut w = ready();
+            (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+            for t in 100..=now {
+                w.m.tick = t;
+                put_enemy(&mut w, 0, 15.1 + (t - 100) as f32 * 0.1, 14.6, 90.0);
+            }
+            w.cmd[0] = Cmd { buttons: btn::FWD, yaw: 0, pitch: 0, view: 102 * 16 };
+            step(&mut w, 0);
+            ((w.players[0].x, w.players[0].z), w.view.x[0])
+        };
+        let (on_time, late) = (walk_at(104), walk_at(125));
+        assert!(on_time.0.0 < 15.0, "l'urto sposta");
+        assert_eq!(on_time.0, late.0);
+        assert!((late.1 - 16.4).abs() < 0.01, "per i colpi la vista è di 12 tick fa: {}", late.1);
+    }
+
+    /// Un comando che dice di non aver visto la caduta non fa strisciare per sempre.
+    #[test]
+    fn an_old_view_does_not_keep_the_fallen_walking() {
+        let mut w = pair();
+        w.players[1].x = 17.0;
+        knock_down(&mut w, 0);
+        w.m.tick += HISTORY as u32 + 1;
+        let (x, z) = (w.players[0].x, w.players[0].z);
+        w.cmd[0] = Cmd { buttons: btn::FWD, yaw: 0, pitch: 0, view: 0 };
+        for _ in 0..30 {
+            step(&mut w, 0);
+        }
+        assert_eq!((w.players[0].x, w.players[0].z), (x, z));
     }
 
     #[test]

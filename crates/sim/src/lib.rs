@@ -5,7 +5,9 @@
 //! con lo stesso ordine di `FIELDS` in packages/sim/sim.ts.
 
 mod anim;
+mod brinati;
 mod enemy;
+mod foe_data;
 mod grenade;
 mod nav;
 mod player;
@@ -26,7 +28,6 @@ pub const MAX_ROOMS: usize = 40;
 pub const MAX_GATES: usize = 32;
 pub const MAX_POINTS: usize = 32;
 pub const MAX_GIFTS: usize = 20;
-pub const MAX_CLOUDS: usize = 4;
 pub const MAX_DROPS: usize = 4;
 pub const MAX_GRENADES: usize = 8;
 /// Altezza di un piano.
@@ -130,7 +131,6 @@ pub mod ev {
     pub const TAKE: u32 = 23; // a giocatore, b arma
     pub const BADGE: u32 = 24; // a giocatore, b badge
     pub const TRAP: u32 = 25; // a trappola, b giocatore
-    pub const EXT: u32 = 26; // a estintore, b giocatore
     pub const SKY: u32 = 27; // a ingresso: un lucernario cede
     pub const REFUSE: u32 = 28; // a giocatore, b motivo (site::why)
     pub const CHANT: u32 = 29; // a nemico: lo Zampognaro suona
@@ -222,10 +222,8 @@ pub struct Cfg {
     pub k_trap: f32,
     pub trap_wait: f32,
     pub trap_secs: [f32; 3],
-    pub cloud_secs: f32,
-    pub cloud_slow: f32,
-    pub cloud_r: f32,
-    pub ext_every: f32,
+    /// Quanta velocità resta a chi è rallentato da un'arma.
+    pub slowed: f32,
     pub k_badge: [f32; 4],
     pub aid_fast: f32,
     pub reload_fast: f32,
@@ -336,7 +334,7 @@ pub struct Gate {
     pub shutter: u32,
 }
 
-/// Quadri, timbratrici, trappole, estintori.
+/// Quadri, timbratrici, trappole, granate, inverter.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Point {
@@ -497,6 +495,8 @@ pub struct Player {
     pub grenades: u32,
     pub cook: f32,
     pub throw_t: f32,
+    /// Tick da cui vale l'ultima caduta o l'ultimo rialzo: vedi `player::on_foot`.
+    pub life_at: u32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -515,8 +515,6 @@ pub struct Site {
     /// 0 no, 1 in arrivo, 2 in corso.
     pub storm: u32,
     pub storm_t: f32,
-    /// Estintori carichi.
-    pub ext: u32,
     /// Posto del pacco; 0 chiuso, 1 si apre, 2 aperto per chi ha pagato, 3 avanza un'arma per gli altri.
     pub gift: u32,
     pub gift_state: u32,
@@ -529,8 +527,6 @@ pub struct Site {
     pub switch_t: [f32; MAX_ZONES],
     /// Ordine di accensione: si spegne la più vecchia.
     pub lit_at: [u32; MAX_ZONES],
-    /// x, z, piano, secondi rimasti.
-    pub clouds: [[f32; 4]; MAX_CLOUDS],
     /// Inverter FV nell'Ala ovest (T1 IT) attivo: sblocca il Quadro generale e l'Ala est.
     pub inverter: u32,
     /// Secondi rimasti di Morte istantanea (0 = inattiva).
@@ -963,7 +959,7 @@ pub(crate) mod tests {
             down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
             instalment: 250.0, per_head: 500.0, k_gift: 900.0, gift_open: 1.5, gift_wait: 10.0, lit_max: 3.0, lit_storm: 2.0, switch_wait: 20.0,
             storm_every: 4.0, storm_late: 8.0, lit_pull: 2.0, far: 30.0, k_trap: 800.0, trap_wait: 45.0, trap_secs: [15.0, 6.0, 20.0],
-            cloud_secs: 6.0, cloud_slow: 0.5, cloud_r: 3.0, ext_every: 4.0, k_badge: [2000.0, 1800.0, 1500.0, 1500.0],
+            slowed: 0.5, k_badge: [2000.0, 1800.0, 1500.0, 1500.0],
             aid_fast: 0.5, reload_fast: 0.6, fix_fast: 0.5, tough: 2.0,
             grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
             grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,

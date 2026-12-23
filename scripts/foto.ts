@@ -114,8 +114,8 @@ try {
       console.log('pacco in', sim.map.rooms[g.room]!.id);
       await go(g.x + g.nx * 2.4, g.z + g.nz * 2.4, g.floor, Math.atan2(g.nx, g.nz), -0.2); await shot('pacco-chiuso');
       await go(g.x + g.nx * 1.2, g.z + g.nz * 1.2, g.floor, Math.atan2(g.nx, g.nz), -0.25); await use(); await sleep(1700); await shot('pacco-aperto');
-      const e = sim.map.points.find((q) => q.kind === 5)!;
-      await go(e.x + e.nx * 0.9, e.z + e.nz * 0.9, e.floor, Math.atan2(e.nx, e.nz)); await use(); await page.js('prova.guarda(' + (Math.atan2(e.nx, e.nz) + 0.4) + ')'); await sleep(200); await shot('estintore'); await go(e.x + e.nx * 5, e.z + e.nz * 5, e.floor, Math.atan2(e.nx, e.nz)); await shot('nuvola');
+      const e = sim.map.extinguishers[0]!;
+      await go(e.x + e.nx * 1.5, e.z + e.nz * 1.5, e.floor, Math.atan2(e.nx, e.nz), -0.2); await shot('estintore');
       const t = sim.map.points.find((q) => q.kind === 4 && q.arg === 1)!;
       await go(t.x + t.nx * 1, t.z + t.nz * 1, t.floor, Math.atan2(t.nx, t.nz)); await shot('trappola'); await use(); await go(25.6, 19.8, 0, 0, 0.1); await shot('scarica');
       sim.site[S.lit] = 0b1000011; const c = sim.map.points.find((q) => q.kind === 4 && q.arg === 0)!;
@@ -165,11 +165,14 @@ try {
     setEnemy(1, 1, cx, rowZ - 0.35, Math.PI, ST.LUNGE, 1);
     setEnemy(2, 2, cx + 1.3, rowZ, Math.PI, ST.CHANT, 0);
     await placePlayer(cx, rowZ + 2.95, 0, -0.05);
-    await sleep(300);
+    await sleep(1500); // chi c'era prima è andato in schegge: si aspetta che spariscano
     await shot('brinati-azione');
     // Primo piano Zampognaro frontale
     await placePlayer(cx + 1.3, rowZ + 2.3, 0, 0.02);
     await shot('zampognaro-closeup');
+    for (let e = 0; e < 3; e++) sim.enemies.state[e] = ST.FREE;
+    await sleep(420);
+    await shot('brinati-schegge');
   } else if (what === 'sagome') {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(400);

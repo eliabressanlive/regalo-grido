@@ -338,8 +338,8 @@ mod tests {
         let g_before = w.players[0].grenades;
         assert_eq!(g_before, 2);
 
-        // Cook for 0.5 s holding G.
-        w.cmd[0] = Cmd { buttons: btn::GRENADE, yaw: 0, pitch: 0, view: 0 };
+        // Cook for 0.5 s holding G, aiming low: thrown level it bounces back off the sill and stops 3.5 m short.
+        w.cmd[0] = Cmd { buttons: btn::GRENADE, yaw: 0, pitch: -5000, view: 0 };
         for _ in 0..30 {
             player::step(&mut w, 0);
         }
@@ -370,6 +370,21 @@ mod tests {
         assert!(saw_throw && saw_bounce && saw_boom, "throw={saw_throw} bounce={saw_bounce} boom={saw_boom}");
         assert_eq!(w.en.state[0], st::FREE, "il nemico deve essere eliminato dall'esplosione");
         assert_eq!(w.players[0].kwh - kwh_before, 58, "8 colpo + 50 uccisione");
+    }
+
+    #[test]
+    fn the_blast_fades_with_distance_and_stops_at_its_radius() {
+        let mut w = ready();
+        // Alla quota del busto (1 m), così la distanza è solo quella in pianta.
+        for (e, d) in [1.0f32, 3.5, 5.2].into_iter().enumerate() {
+            w.en.state[e] = st::CHASE;
+            (w.en.x[e], w.en.z[e], w.en.hp[e], w.en.max[e]) = (11.0 + d, 12.0, 300.0, 300.0);
+        }
+        detonate(&mut w, 0, 11.0, 0.85, 12.0);
+        assert_eq!(w.en.state[0], st::FREE, "a 1 m: 357 danni");
+        assert_eq!(w.en.state[1], st::CHASE);
+        assert!((w.en.hp[1] - 100.5).abs() < 0.1, "a 3,5 m: 199,5 danni, resta {}", w.en.hp[1]);
+        assert_eq!(w.en.hp[2], 300.0, "oltre 5 m niente");
     }
 
     #[test]

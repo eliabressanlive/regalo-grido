@@ -11,7 +11,8 @@ import {
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Net } from './net.ts';
-import { loadBrinati, loadSkins, View } from './scene.ts';
+import { loadBrinati } from './brinati.ts';
+import { loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
 import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
 
@@ -698,17 +699,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       }
       const ek = sim.view.kind[e]!;
       if (sim.view.state[e]) { fallen[e] = sim.view.gen[e]!; x = sim.view.x[e]!; y = sim.view.y[e]!; z = sim.view.z[e]!; } else y -= 1;
-      // Si frantuma: ghiaccio e lampadine, niente sangue. Varianti visive per categoria.
-      if (ek === 2) {
-        view.burst(x, y + 1.15, z, 36, 4.8, 0.085, 0.52, 0.72, 0.86, 1.8);
-        view.burst(x, y + 1.3, z, 12, 4.6, 0.04, 1.9, 0.88, 0.25, 1.6);
-      } else if (ek === 1) {
-        view.burst(x, y + 0.9, z, 24, 4.6, 0.06, 0.72, 0.94, 1.12, 1.4);
-        view.burst(x, y + 1.1, z, 6, 4.2, 0.028, 0.5, 1.1, 1.6, 1.2);
-      } else {
-        view.burst(x, y + 1, z, 26, 4.2, 0.07, 0.6, 0.78, 0.88, 1.6);
-        view.burst(x, y + 1.2, z, 5, 4, 0.03, 1.8, 0.7, 0.2, 1.4);
-      }
+      // Congela e va in frantumi da solo (vedi brinati.ts): ghiaccio, niente sangue.
       if (mine) { hud.hit('uccisione'); sound.flat('uccisione', ek === 2 ? 0.68 : 0.55, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary); }
       else sound.at('uccisione', x, y, z, ek === 2 ? 0.75 : 0.6, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary);
       break;
@@ -743,8 +734,8 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     }
     case EV.CHANT:
       sound.at('zampogna_canto', x, y, z, 1, 0.94 + Math.random() * 0.12, true, 38);
-      view.burst(x, y, z, 18, 2.8, 0.04, 1.6, 0.82, 0.25, 1.1);
-      view.puff(x, y - 0.3, z, 0.9, 0.95, 0.72, 0.42, 0.35, 1.0);
+      view.burst(x, y, z, 18, 2.8, 0.03, 1.1, 0.5, 1.7, 1.1);
+      view.puff(x, y - 0.3, z, 0.9, 0.78, 0.62, 1, 0.35, 1.0);
       break;
     case EV.BUY: if (mine) sound.flat('compra', 0.7); break;
     case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
@@ -767,7 +758,6 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.TAKE: { const w = config.armi[b - 1]!.nome; if (mine) { sound.flat('compra', 0.7); hud.note(w, 2); } else { sound.at('compra', x, y, z, 0.7); hud.note(`${mateName(a)} prende: ${w}`, 2); } break; }
     case EV.BADGE: if (mine) { sound.flat('timbro', 0.8); hud.note(`${BADGE_NAMES[b]}: ${BADGE_WHAT[b]}`, 4); } else sound.at('timbro', x, y, z, 0.8); break;
     case EV.TRAP: sound.at(a === 2 ? 'tapparella' : 'scarica', x, y, z, 1, 1, true); hud.note(TRAP_NAMES[a]!, 2); break;
-    case EV.EXT: sound.at('estintore', x, y, z, 0.9, vary, true); view.burst(x, y, z, 24, 3, 0.05, 0.7, 0.78, 0.84, 1.3); break;
     case EV.SKY: sound.at('scricchiolio', x, FLOOR_H + 3.5, z, 1, vary, true); view.burst(x, FLOOR_H * 2 - 0.3, z, 16, 2, 0.05, 0.6, 0.75, 0.82, 1.6); break;
     case EV.THROW: if (!mine) sound.at('lancio', x, y, z, 0.7, vary); break;
     case EV.BOUNCE: sound.at('rimbalzo', x, y, z, 0.65, 0.9 + Math.random() * 0.25); break;
@@ -956,7 +946,6 @@ function useText(): string {
       const wait = siteF[S.trapWait + point!.arg]!, name = TRAP_NAMES[point!.arg]!;
       return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `${uk}: ${name}, ${SEDE.trappola} kWh`;
     }
-    case USE.EXT: return site[S.ext]! >>> k & 1 ? `${uk}: svuota l'estintore` : 'Estintore scarico';
     case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `${uk}: Palline esplosive (${config.gioco.granate.massime}), ${config.gioco.granate.costo} kWh` : '';
     case USE.GIFT: return `${uk}: apri il pacco, ${SEDE.pacco} kWh`;
     case USE.TAKE: {

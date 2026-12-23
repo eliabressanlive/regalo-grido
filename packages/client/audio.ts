@@ -41,7 +41,6 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     corrente: [1.3, (t, r) => ring(t, 0, 240, 0.03) * 0.7 + v(r()) * env(t, 0, 0.012) * 0.6 + (Math.sin(TAU * 100 * t) + Math.sin(TAU * 200 * t) * 0.5) * 0.22 * Math.min(1, t * 4) * env(t, 0.3, 0.4)],
     spegni: [0.9, (t, r) => ring(t, 0, 180, 0.04) * 0.7 + v(r()) * env(t, 0, 0.012) * 0.5 + Math.sin(TAU * (100 * t - 40 * t * t)) * env(t, 0, 0.3) * 0.3],
     sirena: [3.6, (t, r) => Math.sin(TAU * (310 * t - (90 / 3.4) * Math.cos(1.7 * Math.PI * t) / Math.PI)) * Math.sin(Math.PI * t / 3.6) * 0.34 + y(r()) * Math.sin(Math.PI * t / 3.6) * 2.4],
-    estintore: [1.5, (t, r) => x(r()) * Math.min(1, t * 20) * (t < 0.9 ? 1 : env(t, 0.9, 0.18)) * 0.42],
     scarica: [1.2, (t, r) => saw(t * 100) * (0.5 + 0.5 * Math.sin(TAU * 13 * t)) * env(t, 0, 0.5) * 0.7 + q(r()) * env(t, 0, 0.3) * 0.4 * (Math.sin(TAU * 31 * t) > 0 ? 1 : 0.2)],
     tapparella: [0.8, (t, r) => (((t * 26) % 1) < 0.2 ? 1 : 0.15) * v(r()) * (t < 0.6 ? 0.7 : 0) + ring(t, 0.6, 88, 0.08) * 0.9],
     timbro: [0.6, (t, r) => ring(t, 0, 140, 0.04) * 0.8 + w(r()) * env(t, 0, 0.03) * 2.4 + ring(t, 0.16, 988, 0.16) * 0.22 + ring(t, 0.26, 1319, 0.2) * 0.2],

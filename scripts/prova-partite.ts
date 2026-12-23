@@ -87,7 +87,7 @@ if (!PART || PART === 'mappa') {
   assert.ok(jumps > 0, 'nessuno è mai saltato dal ballatoio');
   console.log(`mappa chiusa: 1.000.000 di passi su ${sets.length} combinazioni di zone, nessuna uscita, ${jumps} discese dal ballatoio; ${hops} passi in volo, mai sopra un arredo`);
 
-  // 2. A sede aperta ogni stanza, arma, quadro, timbratrice, estintore e pacco si raggiunge a piedi.
+  // 2. A sede aperta ogni stanza, arma, quadro, timbratrice e pacco si raggiunge a piedi.
   openZones(sim, 0b1111111, 1);
   const lost = real.filter((r) => {
     for (let x = r.x1 + 0.5; x < r.x2; x += 0.4) for (let z = r.z1 + 0.5; z < r.z2; z += 0.4) if (sim.x.walkable(x, z, r.floor)) return false;

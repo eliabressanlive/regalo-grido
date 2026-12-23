@@ -2,6 +2,27 @@
 
 Macchina: Intel Core 7 350, grafica integrata Intel, 32 GB, Windows 11. Chrome 159, Edge 159.
 
+## Brinati ridisegnati, 23/12/2026: stessa scena, 40 s, una misura
+
+| Voce | Misura | Limite | Esito |
+|---|---|---|---|
+| Frame p50 / p95 / p99 / massimo | 16,7 / 16,8 / 16,8 / 17,1 ms | p95 16,9 / p99 20 ms | Sì |
+| JavaScript per frame, p95 | 2,2 ms | 5 ms | Sì |
+| Chiamate di disegno / triangoli | 79 / 282.575 | 150 / 300.000 | Sì. Prima 277.937 triangoli |
+| Pausa di memoria più lunga | 2,3 ms | 4 ms | Sì |
+| Tick del server p99 | 1,2 ms | 4 ms | Sì |
+| Traffico per giocatore | 20,1 KB/s | 40 KB/s | Sì |
+| Avvio | 3,1 s | 5 s | Sì |
+| Da scaricare la prima volta | 21,0 MB, circa 3 per i Brinati | 25 MB | Sì, con meno margine |
+
+**Scheda grafica** (atrio, 1080p, mediana e 95° percentile): 10,1–10,6 ms senza nemici, 10,0–11,0 con 32 Brinati da 1,6 m in poi, 11,2 con sei che vanno in pezzi. Il 95° percentile peggiore è 12,8 su 16,7.
+I nemici costano poco perché quelli vicini si disegnano prima della stanza e la coprono. Tre livelli di dettaglio: al massimo 3 corpi completi entro 5,5 m e 9 medi entro 13 m, gli altri semplici.
+
+## Stanze sistemate, 23/12/2026: stessa scena, 40 s, una misura
+
+Frame p50/p95/p99/max 16,7 / 16,8 / 16,9 / 33,4 ms (uno solo oltre 30 ms), JavaScript p95 2,4 ms, 277.937 triangoli, pause GC 2,46 ms al massimo, tick p99 1,3 ms, 20,1 KB/s, avvio 3,0 s. Tutti i nove limiti rispettati.
+Rete peggiorata (80 ms, 3% persi): 33 colpi confermati su 34, nessuna correzione, rientro in 1,22 s.
+
 ## Stanze rifatte, 22/12/2026: stessa scena, 40 s, due misure
 
 `node scripts/bench.ts 40`, con il portatile a batteria e altri programmi aperti: a corrente i tempi sono più bassi.

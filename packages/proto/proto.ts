@@ -1,5 +1,5 @@
 // Messaggi binari ad alta frequenza. Quelli rari (ingresso, squadra, segnalazione) sono JSON su WebSocket.
-import { CLOUDS, EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
+import { EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
 
 export const MSG = { INPUT: 1, PING: 2, SNAP: 3, PONG: 4, EVENTS: 5 } as const;
 
@@ -12,7 +12,7 @@ export const PLAYER_BYTES = PLAYER_WORDS * 4;
 const OTHER_BYTES = 15;
 const ENEMY_BYTES = 10;
 const GRENADE_BYTES = 8;
-const SITE_BYTES = 96;
+const SITE_BYTES = 72;
 export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES;
 
 // Posizioni in 1/512 di metro (2 mm), da -20 a 108 m: copre la sede e la tormenta intorno.
@@ -54,18 +54,11 @@ const SITE8 = [
 function writeSite(v: DataView, o: number, sim: Sim): number {
   const u = sim.site, f = sim.siteF;
   v.setUint32(o, u[S.gates]!, true);
-  v.setUint32(o + 4, u[S.ext]!, true);
-  v.setUint16(o + 8, u[S.paid]!, true);
-  v.setUint16(o + 10, u[S.due]!, true);
-  v.setUint8(o + 12, u[S.gift]! & 255);
-  o += 13;
+  v.setUint16(o + 4, u[S.paid]!, true);
+  v.setUint16(o + 6, u[S.due]!, true);
+  v.setUint8(o + 8, u[S.gift]! & 255);
+  o += 9;
   for (const [w, per] of SITE8) v.setUint8(o++, Math.min(255, per ? Math.ceil(f[w]! * per) : u[w]!));
-  for (let k = S.clouds; k < S.clouds + CLOUDS * 4; k += 4) {
-    v.setUint16(o, q(f[k]!), true);
-    v.setUint16(o + 2, q(f[k + 1]!), true);
-    v.setUint8(o + 4, Math.min(127, Math.ceil(f[k + 3]! * 20)) | f[k + 2]! << 7);
-    o += 5;
-  }
   const dnAt = o++;
   let dn = 0;
   for (let k = 0; k < MAX_DROPS; k++) {
@@ -84,21 +77,14 @@ function writeSite(v: DataView, o: number, sim: Sim): number {
 }
 
 function readSite(v: DataView, o: number, sim: Sim): number {
-  const u = sim.site, f = sim.siteF, gift = v.getUint8(o + 12);
+  const u = sim.site, f = sim.siteF, gift = v.getUint8(o + 8);
   const gates = v.getUint32(o, true);
-  u[S.ext] = v.getUint32(o + 4, true);
-  u[S.paid] = v.getUint16(o + 8, true);
-  u[S.due] = v.getUint16(o + 10, true);
-  o += 13;
+  u[S.paid] = v.getUint16(o + 4, true);
+  u[S.due] = v.getUint16(o + 6, true);
+  o += 9;
   for (let k = 0; k < SITE8.length; k++) {
     const w = SITE8[k]![0], per = SITE8[k]![1], b = v.getUint8(o++);
     if (per) f[w] = b / per; else u[w] = b;
-  }
-  for (let k = S.clouds; k < S.clouds + CLOUDS * 4; k += 4, o += 5) {
-    f[k] = uq(v.getUint16(o, true));
-    f[k + 1] = uq(v.getUint16(o + 2, true));
-    f[k + 2] = v.getUint8(o + 4) >> 7;
-    f[k + 3] = (v.getUint8(o + 4) & 127) / 20;
   }
   f.fill(0, S.drops, S.drops + MAX_DROPS * 5);
   const dn = v.getUint8(o++);

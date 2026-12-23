@@ -256,9 +256,9 @@ export class Bot {
     if (floor === 0 && (Math.hypot(tx - x, tz - z) < 12 || !(this.#sim.site[S.zones]! >> 2 & 1))) return this.#ring;
     return LOOPS[floor === 1 ? 1 : 0]!;
   }
-  /** In mezzo alla folla: albero o estintore, se sono a portata. */
+  /** In mezzo alla folla: luminarie o albero, se sono a portata. */
   #emergency(x: number, z: number, floor: number): void {
-    for (const q of this.#sim.map.points) if ((q.kind === POINT.trappola && q.arg < 2 || q.kind === POINT.estintore) && q.floor === floor && Math.hypot(q.x - x, q.z - z) < 1.5 && this.#t % 20 === 0) this.#press = true;
+    for (const q of this.#sim.map.points) if (q.kind === POINT.trappola && q.arg < 2 && q.floor === floor && Math.hypot(q.x - x, q.z - z) < 1.5 && this.#t % 20 === 0) this.#press = true;
   }
   /** Preme «usa» se il pensiero di prima lo ha portato davanti a qualcosa. */
   finish(): void {

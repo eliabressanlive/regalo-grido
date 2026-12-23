@@ -120,9 +120,10 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
 
   // ---- Macchie di sangue deterministiche su vetri, corridoi e pilastri ----
   const BLOOD_CELLS = ['sangue1', 'sangue2', 'sangue_mani', 'sangue_colata'] as const;
-  const avoidBlood = [...map.racks, ...map.points].map((q) => [q.x, q.z, q.floor] as const);
+  const avoidBlood = [...map.racks, ...map.points, ...map.extinguishers].map((q) => [q.x, q.z, q.floor] as const);
   const nearAvoid = (x: number, z: number, fl: number) => avoidBlood.some(([ax, az, af]) => af === fl && Math.hypot(ax - x, az - z) < 1.15);
   let bloodCount = 0;
+  const stains: { v: boolean; c: number; s: number; y: number; sz: number; cell: (typeof BLOOD_CELLS)[number]; rz: number }[] = []; // si dipingono dopo gli arredi, dove la parete è rimasta libera
   const hotRooms = new Set(['T12', 'T8', 'T8b', 'T13', 'T17', 'T1', 'T10', 'P3', 'P1', 'T18', 'T19', 'T25']);
   for (const b of map.boxes) {
     if (bloodCount >= 66 || b.tag > 0 || b.kind !== 'vetro' || b.rooms.length === 0) continue;
@@ -139,11 +140,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     const cell = pick(BLOOD_CELLS);
     const sz = cell === 'sangue_colata' ? rnd(0.85, 1.35) : rnd(0.62, 1.15);
     const wy = cell === 'sangue_colata' ? Math.min(2.62, b.y2 - FLOOR_H * fl - sz * 0.45) : rnd(0.85, 1.85);
-    sides(v, c, sPos, FLOOR_H * fl + wy, (s, room) => {
-      if (room === OUT || bloodCount >= 66) return;
-      s.card(cell, sz, sz, 0, 0, 0.032, { rz: cell === 'sangue_colata' ? 0 : rnd(-0.22, 0.22) });
-      bloodCount++;
-    });
+    stains.push({ v, c, s: sPos, y: FLOOR_H * fl + wy, sz, cell, rz: cell === 'sangue_colata' ? 0 : rnd(-0.22, 0.22) });
   }
 
   // ---- Porte e aperture ----
@@ -227,6 +224,11 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     }));
   });
 
+  for (const q of stains) sides(q.v, q.c, q.s, q.y, (s, room) => {
+    const st = stages[room], [a, b] = q.v ? [2, 0] : [0, 2], R = q.sz * 0.42; if (!st || bloodCount >= 66) return;
+    if ([...st.volumes, ...st.cards].some((p) => Math.min(Math.abs(p[b]! - q.c), Math.abs(p[b + 3]! - q.c)) < 0.2 && p[a + 3]! > q.s - R && p[a]! < q.s + R && p[4]! > q.y - R && p[1]! < q.y + R)) return;
+    s.card(q.cell, q.sz, q.sz, 0, 0, 0.032, { rz: q.rz }); bloodCount++;
+  });
   const placed = stages.map((s) => s.volumes.length); // da qui in poi: roba appesa apposta alle pareti
   // ---- Rastrelliere e dispositivi ----
   const wall = (q: { x: number; z: number; nx: number; nz: number; room: number; floor: number }, f: (s: Stage) => void) => { const s = stages[q.room]!; s.at(q.x - q.nx * 0.02, q.floor * FLOOR_H, q.z - q.nz * 0.02, Math.atan2(q.nx, q.nz), () => f(s)); };
@@ -234,12 +236,12 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     s.box(1.56, 0.86, 0.045, 0, 0.92, 0.0225, 'vernice', '#23483a', { r: 0.014 }); for (const k of [-1, 1]) s.box(1.62, 0.05, 0.07, 0, 0.895 + (k > 0 ? 0.86 : 0), 0.035, 'noce', '#4a3020', { r: 0.012 }).box(0.05, 0.9, 0.07, k * 0.795, 0.9, 0.035, 'noce', '#4a3020', { r: 0.012, t: true }).box(0.05, 0.05, 0.1, k * 0.34, 1.27, 0.08, 'acciaio', STEEL, { r: 0.01 });
     s.garland(droop([-0.82, 1.84, 0.08], [0.82, 1.84, 0.08], 0.08), { hues: [5, 0], h: 0.17, every: 0.2 });
   });
+  for (const q of map.extinguishers) wall(q, (s) => { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); });
   for (const q of map.points) wall(q, (s) => {
     if (q.kind === POINT.generale) { s.box(1.66, 2.1, 0.3, 0, 0.05, 0.15, 'vernice', '#4a575f', { r: 0.02 }); for (const k of [-1, 1]) { s.box(0.74, 1.86, 0.03, k * 0.39, 0.16, 0.31, 'vernice', '#56646d', { r: 0.012 }); for (const m of range(5)) s.box(0.5, 0.012, 0.02, k * 0.39, 0.3 + m * 0.045, 0.325, 'vernice', '#39444b', { r: 0.004, o: 0 }); s.box(0.03, 0.18, 0.04, k * 0.1, 1.0, 0.335, 'acciaio', STEEL, { r: 0.008 }); } s.card('pericolo', 0.34, 0.34, -0.42, 1.62, 0.33).card('cruscotto', 0.4, 0.42, 0.42, 1.55, 0.33, { k: K.acceso, e: 1.1 }).box(0.16, 0.34, 0.1, 0, 0.98, 0.36, 'vernice', '#a2241a', { r: 0.02 }).box(0.05, 0.3, 0.05, 0, 1.12, 0.43, 'acciaio', STEEL, { r: 0.015, rx: 0.5 }); for (const k of range(4)) s.add(cyl(0.035, 0.035, 1.9, 9, true), 'acciaio', GREY, -0.6 + k * 0.4, 3.1, 0.12); }
     else if (q.kind === POINT.quadro) { s.box(0.48, 0.65, 0.1, 0, 1, 0.05, 'vernice', '#8a949a', { r: 0.016 }).box(0.34, 0.3, 0.02, 0, 1.2, 0.105, 'lucido', '#141c22', { r: 0.006 }); for (const k of range(4)) s.box(0.05, 0.11, 0.03, -0.12 + k * 0.08, 1.26, 0.12, 'vernice', '#c8ced1', { r: 0.006 }); s.add(cyl(0.045, 0.05, 0.05, 14), 'vernice', '#c79a35', 0, 1.09, 0.12, { rx: Math.PI / 2 }).add(cyl(0.02, 0.02, 2.2, 8, true), 'acciaio', GREY, 0.12, 2.75, 0.05); }
     else if (q.kind === POINT.timbratrice) { const c = ['#2a5278', '#7a4028', '#3f6a3c', '#5c4076'][q.arg - 1]!; s.box(0.6, 1.45, 0.28, 0, 0, 0.15, 'vernice', c, { r: 0.05 }).box(0.44, 0.34, 0.03, 0, 0.98, 0.295, 'lucido', '#10161a', { r: 0.012 }).card('cruscotto', 0.36, 0.28, 0, 1.15, 0.314, { k: K.acceso, e: 1.2 }).box(0.3, 0.05, 0.05, 0, 0.78, 0.3, 'acciaio', STEEL, { r: 0.012 }).box(0.24, 0.012, 0.03, 0, 0.8, 0.325, 'liscio', '#040506', { r: 0 }).card('targhetta', 0.4, 0.1, 0, 0.6, 0.294); s.at(0.36, 1.5, 0.16, 0.3, () => s.card('fiocco2', 0.2, 0.2, 0, 0, 0)); }
     else if (q.kind === POINT.trappola) { s.box(0.42, 0.5, 0.1, 0, 1.03, 0.05, 'vernice', '#b8923c', { r: 0.02 }).card('striscia', 0.4, 0.07, 0, 1.47, 0.103).card('pericolo', 0.16, 0.16, 0, 1.12, 0.103).box(0.12, 0.05, 0.05, 0, 1.24, 0.12, 'acciaio', GREY, { r: 0.01 }).box(0.035, 0.2, 0.035, 0, 1.24, 0.17, 'vernice', '#a2241a', { r: 0.012, rx: 0.35 }).add(ball(0.035, 10), 'lucido', '#a2241a', 0, 1.42, 0.21); cable(s, [[0.1, 1.5, 0.05], [0.14, 2.3, 0.04], [0.1, 3.7, 0.05]], DARK, 0.014); }
-    else if (q.kind === POINT.estintore) { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); }
     else if (q.kind === POINT.granate) {
       s.box(0.96, 0.68, 0.04, 0, 1.14, 0.02, 'vernice', '#23483a', { r: 0.012 });
       for (const k of [-1, 1]) s.box(1.0, 0.045, 0.06, 0, k < 0 ? 1.11 : 1.81, 0.03, 'noce', '#4a3020', { r: 0.01 }).box(0.045, 0.72, 0.06, k * 0.48, 1.12, 0.03, 'noce', '#4a3020', { r: 0.01, t: true });
@@ -343,12 +345,40 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     ...map.boxes.filter((b) => b.kind === 'pacco').map((b) => ({ room: b.rooms[0]!, what: 'pacco', r: [b.x1, b.z1, b.x2, b.z2] as Rect, y: 0.7 })),
     { room: map.rooms.findIndex((r) => r.id === 'P9'), what: 'salto', r: [map.jump[0], map.jump[1], map.jump[0] + 1, map.jump[1] + 0.6], y: 1.9 },
     ...map.portals.filter((p) => !p.up && map.rooms[p.a]!.over < 0 && map.rooms[p.b]!.over < 0).flatMap((p) => [p.a, p.b].map((room) => ({ room, what: 'varco', r: [Math.min(p.x1, p.x2) - (p.x1 === p.x2 ? 0.7 : -0.1), Math.min(p.z1, p.z2) - (p.z1 === p.z2 ? 0.7 : -0.1), Math.max(p.x1, p.x2) + (p.x1 === p.x2 ? 0.7 : -0.1), Math.max(p.z1, p.z2) + (p.z1 === p.z2 ? 0.7 : -0.1)] as Rect, y: 1.9 }))),
-    ...[...map.racks, ...map.points].map((q) => ({ room: q.room, what: 'punto', r: [q.x + Math.min(0.35 * q.nx, 0.6 * q.nx) - Math.abs(q.nz) * 0.4, q.z + Math.min(0.35 * q.nz, 0.6 * q.nz) - Math.abs(q.nx) * 0.4, q.x + Math.max(0.35 * q.nx, 0.6 * q.nx) + Math.abs(q.nz) * 0.4, q.z + Math.max(0.35 * q.nz, 0.6 * q.nz) + Math.abs(q.nx) * 0.4] as Rect, y: 1.7 })),
+    ...[...map.racks, ...map.points, ...map.extinguishers].map((q) => ({ room: q.room, what: 'punto', r: [q.x + Math.min(0.35 * q.nx, 0.6 * q.nx) - Math.abs(q.nz) * 0.4, q.z + Math.min(0.35 * q.nz, 0.6 * q.nz) - Math.abs(q.nx) * 0.4, q.x + Math.max(0.35 * q.nx, 0.6 * q.nx) + Math.abs(q.nz) * 0.4, q.z + Math.max(0.35 * q.nz, 0.6 * q.nz) + Math.abs(q.nx) * 0.4] as Rect, y: 1.7 })),
   ];
   const outside = stages[OUT]!.solid.pos, entered = new Set<string>();
   for (let i = 0; i < outside.length; i += 3) { const [x, y, z] = [outside[i]!, outside[i + 1]!, outside[i + 2]!]; if (y > 0.6) for (const r of map.rooms) if (r.over < 0 && x > r.x1 + 0.3 && x < r.x2 - 0.3 && z > r.z1 + 0.3 && z < r.z2 - 0.3 && y < r.y + FLOOR_H && y > r.y) entered.add(r.id); }
   for (const id of entered) report.push(`${id}: qualcosa di fuori è entrato`);
   for (const c of clear) for (const v of stages[c.room]!.volumes.slice(0, placed[c.room])) { const fy = map.rooms[c.room]!.y; if (v[6]! > 0.4 && v[3]! > c.r[0] + 0.04 && v[0]! < c.r[2] - 0.04 && v[5]! > c.r[1] + 0.04 && v[2]! < c.r[3] - 0.04 && v[4]! - fy > 0.06 && v[1]! - fy < c.y) report.push(`${map.rooms[c.room]!.id}: qualcosa davanti a ${c.what} (${c.r.map((n) => n.toFixed(1))}) → ${v.slice(0, 6).map((n) => n.toFixed(2))}`); }
+
+  // ---- Controlli: niente sospeso nel vuoto, niente quadri davanti alle aperture o dietro ai pilastri, niente fuori dalla propria stanza ----
+  const walls = map.boxes.filter((b) => b.tag === 0 && b.rooms.length > 0 && ['vetro', 'telaio', 'ringhiera'].includes(b.kind)), post = (b: Box) => b.kind === 'telaio' && b.x2 - b.x1 < 0.33 && b.z2 - b.z1 < 0.33;
+  /** Quanta parete piena c'è dietro un rettangolo su una linea di muro, da 0 a 1, e se un pilastro lo copre. */
+  const backing = (v: boolean, c: number, a1: number, a2: number, y1: number, y2: number): [number, boolean] => {
+    let ok = 0; for (let i = 0; i < 7; i++) for (let k = 0; k < 3; k++) { const t = a1 + ((a2 - a1) * (i + 0.5)) / 7, y = y1 + ((y2 - y1) * (k + 0.5)) / 3; if (walls.some((b) => b.kind !== 'ringhiera' && y > b.y1 && y < b.y2 && (v ? c > b.x1 - 0.01 && c < b.x2 + 0.01 && t > b.z1 && t < b.z2 : c > b.z1 - 0.01 && c < b.z2 + 0.01 && t > b.x1 && t < b.x2))) ok++; }
+    return [ok / 21, walls.some((b) => post(b) && (y1 + y2) / 2 > b.y1 && (y1 + y2) / 2 < b.y2 && (v ? c > b.x1 && c < b.x2 && Math.min(a2, b.z2) - Math.max(a1, b.z1) > 0.05 : c > b.z1 && c < b.z2 && Math.min(a2, b.x2) - Math.max(a1, b.x1) > 0.05))];
+  };
+  map.rooms.forEach((r, i) => {
+    if (r.over >= 0) return;
+    const s = stages[i]!, top = voidOver(i) ? FLOOR_H * 2 : r.floor === 0 ? FLOOR_H - 0.15 : FLOOR_H * 2, all = [...s.volumes, ...s.cards], where = (p: number[]) => [0, 1, 2].map((k) => ((p[k]! + p[k + 3]!) / 2).toFixed(1)).join(', ');
+    const apart = (p: number[], q: number[]) => Math.max(p[0]! - q[3]!, q[0]! - p[3]!, p[1]! - q[4]!, q[1]! - p[4]!, p[2]! - q[5]!, q[2]! - p[5]!), up = all.map((_, k) => k), root = (k: number): number => { while (up[k] !== k) k = up[k] = up[up[k]!]!; return k; };
+    for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) if (apart(all[a]!, all[b]!) < 0.035) up[root(a)] = root(b);
+    const near = walls.filter((b) => b.rooms.some((q) => q === i || map.rooms[q]!.over === i)).map((b) => [b.x1, b.y1, b.z1, b.x2, b.y2, b.z2]), stood = new Set<number>(), held = new Set<number>();
+    all.forEach((p, k) => { if (p[1]! < r.y + 0.05 || p[4]! > top - 0.06) stood.add(root(k)); else if (near.some((w) => apart(p, w) < 0.05)) held.add(root(k)); });
+    for (const g of new Set(all.map((_, k) => root(k)))) if (!stood.has(g) && !held.has(g)) report.push(`${r.id}: sospeso nel vuoto a ${where(all[g]!)}`);
+    all.forEach((p, k) => {
+      const x = (p[0]! + p[3]!) / 2, z = (p[2]! + p[5]!) / 2; if (x < r.x1 || x > r.x2 || z < r.z1 || z > r.z2) report.push(`${r.id}: fuori dalla stanza a ${where(p)}`);
+      if (k < s.volumes.length || stood.has(root(k)) || p[1]! < r.y + 0.12) return;
+      for (const [v, c, d] of [[true, r.x1, p[0]! - r.x1], [true, r.x2, r.x2 - p[3]!], [false, r.z1, p[2]! - r.z1], [false, r.z2, r.z2 - p[5]!]] as const) if (d > 0 && d < 0.13 && (v ? p[3]! - p[0]! : p[5]! - p[2]!) < 0.1) {
+        const [full, hidden] = v ? backing(v, c, p[2]!, p[5]!, p[1]!, p[4]!) : backing(v, c, p[0]!, p[3]!, p[1]!, p[4]!);
+        if (full < 0.7) report.push(`${r.id}: appeso davanti a un'apertura a ${where(p)}`); else if (hidden) report.push(`${r.id}: coperto da un pilastro a ${where(p)}`);
+      }
+    });
+  });
+  for (const [q, half, y1, y2, what] of [...map.racks.map((q) => [q, 0.8, 0.9, 1.8, 'rastrelliera'] as const), ...map.points.map((q) => [q, q.kind === POINT.generale ? 0.83 : q.kind === POINT.granate ? 0.5 : q.kind === POINT.inverter ? 0.48 : q.kind === POINT.timbratrice ? 0.3 : 0.21, 0.7, 1.7, 'dispositivo'] as const), ...map.extinguishers.map((q) => [q, 0.21, 0.7, 1.7, 'estintore'] as const)]) {
+    const r = map.rooms[q.room]!, v = q.nx !== 0, m = v ? q.z : q.x, [full, hidden] = backing(v, v ? (q.nx > 0 ? r.x1 : r.x2) : q.nz > 0 ? r.z1 : r.z2, m - half, m + half, r.y + y1, r.y + y2); if (full < 0.95 || hidden) report.push(`${r.id}: ${what} ${hidden ? 'dentro un pilastro' : 'senza parete'} a ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`);
+  }
 
   // ---- Scrittura ----
   const parts: Buffer[] = [], meshes: object[] = []; let at = 0;

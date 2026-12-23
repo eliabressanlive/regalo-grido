@@ -88,7 +88,7 @@ export function desk(s: Stage, b: Box, o: DeskStyle = {}): { cx: number; cz: num
     s.box(len, 0.036, wide, 0, 0.724, 0, o.top ?? 'laminato', o.c ?? '#a08a6c', { r: 0.01, cut: 0.19, f: 0.16 });
     for (const k of range(posts)) { const x = -len / 2 + 0.09 + ((len - 0.18) * k) / (posts - 1); for (const q of [-1, 1]) s.box(0.05, 0.7, 0.05, x, 0.02, q * (wide / 2 - 0.1), 'vernice', legs, { r: 0.008, o: 0.5 }); s.box(0.045, 0.05, wide - 0.2, x, 0.67, 0, 'vernice', legs, { r: 0.008, o: 0.3 }).box(0.06, 0.02, wide - 0.1, x, 0, 0, 'vernice', legs, { r: 0.006, o: 0.4 }); }
     const n = o.posti ?? Math.max(1, Math.floor(len / 1.55)), sides = wide > 1.5 ? [-1, 1] : [1];
-    if (sides.length > 1 && o.divisorio !== null) s.box(len - 0.3, 0.36, 0.035, 0, 0.76, 0, 'tessuto', o.divisorio ?? '#4c5a63', { r: 0.012, f: 0.8 }).box(len - 0.6, 0.12, 0.2, 0, 0.56, 0, 'vernice', '#3a4248', { r: 0.01 });
+    if (sides.length > 1 && o.divisorio !== null) s.box(len - 0.3, 0.36, 0.035, 0, 0.76, 0, 'tessuto', o.divisorio ?? '#4c5a63', { r: 0.012, f: 0.8 }).box(len - 0.6, 0.12, 0.2, 0, 0.605, 0, 'vernice', '#3a4248', { r: 0.01 });
     for (const q of sides) for (const k of range(n)) {
       const x = -len / 2 + ((k + 0.5) * len) / n, z = q * (wide > 1.5 ? wide * 0.19 : -wide * 0.22), out = q * wide * 0.5, screen = o.schermi ? pick(o.schermi) : undefined;
       if (o.schermi === undefined || rnd() < 0.86) monitor(s, x + rnd(-0.08, 0.08), 0.76, z, (q < 0 ? Math.PI : 0) + rnd(-0.3, 0.3), screen && rnd() < 0.5 ? screen : undefined);

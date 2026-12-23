@@ -6,8 +6,9 @@ import {
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
-import { CLOUDS, EYE, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, PANELS, S, ST, type Config, type Sim } from '../sim/sim.ts';
+import { EYE, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, S, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
+import { Herd, type FoeArt } from './brinati.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 import { ROOM, roomMaterial, siteMesh, type Site } from './stanze.ts';
 import { BADGE_NAMES, TRAP_NAMES } from './testi.ts';
@@ -65,117 +66,9 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
+/** Ossa delle skin dei giocatori. */
 const BONES = 11;
-const FOE_V = /* glsl */ `
-precision highp sampler2D;
-attribute vec4 nor, tint, skin, aInst;
-attribute vec2 uv2;
-uniform sampler2D tBones;
-uniform vec4 uLamps[${LAMPS}];
-uniform float uPosScale, uUvScale;
-varying vec3 vP, vN, vLit, vTint;
-varying vec2 vU;
-varying float vAO, vMat, vHp, vBuff, vSeed;
-${LIGHT}
-void main() {
-  int slot = int(aInst.x + .5);
-  int b0 = int(skin.x + .5), b1 = int(skin.y + .5);
-  float w0 = skin.z / 255., w1 = 1. - w0;
-  vec3 p0 = position * uPosScale;
-  vec3 n0 = nor.xyz;
-  vec3 wp = vec3(0.);
-  vec3 wn = vec3(0.);
-  vec4 r0a = texelFetch(tBones, ivec2(b0 * 3, slot), 0);
-  vec4 r1a = texelFetch(tBones, ivec2(b0 * 3 + 1, slot), 0);
-  vec4 r2a = texelFetch(tBones, ivec2(b0 * 3 + 2, slot), 0);
-  vec4 p4 = vec4(p0, 1.);
-  wp += w0 * vec3(dot(r0a, p4), dot(r1a, p4), dot(r2a, p4));
-  wn += w0 * vec3(dot(r0a.xyz, n0), dot(r1a.xyz, n0), dot(r2a.xyz, n0));
-  if (w1 > .004) {
-    vec4 r0b = texelFetch(tBones, ivec2(b1 * 3, slot), 0);
-    vec4 r1b = texelFetch(tBones, ivec2(b1 * 3 + 1, slot), 0);
-    vec4 r2b = texelFetch(tBones, ivec2(b1 * 3 + 2, slot), 0);
-    wp += w1 * vec3(dot(r0b, p4), dot(r1b, p4), dot(r2b, p4));
-    wn += w1 * vec3(dot(r0b.xyz, n0), dot(r1b.xyz, n0), dot(r2b.xyz, n0));
-  }
-  vec3 n = normalize(wn + vec3(0., 1e-5, 0.));
-  vec3 lit = common_light(wp, n);
-  for (int i = 0; i < ${LAMPS}; i++) lit += lamp(wp, n, uLamps[i]);
-  vP = wp; vN = n; vLit = lit;
-  vTint = tint.rgb; vAO = tint.a; vMat = skin.w;
-  vU = uv2 * uUvScale;
-  vHp = aInst.y; vBuff = aInst.z; vSeed = aInst.w;
-  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
-}`;
-
-const FOE_F = /* glsl */ `
-precision highp sampler2DArray;
-uniform sampler2DArray tSup, tRel;
-uniform vec3 uGain[26];
-varying vec3 vP, vN, vLit, vTint;
-varying vec2 vU;
-varying float vAO, vMat, vHp, vBuff, vSeed;
-${LIGHT}
-void main() {
-  int L = int(vMat + .5);
-  vec4 cTex = texture(tSup, vec3(vU, float(L)));
-  vec2 rel = texture(tRel, vec3(vU, float(L))).rg * 2. - 1.;
-  vec3 albedo = cTex.rgb * cTex.rgb * uGain[L] * (vTint * vTint);
-  vec3 n = normalize(vN);
-  // Perturbazione normale compatta in spazio schermo (senza tangent attribute)
-  vec3 dx = dFdx(vP), dy = dFdy(vP);
-  vec2 ux = dFdx(vU), uy = dFdy(vU);
-  vec3 px = cross(dy, n), py = cross(n, dx);
-  vec3 T = px * ux.x + py * uy.x, B = px * ux.y + py * uy.y;
-  float inv = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-10));
-  n = normalize(n + (T * rel.x + B * rel.y) * inv * (L == 13 ? .55 : .4));
-
-  float damaged = 1. - vHp;
-  vec3 c = albedo * 0.82 * vLit * vAO * (1. - damaged * .28);
-  vec3 vd = normalize(uCam - vP);
-  float fres = 1. - abs(dot(vd, n));
-  // Riflesso freddo ghiacciato su Ice003 (13) e Metal027 (22)
-  float spec = (L == 13 ? .55 : L == 22 ? .45 : .14);
-  vec3 h = normalize(vd + normalize(vec3(.2, .85, .3)));
-  c += vec3(.55, .82, 1.) * pow(max(dot(n, h), 0.), 20.) * spec * (vLit.r + vLit.g + vLit.b + .15) * .35;
-  // Rim light Fresnel: ciano ghiaccio di base, ambra pulsante se potenziato dallo Zampognaro
-  vec3 rimCol = mix(COLD * 1.55, vec3(1.4, .58, .12) * (.85 + .35 * sin(uTime * 9. + vSeed)), vBuff);
-  c += rimCol * fres * fres * (.95 + vBuff * .75);
-  gl_FragColor = vec4(finish(c, vP), 1.);
-  #include <colorspace_fragment>
-}`;
-
-export interface BrinatiArt {
-  geometries: BufferGeometry[];
-  posScale: number;
-  uvScale: number;
-}
-
 function drop(this: BufferAttribute): void { this.array = null as never; }
-
-export async function loadBrinati(): Promise<BrinatiArt> {
-  const bin = await fetch('/brinati.bin').then((r) => r.arrayBuffer());
-  const head = new DataView(bin).getUint32(0, true);
-  const info = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, head))) as {
-    modelli: { nome: string; v: number; t: number }[];
-    posScale: number;
-    uvScale: number;
-  };
-  let at = 4 + head;
-  const skip = (bytes: number) => { const from = at; at += bytes + ((4 - (bytes % 4)) % 4); return from; };
-  const geometries = info.modelli.map((m) => {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Int16Array(bin, skip(m.v * 8), m.v * 4), 4, true).onUpload(drop));
-    g.setAttribute('nor', new BufferAttribute(new Int8Array(bin, skip(m.v * 4), m.v * 4), 4, true).onUpload(drop));
-    g.setAttribute('tint', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, true).onUpload(drop));
-    g.setAttribute('skin', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, false).onUpload(drop));
-    g.setAttribute('uv2', new BufferAttribute(new Int16Array(bin, skip(m.v * 4), m.v * 2), 2, false).onUpload(drop));
-    g.setIndex(new BufferAttribute(new Uint16Array(bin, skip(m.t * 2), m.t), 1).onUpload(drop));
-    g.boundingSphere = new Sphere(new Vector3(), 2);
-    return g;
-  });
-  return { geometries, posScale: info.posScale, uvScale: 1 / info.uvScale };
-}
 
 const SKIN_V = /* glsl */ `
 precision highp sampler2D;
@@ -432,11 +325,7 @@ export class View {
   readonly #mCounts = new Int32Array(6);
   readonly #skinIds: string[];
   readonly #tPBones: DataTexture;
-  readonly #foes: InstancedMesh[] = [];
-  readonly #foeAttr: InstancedBufferAttribute[] = [];
-  readonly #foeData: Float32Array[] = [];
-  readonly #fCounts = new Int32Array(3);
-  readonly #tBones: DataTexture;
+  readonly #herd: Herd;
   readonly #bulbs: InstancedMesh;
   readonly #planks: InstancedMesh;
   readonly #plankState: Uint8Array;
@@ -451,7 +340,7 @@ export class View {
   readonly #view: Sightlines;
   readonly #seen: Uint8Array;
 
-  constructor(canvas: HTMLCanvasElement, sim: Sim, cfg: Config, calm: boolean, art: Art, site: Site, brinati: BrinatiArt, skins: SkinArt) {
+  constructor(canvas: HTMLCanvasElement, sim: Sim, cfg: Config, calm: boolean, art: Art, site: Site, brinati: FoeArt, skins: SkinArt) {
     this.#sim = sim;
     this.#calm = calm;
     this.#trapRooms = [0, 1].map((a) => sim.map.rooms[sim.map.points.find((p) => p.kind === POINT.trappola && p.arg === a)!.room]!);
@@ -529,37 +418,13 @@ export class View {
       this.#mateAttr.push(attr);
       this.#mateData.push(data);
     }
-    // I 3 modelli ibridi dei Brinati con skinning GPU a 11 ossa da `tBones` (33 texel × 32 nemici).
-    this.#tBones = new DataTexture(a.boneMats, BONES * 3, MAX_ENEMIES, RGBAFormat, FloatType);
-    this.#tBones.minFilter = this.#tBones.magFilter = NearestFilter;
-    this.#tBones.generateMipmaps = false;
-    const foeMat = new ShaderMaterial({
-      vertexShader: FOE_V,
-      fragmentShader: FOE_F,
-      uniforms: {
-        ...this.#u,
-        tBones: { value: this.#tBones },
-        tSup: site.textures.tSup,
-        tRel: site.textures.tRel,
-        uGain: { value: site.gain },
-        uPosScale: { value: brinati.posScale },
-        uUvScale: { value: brinati.uvScale },
-      },
-    });
-    for (let k = 0; k < 3; k++) {
-      const geo = brinati.geometries[k]!;
-      const data = new Float32Array(MAX_ENEMIES * 4);
-      const attr = new InstancedBufferAttribute(data, 4).setUsage(DynamicDrawUsage);
-      geo.setAttribute('aInst', attr);
-      const mesh = new InstancedMesh(geo, foeMat, MAX_ENEMIES);
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.#foes.push(mesh);
-      this.#foeAttr.push(attr);
-      this.#foeData.push(data);
-    }
+    this.#herd = new Herd(sim, brinati, this.#u, LIGHT, LAMPS, calm);
+    this.scene.add(...this.#herd.meshes);
+    this.#herd.onBreak = (x, y, z, kind) => { // schegge minute e brina attorno al corpo che si spacca
+      const k = kind === 2 ? 1.25 : 1;
+      this.burst(x, y + 1.1 * k, z, calm ? 10 : 24, 4.4, 0.03 * k, 0.6, 0.86, 1.1, 1.3);
+      this.puff(x, y + 1.15 * k, z, 1.05 * k, 0.72, 0.87, 1, 0.45, 0.8);
+    };
     const glow = { blending: AdditiveBlending, depthWrite: false, transparent: true };
     this.#bulbs = instanced(quad, mat(BULB_V, BULB_F, glow), a.lightMats, a.lightColors);
     this.#bits = instanced(cube, body, new Float32Array(BITS * 16), new Float32Array(BITS * 3));
@@ -827,7 +692,6 @@ export class View {
       else if (q.kind === POINT.quadro) { if (site[S.lit]! >>> q.arg & 1) light(x, y, z, 0.024, 0.1, 0.9, 0.3); else if (site[S.grid]) light(x, y, z, 0.024, 0.9, 0.12, 0.05); }
       else if (q.kind === POINT.timbratrice) { if (power) light(x, y - 0.18, z, 0.03, 1, 0.62, 0.15); }
       else if (q.kind === POINT.trappola) { if (power && f[S.trapWait + q.arg]! <= 0) light(x, y - 0.12, z, 0.03, blink, 0.08, 0.04); }
-      else if (q.kind === POINT.estintore) { if (site[S.ext]! >>> k & 1) light(x, y - 0.4, z, 0.022, 0.15, 0.9, 0.35); }
       else if (q.kind === POINT.granate) light(x, y + 0.04, z, 0.026, 1, 0.68, 0.18);
       else if (q.kind === POINT.inverter) { if (site[S.inverter]) light(x, y + 0.35, z, 0.03, 0.12, 0.95, 0.35); else light(x, y + 0.35, z, 0.038, blink, blink * 0.48, 0.06); }
     }
@@ -893,12 +757,6 @@ export class View {
         light(r.x1 + (r.x2 - r.x1) * ((k + 0.5) / 40), r.y + h, r.z1 + 0.15 + (r.z2 - r.z1 - 0.3) * g, 0.07, on, on * (0.3 + 0.4 * (k % 3)), k % 3 === 2 ? on : 0.1);
       }
     }
-    for (let k = 0; k < CLOUDS; k++) {
-      const c = S.clouds + k * 4, left = f[c + 3]!;
-      if (left <= 0) continue;
-      const a = Math.min(1, left * 0.7) * 0.3;
-      for (let n = 0; n < 7; n++) light(f[c]! + Math.cos(n * 2.4 + t * 0.15) * (0.6 + (n % 3) * 0.6), f[c + 2]! * FLOOR_H + 0.6 + (n % 4) * 0.4, f[c + 1]! + Math.sin(n * 2.4 + t * 0.15) * (0.6 + (n % 3) * 0.6), 0.6, a, a * 1.04, a * 1.1, 1);
-    }
 
     // Il pacco: chiuso respira, pagato sobbalza, poi si apre su due armi.
     for (const m of this.#giftGuns) m.visible = false;
@@ -935,7 +793,7 @@ export class View {
   }
 
   /** Dopo un salto nel tempo (partita nuova, rientro) i varchi vanno mostrati com'è adesso, senza animarli. */
-  refresh(): void { this.#fresh = true; }
+  refresh(): void { this.#fresh = true; this.#herd.clear(); }
 
   /** `feet`: quota dei piedi, da cui si capisce il piano. */
   draw(x: number, y: number, z: number, feet: number, yaw: number, pitch: number, dt: number, weapon: { scene: Scene; camera: PerspectiveCamera } | null): void {
@@ -1021,37 +879,7 @@ export class View {
       if (c > 0) { anyMate = true; only(this.#mateAttr[k]!, c * 4); }
     }
     if (anyMate) this.#tPBones.needsUpdate = true;
-    // Raggruppa i Brinati vivi nei 3 InstancedMesh per categoria e aggiorna `tBones`.
-    const v = this.#sim.view;
-    const dir = u.uDir.value;
-    const counts = this.#fCounts;
-    counts.fill(0);
-    for (let e = 0; e < MAX_ENEMIES; e++) {
-      if (v.state[e] === ST.FREE) continue;
-      // Culling rapido dietro la camera / oltre la nebbia senza tagliare nulla di visibile.
-      const dx = v.x[e]! - x, dy = v.y[e]! + 1 - y, dz = v.z[e]! - z;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > 34 * 34) continue;
-      if (d2 > 2.2 * 2.2) {
-        const fwd = dx * dir.x + dy * dir.y + dz * dir.z;
-        if (fwd < -1.2 || (d2 > 3.5 * 3.5 && fwd < Math.sqrt(d2) * 0.15)) continue;
-      }
-      const k = Math.min(2, v.kind[e]!);
-      const at = counts[k]!++ * 4;
-      const d = this.#foeData[k]!;
-      d[at] = e;
-      d[at + 1] = v.hp[e]!;
-      d[at + 2] = v.buff[e] ? 1 : 0;
-      d[at + 3] = e * 1.7 + v.gen[e]! * 0.37;
-    }
-    let anyFoe = false;
-    for (let k = 0; k < 3; k++) {
-      const c = counts[k]!, m = this.#foes[k]!;
-      m.count = c;
-      m.visible = c > 0;
-      if (c > 0) { anyFoe = true; only(this.#foeAttr[k]!, c * 4); }
-    }
-    if (anyFoe) this.#tBones.needsUpdate = true;
+    this.#herd.update(x, y, z, u.uDir.value, Math.tan((cam.fov * Math.PI) / 360) / 0.839, dt);
     this.#meter.count = a.lights[0]!;
     this.#meter.visible = this.reading && a.lights[0]! > 0;
     this.#updatePlanks();
@@ -1107,9 +935,8 @@ export class View {
     const [tx, tz] = this.#map.tree;
     this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = this.#rocketMesh.count = 1;
     for (const m of this.#dropMeshes) { m.count = 1; m.visible = true; }
-    for (const m of this.#foes) { m.count = 1; m.visible = true; }
+    this.#herd.warm();
     for (const m of this.#mates) { m.count = 1; m.visible = true; }
-    this.#tBones.needsUpdate = true;
     this.#tPBones.needsUpdate = true;
     for (const o of this.scene.children) o.visible = true;
     this.burst(tx, 1, tz, 1, 0, 0.001, 0, 0, 0, 0.1);

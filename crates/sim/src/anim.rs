@@ -1,46 +1,17 @@
 //! Pose procedurali, solo per il client.
 //! - Compagni: cubi istanziati (`mats`, `colors`, `parts`).
-//! - Brinati (3 categorie): 11 matrici di skinning 3×4 row-major per nemico (`bone_mats`), più luminarie e sagome sul vetro.
+//! - Brinati (3 categorie): matrici di skinning 3×4 row-major (`bone_mats`, calcolate in `brinati`), più luci e sagome sul vetro.
 
+use crate::foe_data::{EYES, LAMPS};
 use crate::*;
 
 const PARTS: usize = 11;
+/// Ossa dei compagni; quelle dei Brinati stanno in `foe_data`.
 const BONES: usize = 11;
 const LIGHTS: usize = 9;
 /// Le ultime due sono gli occhi: dicono da che parte guarda, e non si spengono.
 const WRAP: usize = LIGHTS - 2;
 pub const SHADOWS: usize = 12;
-
-/// Pivot canonici estratti da `scripts/brinati.ts` (devono coincidere con `assets/brinati.bin`).
-const PIVOTS: [[[f32; 3]; BONES]; 3] = [
-    // Brinato
-    [
-        [0.0, 0.9, 0.0], [0.0, 1.48, 0.0],
-        [-0.24, 1.38, 0.0], [-0.26, 1.08, 0.0],
-        [0.24, 1.38, 0.0], [0.26, 1.08, 0.0],
-        [-0.12, 0.88, 0.0], [-0.12, 0.48, 0.0],
-        [0.12, 0.88, 0.0], [0.12, 0.48, 0.0],
-        [-0.22, 1.15, -0.14],
-    ],
-    // Folata
-    [
-        [0.0, 0.82, 0.0], [0.0, 1.34, -0.04],
-        [-0.19, 1.26, 0.0], [-0.21, 0.98, 0.0],
-        [0.19, 1.26, 0.0], [0.21, 0.98, 0.0],
-        [-0.09, 0.8, 0.0], [-0.09, 0.44, 0.0],
-        [0.09, 0.8, 0.0], [0.09, 0.44, 0.0],
-        [-0.2, 1.05, -0.14],
-    ],
-    // Zampognaro
-    [
-        [0.0, 1.02, 0.0], [0.0, 1.72, 0.0],
-        [-0.31, 1.6, 0.0], [-0.34, 1.24, 0.0],
-        [0.31, 1.6, 0.0], [0.34, 1.24, 0.0],
-        [-0.16, 0.98, 0.0], [-0.16, 0.54, 0.0],
-        [0.16, 0.98, 0.0], [0.16, 0.54, 0.0],
-        [-0.22, 1.28, -0.22],
-    ],
-];
 
 const BODY_HEIGHT: [f32; 3] = [1.76, 1.60, 2.05];
 
@@ -67,8 +38,8 @@ pub struct Anim {
     pub light_mats: [[f32; 16]; MAX_ENEMIES * LIGHTS],
     pub light_colors: [[f32; 3]; MAX_ENEMIES * LIGHTS],
     pub lights: u32,
-    /// Matrici skinning 3×4 row-major per osso: 11 ossa × 32 nemici.
-    pub bone_mats: [[f32; 12]; MAX_ENEMIES * BONES],
+    /// Matrici skinning 3×4 row-major per osso: 21 ossa × 32 nemici.
+    pub bone_mats: [[f32; 12]; MAX_ENEMIES * foe_data::BONES],
     /// Matrici skinning 3×4 row-major per osso: 11 ossa × 6 giocatori (skin).
     pub pbone_mats: [[f32; 12]; MAX_PLAYERS * BONES],
     /// Corpi più vicini alla camera, per le sagome sul vetro: x, z, altezza, apertura delle braccia.
@@ -91,6 +62,7 @@ pub struct Anim {
     pace: [f32; MAX_ENEMIES + MAX_PLAYERS],
     seen: [u32; MAX_ENEMIES + MAX_PLAYERS],
     since: [f32; MAX_ENEMIES + MAX_PLAYERS],
+    foes: [brinati::Foe; MAX_ENEMIES],
 }
 
 /// Matrice affine 3×4 row-major: `[r00,r01,r02,tx, r10,r11,r12,ty, r20,r21,r22,tz]`.
@@ -179,9 +151,14 @@ impl Rig<'_> {
     }
 }
 
-const HUES_BASE: [[f32; 3]; 4] = [[1.0, 0.16, 0.12], [0.15, 0.95, 0.3], [1.0, 0.68, 0.18], [0.3, 0.6, 1.0]];
-const HUES_FOLATA: [[f32; 3]; 4] = [[0.35, 0.85, 1.4], [0.85, 1.05, 1.4], [0.18, 0.62, 1.2], [0.5, 0.95, 1.35]];
-const HUES_ZAMPO: [[f32; 3]; 4] = [[1.4, 0.72, 0.16], [1.2, 0.25, 0.1], [1.5, 0.95, 0.28], [1.3, 0.52, 0.14]];
+/// Lampadine della luminaria, una tinta dopo l'altra: miste sul Brinato, al neon sulla Folata, calde sullo Zampognaro.
+const HUES: [[[f32; 3]; 4]; 3] = [
+    [[1.0, 0.16, 0.12], [0.15, 0.95, 0.30], [1.0, 0.68, 0.18], [0.30, 0.60, 1.0]],
+    [[1.25, 0.22, 0.80], [1.15, 0.95, 0.20], [0.20, 1.10, 1.05], [0.75, 0.40, 1.40]],
+    [[1.40, 0.72, 0.16], [1.20, 0.25, 0.10], [1.50, 0.95, 0.28], [1.30, 0.52, 0.14]],
+];
+/// Occhi d'aurora: verdi, viola quando lo Zampognaro chiama.
+const EYE_GLOW: [[f32; 3]; 2] = [[0.30, 1.50, 0.80], [1.15, 0.50, 1.70]];
 
 fn noise(a: usize, b: u32) -> f32 {
     let h = (a as u32 * 73 + b * 151 + 17).wrapping_mul(0x9E37_79B1);
@@ -193,251 +170,37 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
     let (mut n, mut lights) = (0, 0);
     let mut near = [(f32::MAX, [0.0f32; 4], 0.0f32); SHADOWS];
 
-    // ---- 1. Brinati (skinning GPU 11 ossa) ----
+    // ---- 1. Brinati (skinning GPU, pose in `brinati`) ----
     for b in 0..MAX_ENEMIES {
-        let (x, base, z, yaw, state, g) = (w.view.x[b], w.view.y[b], w.view.z[b], w.view.yaw[b], w.view.state[b], w.view.generation[b]);
-        let key = state | (g << 8);
-        if an.seen[b] != key {
-            if an.seen[b] >> 8 != key >> 8 || an.seen[b] & 255 == st::FREE {
-                (an.last_x[b], an.last_z[b], an.pace[b]) = (x, z, 0.0);
-            }
-            an.seen[b] = key;
-            an.since[b] = 0.0;
-        }
-        if state == st::FREE {
+        let (x, base, z, state, g) = (w.view.x[b], w.view.y[b], w.view.z[b], w.view.state[b], w.view.generation[b]);
+        let ek = (w.view.kind[b] as usize).min(2);
+        let size = [0.97, 0.96, 0.98][ek] + [0.08, 0.08, 0.05][ek] * noise(b, g);
+        let look = brinati::Look { kind: ek, state, generation: g, at: [x, base, z], yaw: w.view.yaw[b], hp: w.view.hp[b], size, seed: noise(b + 40, g) };
+        let bones = &mut an.bone_mats[b * foe_data::BONES..][..foe_data::BONES];
+        if !brinati::animate(&mut an.foes[b], bones, &look, &w.cfg, &w.map, dt) {
             continue;
         }
-        an.since[b] += dt;
-        let walked = (x - an.last_x[b]).hypot(z - an.last_z[b]);
-        (an.last_x[b], an.last_z[b]) = (x, z);
-        let speed = (walked / dt.max(1e-3)).min(10.0);
-        an.pace[b] += (speed - an.pace[b]) * (dt * 10.0).min(1.0);
-        let ek = (w.view.kind[b] as usize).min(2);
-        let buffed = w.view.buff[b] != 0;
-        let stride_freq = match ek {
-            1 => 4.2,
-            2 => 2.5,
-            _ => 3.3,
-        };
-        an.stride[b] += walked * (stride_freq - 0.16 * an.pace[b].min(6.0));
-        let (pace, swing, t) = (an.pace[b], an.stride[b].sin(), an.since[b]);
-        let size = match ek {
-            1 => 0.96 + 0.08 * noise(b, g),
-            2 => 0.98 + 0.06 * noise(b, g),
-            _ => 0.94 + 0.12 * noise(b, g),
-        };
-        let hop = if state == st::CLIMB {
-            (t * 3.1).min(std::f32::consts::PI).sin() * 0.72
-        } else if state == st::LUNGE {
-            (t / 0.32).clamp(0.0, 1.0).sin().max(0.0) * 0.38
-        } else {
-            0.0
-        };
-        let bob = if matches!(state, st::CHANT | st::LUNGE | st::CLIMB | st::DROP) {
-            0.0
-        } else {
-            (an.stride[b] * 2.0).cos().abs() * match ek { 1 => 0.045, 2 => 0.025, _ => 0.03 } * pace.min(4.5)
-        };
-        let run = ((pace - 2.0) / 3.0).clamp(0.0, 1.0);
-        let stride = (0.24 + pace * 0.14).min(if ek == 1 { 1.1 } else { 0.92 }) * (pace / 0.55).min(1.0);
-        let sway = (t * 2.1 + b as f32).sin() * 0.06;
+        let t = an.foes[b].since;
 
-        // Pose angolari (rx = pitch in avanti se negativo, ry = twist, rz = roll/abduzione)
-        // Nota: nei nostri modelli il fronte guarda -Z, quindi rx < 0 inclina la testa/busto in avanti (-Z)!
-        let (lean_x, mut twist_y, mut sway_z) = (0.0f32, 0.0f32, 0.0f32);
-        let (mut head_x, head_y, mut head_z) = (0.0f32, 0.0f32, 0.0f32);
-        let (arm_lx, mut arm_lz, mut el_lx) = (0.0f32, 0.0f32, 0.0f32);
-        let (arm_rx, mut arm_rz, mut el_rx) = (0.0f32, 0.0f32, 0.0f32);
-        let (mut thigh_l, mut knee_l, mut thigh_r, mut knee_r) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        let mut prop_rx = 0.0f32;
-        let mut prop_scale = 1.0f32;
-
-        let (mut lean_x, mut arm_lx, mut arm_rx) = (lean_x, arm_lx, arm_rx);
-        let _ = (lean_x, arm_lx, arm_rx);
-
-        match state {
-            st::TEAR => {
-                let pull = (t * 5.2 + b as f32).sin();
-                lean_x = -0.22 - 0.12 * pull;
-                arm_lx = 1.35 + 0.42 * pull;
-                arm_rx = 1.35 - 0.42 * pull;
-                el_lx = 0.35;
-                el_rx = 0.35;
-                head_x = 0.14;
-            }
-            st::DROP => {
-                lean_x = 0.12;
-                arm_lx = 2.1; arm_lz = -0.35;
-                arm_rx = 2.1; arm_rz = 0.35;
-                thigh_l = 0.5; knee_l = -0.8;
-                thigh_r = 0.35; knee_r = -0.6;
-            }
-            st::CLIMB => {
-                lean_x = -0.78;
-                arm_lx = 1.6; arm_rx = 1.4;
-                el_lx = 0.4; el_rx = 0.4;
-                thigh_l = 0.85; knee_l = -0.9;
-                thigh_r = 0.4; knee_r = -0.5;
-            }
-            st::WINDUP => {
-                let k = (t / 0.36).min(1.0);
-                if ek == 2 {
-                    lean_x = 0.16 * k;
-                    twist_y = -0.32 * k;
-                    arm_lx = 0.75; arm_lz = 0.25; el_lx = 0.7; // regge la zampogna
-                    arm_rx = 2.4 * k; arm_rz = 0.35 * k; el_rx = 0.45 * k; // alza il braccio destro per lo slam
-                } else {
-                    lean_x = 0.14 * k;
-                    arm_lx = 0.8 + 1.4 * k; arm_lz = -0.25 * k; el_lx = 0.45;
-                    arm_rx = 0.7 + 1.5 * k; arm_rz = 0.25 * k; el_rx = 0.45;
-                }
-                head_x = 0.1 * k;
-            }
-            st::RECOVER => {
-                let k = (t / 0.18).min(1.0);
-                lean_x = -0.42 * (1.0 - 0.5 * k);
-                arm_lx = if ek == 2 { 0.75 } else { 2.0 - 1.6 * k };
-                arm_rx = 2.2 - 1.9 * k;
-                el_lx = 0.3; el_rx = 0.2;
-                head_x = -0.14;
-            }
-            st::LUNGE => {
-                // Balzo teso in avanti della Folata
-                lean_x = -0.52;
-                head_x = 0.28;
-                arm_lx = 1.35; arm_lz = -0.22; el_lx = 0.28;
-                arm_rx = 1.35; arm_rz = 0.22; el_rx = 0.28;
-                thigh_l = -0.5; knee_l = -0.35;
-                thigh_r = -0.7; knee_r = -0.5;
-            }
-            st::CHANT => {
-                // Zampognaro che suona: gambe piantate, torso indietro, canne alzate, otre che pulsa
-                let pulse = (t * 14.0).sin();
-                lean_x = 0.16 + 0.04 * pulse;
-                head_x = 0.18 + 0.06 * (t * 3.0).sin();
-                sway_z = (t * 2.4).sin() * 0.08;
-                arm_lx = 0.95; arm_lz = 0.32; el_lx = 0.95;
-                arm_rx = 0.65; arm_rz = -0.35; el_rx = 0.95;
-                thigh_l = 0.12; thigh_r = -0.12;
-                prop_rx = 0.18 + 0.04 * pulse;
-                prop_scale = 1.0 + 0.1 * pulse;
-            }
-            _ => {
-                // Corsa/camminata differenziata per categoria
-                match ek {
-                    1 => {
-                        // Folata: bassa, scattante, braccia protese in avanti-basso
-                        lean_x = -0.32 - 0.14 * run;
-                        twist_y = swing * 0.2;
-                        sway_z = sway * 1.2;
-                        head_x = 0.22;
-                        arm_lx = 0.65 + swing * 0.36; arm_lz = -0.16; el_lx = 0.7;
-                        arm_rx = 0.65 - swing * 0.36; arm_rz = 0.16; el_rx = 0.7;
-                    }
-                    2 => {
-                        // Zampognaro: marcia pesante, braccio sx piegato sull'otre, dx oscillante
-                        lean_x = -0.05 - 0.04 * run;
-                        twist_y = swing * 0.07;
-                        sway_z = swing * 0.05;
-                        head_z = -swing * 0.04;
-                        arm_lx = 0.85; arm_lz = 0.22; el_lx = 0.95;
-                        arm_rx = 0.38 - swing * 0.26; arm_rz = 0.1; el_rx = 0.35;
-                    }
-                    _ => {
-                        // Brinato: postura leggermente curva, braccia protese asimmetriche
-                        lean_x = -0.14 - 0.18 * run + sway * 0.5;
-                        twist_y = swing * 0.12;
-                        sway_z = sway;
-                        head_z = sway * 1.1;
-                        let up = 0.72 + 0.32 * run;
-                        arm_lx = up + 0.12 + swing * 0.28; arm_lz = -0.06; el_lx = 0.42 + 0.16 * run;
-                        arm_rx = up - 0.06 - swing * 0.24; arm_rz = 0.06; el_rx = 0.48 + 0.16 * run;
-                    }
-                }
-                thigh_l = swing * stride;
-                thigh_r = -swing * stride;
-                knee_l = -((an.stride[b] + 1.2).sin().max(0.0) * stride * 1.15).min(1.2);
-                knee_r = -((-an.stride[b] + 1.2).sin().max(0.0) * stride * 1.15).min(1.2);
-            }
-        }
-
-        // Gerarchia world: M_root = T(x, base+hop+bob, z) * Ry(yaw) * S(size)
-        let m_root = m34_mul(m34_trans(x, base + hop + bob, z), m34_rot_scale(0.0, yaw, 0.0, size));
-        let p = &PIVOTS[ek];
-
-        // NOTA: nei nostri modelli l'asse anteriore è -Z.
-        // Per la convenzione destra (Ry * Rx * Rz): Rx positivo porta +Y verso +Z e -Y verso -Z.
-        // Quindi per gli arti che pendono (-Y), rx > 0 li porta IN AVANTI (-Z);
-        // per il torso/testa che salgono (+Y), rx < 0 li inclina IN AVANTI (-Z).
-        let m_torso = m34_mul(m_root, local_pivot(p[0], [0.0, 0.0, 0.0], lean_x, twist_y, sway_z, 1.0));
-        let m_head = m34_mul(m_torso, local_pivot(p[1], [0.0, 0.0, 0.0], head_x, head_y, head_z, 1.0));
-        let m_uarm_l = m34_mul(m_torso, local_pivot(p[2], [0.0, 0.0, 0.0], arm_lx, 0.0, arm_lz, 1.0));
-        let m_larm_l = m34_mul(m_uarm_l, local_pivot(p[3], [0.0, 0.0, 0.0], el_lx, 0.0, 0.0, 1.0));
-        let m_uarm_r = m34_mul(m_torso, local_pivot(p[4], [0.0, 0.0, 0.0], arm_rx, 0.0, arm_rz, 1.0));
-        let m_larm_r = m34_mul(m_uarm_r, local_pivot(p[5], [0.0, 0.0, 0.0], el_rx, 0.0, 0.0, 1.0));
-        let m_thigh_l = m34_mul(m_root, local_pivot(p[6], [0.0, 0.0, 0.0], thigh_l, 0.0, 0.0, 1.0));
-        let m_shin_l = m34_mul(m_thigh_l, local_pivot(p[7], [0.0, 0.0, 0.0], knee_l, 0.0, 0.0, 1.0));
-        let m_thigh_r = m34_mul(m_root, local_pivot(p[8], [0.0, 0.0, 0.0], thigh_r, 0.0, 0.0, 1.0));
-        let m_shin_r = m34_mul(m_thigh_r, local_pivot(p[9], [0.0, 0.0, 0.0], knee_r, 0.0, 0.0, 1.0));
-        let m_prop = m34_mul(m_torso, local_pivot(p[10], [0.0, 0.0, 0.0], prop_rx, 0.0, 0.0, prop_scale));
-
-        let bones = [m_torso, m_head, m_uarm_l, m_larm_l, m_uarm_r, m_larm_r, m_thigh_l, m_shin_l, m_thigh_r, m_shin_r, m_prop];
-        let o = b * BONES;
-        an.bone_mats[o..o + BONES].copy_from_slice(&bones);
-
-        // Luminarie: sono la barra della vita e si spengono un pezzo alla volta.
-        let lit = (w.view.hp[b] * WRAP as f32).ceil() as usize;
-        let palette = match ek {
-            1 => HUES_FOLATA,
-            2 => HUES_ZAMPO,
-            _ => HUES_BASE,
-        };
-        let eye_color = match ek {
-            1 => [0.7, 1.25, 1.65],
-            2 => [1.5, 0.72, 0.18],
-            _ => [0.45, 0.95, 1.35],
-        };
-        let boost = if state == st::CHANT {
-            1.65 + 0.35 * (t * 10.0).sin()
-        } else if buffed {
-            1.35 + 0.35 * (t * 10.0).sin()
-        } else {
-            1.0
-        };
-        let rad_torso = match ek { 1 => 0.16, 2 => 0.26, _ => 0.21 };
-        let (eye_x, eye_y, eye_z) = match ek {
-            1 => (0.036, 1.48, -0.195),
-            2 => (0.048, 1.89, -0.165),
-            _ => (0.042, 1.635, -0.142),
-        };
+        // Luci: le lampadine attorno al busto sono la barra della vita e si spengono una alla volta.
+        let lit = (look.hp * WRAP as f32).ceil() as usize;
+        let called = state == st::CHANT || w.view.buff[b] != 0;
+        let boost = if called { 1.5 + 0.35 * (t * 10.0).sin() } else { 1.0 };
         for l in 0..LIGHTS {
             let eye = l >= WRAP;
-            let f = (l as f32 / (WRAP - 1) as f32).min(1.0);
-            let a = f * 7.5 + b as f32;
-            let (sa, ca) = a.sin_cos();
             let wp = if eye {
-                let ex = if l == WRAP { -eye_x } else { eye_x };
-                m34_point(m_head, [ex, eye_y, eye_z])
-            } else if ek == 2 && l >= 4 {
-                // Ultime luminarie sulle canne della zampogna
-                m34_point(m_prop, [-0.28 + (l - 4) as f32 * 0.08, p[10][1] + 0.42 + (l - 4) as f32 * 0.06, p[10][2] + 0.2])
+                let e = EYES[ek];
+                m34_point(bones[2], [if l == WRAP { -e[0] } else { e[0] }, e[1], e[2] - 0.012])
             } else {
-                m34_point(m_torso, [ca * rad_torso, p[0][1] + 0.12 + f * 0.44, sa * (rad_torso * 0.78)])
+                m34_point(bones[1], LAMPS[ek][l])
             };
-            let k = if eye { 0.017 } else { 0.026 + if ek == 2 { 0.006 } else { 0.0 } } * size;
+            let k = if eye { 0.009 } else { 0.019 } * size;
             an.light_mats[lights] = [
                 k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0,
                 wp[0], wp[1], wp[2], 1.0,
             ];
-            let col = if eye {
-                eye_color
-            } else if l < lit {
-                let c0 = palette[(l + b) % 4];
-                [c0[0] * boost, c0[1] * boost, c0[2] * boost]
-            } else {
-                [0.0; 3]
-            };
-            an.light_colors[lights] = col;
+            let hue = if eye { EYE_GLOW[called as usize] } else if l < lit { HUES[ek][l % 4] } else { [0.0; 3] };
+            an.light_colors[lights] = hue.map(|c| c * boost);
             lights += 1;
         }
 
@@ -445,6 +208,11 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
         let weight = if state <= st::CLIMB { 0.2 } else { 1.0 };
         let d = ((x - cam_x).powi(2) + (z - cam_z).powi(2) + (base - cam_y).powi(2) * 4.0) * weight;
         if d > 0.05 && d < near[SHADOWS - 1].0 {
+            let hop = match state {
+                st::CLIMB => (t * 3.1).min(std::f32::consts::PI).sin() * 0.36,
+                st::LUNGE => 0.12,
+                _ => 0.0,
+            };
             let wide = if matches!(state, st::CHANT | st::WINDUP | st::LUNGE | st::TEAR) || ek == 2 { 1.0 } else { 0.0 };
             near[SHADOWS - 1] = (d, [x, z, hop + BODY_HEIGHT[ek] * size, wide], base);
             let mut k = SHADOWS - 1;

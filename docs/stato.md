@@ -1,6 +1,71 @@
 # Stato
 
+## Scatti vicino al portone dell'atrio: corretti
+
+**Cosa si vedeva.** Nell'atrio la posizione a volte saltava, e `npm run test:browser` falliva ogni tanto con «correzioni visibili nella predizione».
+Il portone non c'entra: è solo il posto dove si gioca nei primi 25 secondi. Client e server vedevano i Brinati negli stessi punti, tranne nel terzo caso qui sotto.
+
+| Causa | Scarto misurato | Correzione |
+|---|---|---|
+| **Comandi buttati dal server.** Se il processo resta fermo oltre 0,3 s salta dei tick, ma concedeva comunque un comando per tick: l'arretrato non si smaltiva più. Restavano 0,3–0,5 s di ritardo fino a fine partita, poi la coda da 32 traboccava e i comandi più vecchi sparivano | Fino a 3,8 m, in 3 giri su 12 | `packages/server/server.ts`: anche i tick vuoti o saltati danno diritto a un comando, e la coda ne tiene 128. Chi ne manda troppi non corre comunque di più |
+| **Cadute e rialzi.** Il server fermava o liberava il giocatore all'istante, mentre il client aveva già previsto altri passi | Da 1 a 21 cm le cadute, fino a 40 cm i rialzi, che il contatore non registrava | `on_foot` in `player.rs`: per il movimento valgono da quando il comando li vede (`view` arriva a `life_at`). A quel punto il client ha già ricevuto lo snapshot che li annuncia |
+| **Comandi vecchi di oltre 200 ms.** Il server urtava i Brinati in un punto diverso da quello visto dal client | Fino a 4,4 cm, con il server fermato apposta | `rewind` in `player.rs`: per camminare vale tutta la storia, circa mezzo secondo. Per colpire il limite resta 200 ms |
+
+- **Cosa cambia giocando:** chi cade fa ancora qualche passo, per il tempo che il colpo impiega ad apparire sul suo schermo (mezzo secondo al massimo). Danni, bersagli e conto alla rovescia partono subito, come prima.
+- **Perché capitava solo ogni tanto:** serviva una caduta, oppure un rallentamento del PC che ospita.
+- **Verifiche (`23/12/2026`):** 12 giri di `npm run test:predizione -- 12` con due browser: 24 misure, 10 cadute, nessuna correzione. `test:latenza`, `test:rete` e `test:coop` superate; `test:browser` superata cinque volte di fila.
+  Con il server fermato apposta per 0,6 e 1 s: nessuna correzione, e la coda torna subito a 2–3 comandi. `test:rete` ora comprende un blocco di 0,7 s, che con il server di prima fallisce.
+- **Unita il 23/12/2026 ai file con i Brinati nuovi** (commit `b320cb1`, ramo `claude/funny-rhodes-c6a3e9`). Con due browser, la stessa prova prima e dopo:
+
+| Prova | Prima | Adesso |
+|---|---|---|
+| Server fermato apposta per 0,7 e 1 s | 10 correzioni, la peggiore di 297 cm; restano 31 comandi in coda | nessuna; 2 in coda |
+| Partite con cadute e rialzi continui, 40 s | 236 correzioni, la peggiore di 228 cm (12 cadute, 11 rialzi) | nessuna (10 cadute, 9 rialzi) |
+
+Finché nessuno cade, il motore dà partite identiche a prima: 216 partite, 2,8 milioni di confronti. Alla caduta cambia solo lo slancio di chi cade (147 casi).
+- **Resta aperto:** la prima di sei esecuzioni di `test:browser` è fallita su un altro controllo, 35 snapshot in 1,5 s dopo il ripiego su WebSocket quando ne servono più di 35. Sembra un rallentamento del PC, ma non è dimostrato.
+
+## Prove del core: quattro da aggiornare, nessun difetto nel gioco (23/12/2026)
+
+Commit `3b19751`, ramo `claude/affectionate-grothendieck-91c604`. Con le prove nuove di tutti i lavori di oggi, `npm run test:sim` ne passa 47 su 47.
+
+| Prova | Caso | Perché falliva |
+|---|---|---|
+| `cook_throw_bounce_and_explode_kills_enemies` | Prova sbagliata, mai passata | Tirata dritta, la granata rimbalza sul davanzale e scoppia a 3,6 m: lì toglie circa 197, non 300. Ora si mira in basso, e una prova nuova controlla il danno che cala con la distanza |
+| `drops_insta_ammo_double_and_despawn_work` | Prova sbagliata, mai passata | Il giocatore partiva dentro il muro della scala e il colpo andava di lato. I punti attesi erano quelli del corpo, ma il colpo andava in testa |
+| `the_battery_holds_three_zones_and_two_in_a_storm` | Regola cambiata di proposito (`b00b31f`) | Il quadro generale ora aspetta l'inverter, che accende da solo la zona 1. La prova controlla anche i rifiuti senza inverter |
+| `a_late_shot_hits_what_was_on_screen` | Regola cambiata di proposito (`ecd3cea`) | Un nemico appena comparso si colpisce dove il client lo mostra. **Il limite di 200 ms regge**: ora è provato al tick esatto, da entrambi i lati |
+
+## Estintori: solo scenografia (23/12/2026)
+
+- I sette estintori restano appesi dov'erano, ma non si usano più: niente scritta «svuota l'estintore», nuvola, suono o spia verde.
+- Il core non li conosce: `mappa.ts` li mette in `extinguishers`, a parte dai punti usabili.
+- Il rallentamento resta per Mezzogiorno e Arco Voltaico. In `config/gioco.json` si chiama `velocitaRallentato` (prima `lentezzaNuvola`).
+- La modifica è quella del commit `ecc6df0` (ramo `claude/affectionate-grothendieck-91c604`), unita ai file di oggi. In più, il controllo delle pareti in `scripts/stanze.ts` guarda anche gli estintori.
+- **Verifiche:** sulle stesse 9 partite il motore di prima, con gli estintori irraggiungibili, e quello nuovo danno stati ed eventi identici in quasi due milioni di confronti: il resto del gioco non è cambiato. Nel gioco vero, davanti a tutti e sette, nessuna scritta e nessun effetto premendo «usa».
+  Passano `npm run check`, `npm run build`, `test:rete`, `test:coop`, `test:vista`, `test:browser`, `test:latenza`, `test:suoni` e `npm run bench` (nove limiti su nove, traffico 19,4 KB/s).
+- **Equilibrio:** nelle 200 partite simulate l'ondata mediana con 1, 2, 4 e 6 giocatori è 7, 6, 9 e 10 (prima 7, 6, 8 e 11). Anche i giocatori simulati usavano gli estintori: senza, la differenza è minima.
+
+## Brinati ridisegnati: tre personaggi e un movimento nuovo, 23/12/2026
+
+| Categoria | Chi è | Triangoli da vicino / a media distanza / da lontano |
+|---|---|---|
+| **Brinato** | Chi è rimasto fuori con il piumino addosso: cappuccio gelato, penne di galaverna sulla schiena sempre dallo stesso lato, pala da neve o piccozza. La stoffa cambia tinta da uno all'altro | 4.916 / 1.571 / 509 |
+| **Folata** | Una discesa mai finita: tuta da sci strappata, maschera incrinata che brilla, cresta di brina, sciarpa al vento, racchetta con la punta di ghiaccio | 4.111 / 1.436 / 562 |
+| **Zampognaro** | Il pastore della novena: cappellaccio, vello, mantella, barba di ghiaccioli, zampogna sotto il braccio e bastone da pastore | 5.621 / 1.881 / 603 |
+
+- **Disegno originale**, come chiede il brief: nessun personaggio esistente. Il corpo di base è quello CC0 di MakeHuman, tutto il resto nasce in `scripts/brinati.ts`.
+- **Luci:** la luminaria strappata attorno al busto è la barra della vita, sette lampadine che si spengono dall'ultima alla prima. Gli occhi sono verde aurora e diventano viola quando lo Zampognaro chiama (prima l'aura era ambra).
+- **Movimento** (`crates/sim/src/brinati.rs`): 21 ossa, piedi fermi a terra, gambe e braccia che si adattano da sole, davanzali scavalcati davvero, sciarpa e falde in ritardo sul corpo. Lo Zampognaro suona premendo l'otre e batte il tempo con il bastone.
+- **Morte:** il corpo si congela un istante e va in 46 schegge. È solo grafica, più contenuta con le animazioni ridotte. Quando si ricomincia la partita spariscono e basta.
+- **Non cambiati:** bersagli, tempi dei colpi, danni, velocità e suoni.
+- **Per ritoccarli:** `node scripts/brinati.ts` (12 secondi, la prima volta scarica da GitHub il corpo di base), poi `npm run build`. Foto di controllo: `node scripts/foto.ts dist/foto brinati`.
+- **Verifiche:** il motore di prima e quello nuovo, sulle stesse 30 partite, danno stati identici in oltre un milione di confronti: è cambiata solo la grafica. Passano `npm run check`, `npm run build`, `npm run sim` (200 partite), `test:rete`, `test:vista`, `test:coop`, `test:browser`, `test:suoni` e `npm run bench` (misure in `docs/prestazioni.md`). Due prove nuove nel core: i piedi appoggiati non scivolano e un colpo alla testa che si vede conta come tale.
+- **Stabilità di `npm run test:latenza`,** misurata prima di correggere gli scatti di posizione: alternando le due versioni tre volte ciascuna, quella di prima è fallita una volta (troppo pochi colpi per giudicare) e quella nuova mai, con correzioni di posizione fino a 3,9 e a 0,6 cm. Con altre prove in corso sullo stesso computer anche quella nuova è fallita una volta, per 4 correzioni (la peggiore di 42 cm).
+
 ## Brinati rifatti: 3 categorie, modelli ibridi, moveset e suoni open-source
+
+Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli della sezione qui sopra.
 
 | Categoria | Ingresso | Ruolo e moveset | Modello 3D (`assets/brinati.bin`) |
 |---|---|---|---|
@@ -12,6 +77,15 @@
 - **Suoni 100% open-source:** tutte le 13 categorie audio dei Brinati (`passo`, `zampogna_passo`, `gemito`, `avviso`, `folata_verso`, `folata_balzo`, `zampogna_colpo`, `zampogna_canto`, `uccisione`, `corpo`, `testa`, `scricchiolio`, `strappo`) provengono da registrazioni OpenGameArt (CC0 / OGA-BY / CC-BY 3.0) impacchettate in `assets/suoni.bin` tramite `scripts/suoni-brinati.ts`, elencate in `ASSETS.md`. Le corrispondenti ricette sintetizzate sono state rimosse da `packages/client/audio.ts`.
 - **Verifiche (`22/12/2026`):** `npm run check`, `npm run build`, `npm run test:suoni`, `npm run test:rete` (622/0), `node scripts/prova-partite.ts 18`, `cargo check --tests`, verifica WASM di spawn progressivo/moveset e ispezione visiva con `node scripts/foto.ts dist/foto brinati`.
 - **Benchmark (`npm run bench`, 32 Brinati a 1080p):** tutti e 9 i controlli `OK` — `59` draw call, `272.940` triangoli max (limite 300.000), frame p50/p95/p99 `16,7 / 16,8 / 16,9 ms`, JS p95 `0,9 ms`, GC max `2,6 ms`, tick p99 `0,829 ms`, traffico `19,6 KB/s`, avvio `1,25 s`.
+
+## Stanze allargate: ogni cosa di nuovo al suo posto, 23/12/2026
+
+- **Causa principale:** allargando l'atrio, il suo angolo era finito dentro Sales (1,25 × 2,13 m con pareti e pavimenti doppi). Ora il confine tra CEO e Sales segue l'atrio: CEO è 1,25 m più larga, Sales 1,25 m più stretta.
+- **Oggetti:** quadri, scritte, cavi, catene, neve e arredi spostati dove c'è davvero parete, soffitto o pavimento. La rastrelliera delle palline sul ballatoio est era dentro un pilastro: ora è 1,45 m più a sud.
+- **Le macchie di sangue** si dipingono dopo gli arredi e saltano i punti già occupati.
+- **Controllo automatico:** `npm run build` si ferma se due stanze si sovrappongono, se qualcosa è sospeso nel vuoto, davanti a un'apertura, dietro un pilastro o fuori dalla propria stanza. Sulla versione di prima segnala 59 punti, adesso nessuno.
+- **Le coordinate in `scripts/ambienti.ts` sono in metri:** se si ridimensiona una stanza non la seguono. Il controllo dice quali vanno spostate.
+- **Già presenti prima di questa modifica, corretti dopo** (vedi le prime due sezioni): quattro prove del core falliscono (`cook_throw_bounce_and_explode_kills_enemies`, `a_late_shot_hits_what_was_on_screen`, `drops_insta_ammo_double_and_despawn_work`, `the_battery_holds_three_zones_and_two_in_a_storm`). Vicino al portone, quando entrano i Brinati, la posizione prevista a volte si scosta da quella del server (fino a 103 cm prima, 31 cm dopo): per questo `npm run test:browser` fallisce ogni tanto.
 
 ## Stanze rifatte: superfici, luce e un segno per ognuna
 

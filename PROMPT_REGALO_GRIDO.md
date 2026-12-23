@@ -129,7 +129,7 @@ Applica `scalaMappa = 1.25` a tutte le coordinate orizzontali: a grandezza natur
 
 Passaggi come nella piantina: ogni ufficio dà sul proprio corridoio o atrio; T9 si raggiunge solo da T10; T23 da T16; T20, T21 e T22 da T25; T19 comunica con T17, T18 e T25; T18 comunica anche con T17. Tratta i simboli di anta scorrevole tra uffici adiacenti come porte. Scrivanie nelle posizioni della piantina, ma riducile dove impediscono il passaggio di due persone affiancate.
 
-**Estintori.** Nei 7 punti accessibili segnati in rosso sulla piantina (T1, T5, T6, T9, T17, T18, T25). Una nuvola rallenta i nemici del 50% per 6 s. Un uso ciascuno, ricarica ogni 4 ondate.
+**Estintori.** Nei 7 punti accessibili segnati in rosso sulla piantina (T1, T5, T6, T9, T17, T18, T25). Solo scenografia: si vedono ma non si usano.
 
 ### Primo piano (inventato)
 

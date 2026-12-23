@@ -2,7 +2,7 @@
 
 Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md).
 
-Ora è a M3: si gioca fino in sei in tutta la sede, su due piani, con 34 stanze arredate. Compagni e Brinati sono ancora a blocchi. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo kWh. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge, trappole ed estintori.
+Ora è a M3: si gioca fino in sei in tutta la sede, su due piani, con 34 stanze arredate. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo kWh. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge e trappole.
 
 ## Giocare
 
@@ -46,6 +46,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, kWh
 | `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita |
 | `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |
 | `npm run test:browser` | Chrome ed Edge dall'IP locale, pagina ricaricata, ripiego su WebSocket |
+| `npm run test:predizione` | Chrome ed Edge nell'atrio mentre entrano i Brinati: nessuno scarto dal server oltre 2 cm. Da eseguire da solo; `-- 12` per 12 giri |
 | `npm run test:vista` | Le stanze disegnate sono tutte quelle che si vedono |
 | `npm run test:suoni` | Suoni validi e senza saturazione |
 | `npm run test:puntatore` | Blocco del mouse, a server acceso. Apre due finestre |

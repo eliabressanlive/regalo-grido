@@ -19,6 +19,7 @@
     "test:coop": "node scripts/prova-coop.ts",
     "test:latenza": "node scripts/prova-latenza.ts",
     "test:browser": "node scripts/prova-browser.ts",
+    "test:predizione": "node scripts/prova-predizione.ts",
     "test:vista": "node scripts/prova-vista.ts",
     "test:puntatore": "node scripts/prova-puntatore.mjs"
   },
