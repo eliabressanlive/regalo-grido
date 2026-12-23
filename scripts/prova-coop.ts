@@ -109,7 +109,7 @@ try {
   b.buttons = 0;
   assert.ok(secs > 3.3 && secs < 4.2, `rialzo in ${secs.toFixed(2)} s`);
   await until('Bruno incassa', () => b.u[P.kwh] === kwh + 60);
-  ok(`rialzo in ${secs.toFixed(2)} s, +60 kWh`);
+  ok(`rialzo in ${secs.toFixed(2)} s, +60 Wh`);
 
   // Zone, scala a rate e quote: ciò che cambia sul server deve arrivare identico a tutti.
   const front = (i: number, x: number, z: number, yaw: number) => { sim.players[F(i, P.x)] = x; sim.players[F(i, P.z)] = z; sim.playersU[F(i, P.kwh)] = 5000; return yaw; };
@@ -168,7 +168,7 @@ try {
   assert.ok(Math.abs(c2.yaw! - (look / 65536) * Math.PI * 2) < 1e-6);
   assert.equal(a.roster.find((g) => g.id === c.id)?.nome, 'Carla');
   assert.equal(a.roster.find((g) => g.id === c.id)?.skin, 'michael', 'la skin si conserva al rientro');
-  ok('chi rientra ritrova posto, posizione, skin, kWh e colpi');
+  ok('chi rientra ritrova posto, posizione, skin, energia e colpi');
 
   // Stessa chiave con il vecchio collegamento ancora aperto: lo sostituisce.
   const c3 = await new Mate().join('Carla', c.chiave);

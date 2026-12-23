@@ -43,6 +43,14 @@ export class Hud {
     $('direzione').style.transform = `rotate(${(-angle * 180) / Math.PI}deg)`;
     $('direzione').hidden = false;
   }
+  /** Il numero dell'ondata, enorme, sopra sangue e brina. Se ne va da solo. */
+  wave(n: number): void {
+    const b = document.createElement('b');
+    b.textContent = String(n);
+    b.setAttribute('aria-label', `Ondata ${n}`);
+    b.addEventListener('animationend', () => b.remove());
+    $('passaggio').replaceChildren(b);
+  }
   note(text: string, secs = 3): void { this.text('annuncio', text); this.#noteT = secs; this.show('annuncio', true); }
 
   gain(kwh: number): void {

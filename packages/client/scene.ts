@@ -7,6 +7,7 @@ import {
 } from 'three';
 import { energia } from '../sim/energia.ts';
 import { Blasts } from './esplosione.ts';
+import { Passage } from './passaggio.ts';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
 import { EYE, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, S, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
@@ -527,6 +528,7 @@ export class View {
     this.#trails.frustumCulled = false;
     this.#clouds = new Sprites(art, PUFFS, false);
     this.#blasts = new Blasts(art.effects, calm);
+    this.#passage = new Passage(calm);
     this.scene.add(this.#trails, this.#clouds.mesh, this.#blasts.group);
   }
 
@@ -633,6 +635,9 @@ export class View {
     if (live) this.#clouds.send();
   }
 
+  /** Brina e sangue a tutto schermo per l'ondata `n`; 0 li toglie subito. */
+  wave(n: number): void { if (n) this.#passage.start(n); else this.#passage.stop(); }
+
   /** Una luce sola per tutti: un bagliore più debole non spegne quello più forte. `fade`: quanto in fretta cala. */
   flash(x: number, y: number, z: number, power: number, fade = 26): void { if (this.#u.uFlash.value.w > power * 1.5) return; this.#u.uFlash.value.set(x, y, z, power); this.#fade = fade; }
 
@@ -667,6 +672,7 @@ export class View {
   }
 
   readonly #blasts: Blasts;
+  readonly #passage: Passage;
   #fade = 26;
   readonly #roll = new Float32Array(MAX_GRENADES);
   readonly #rollAxis = new Vector3(0, 1, 0);
@@ -920,6 +926,7 @@ export class View {
     this.renderer.clear();
     this.renderer.render(this.scene, cam);
     if (weapon) { this.renderer.clearDepth(); this.renderer.render(weapon.scene, weapon.camera); }
+    this.#passage.draw(this.renderer, dt);
   }
 
   /** Neon di una stanza, da 0,12 (spenta) a circa 1. */
@@ -977,7 +984,9 @@ export class View {
     this.#bits.count = BITS;
     this.trace(tx, 1, tz, tx, 1, tz + 1, 0, 0, 0, 0.001);
     this.puff(tx, 1, tz, 0.01, 0, 0, 0, 0, 0.001);
+    this.wave(1);
     this.draw(tx, EYE, tz + 4, 0, 0, 0, 0.016, weapon);
+    this.wave(0);
     weapon.warm(false);
     this.#blasts.warm(false);
     this.refresh();

@@ -275,6 +275,8 @@ function start(id: number, look?: number): void {
   lastHeard = performance.now();
   easeX = easeZ = 0;
   view.refresh();
+  view.wave(0);
+  $('passaggio').replaceChildren();
   fallen.fill(-1);
   sim.view.state.fill(ST.FREE);
   if (look !== undefined) { yaw = look; pitch = 0; }
@@ -753,7 +755,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     }
     case EV.TORN: sound.at('strappo', x, y, z, 1, vary, true); view.burst(x, y, z, 9, 2.6, 0.05, 0.08, 0.14, 0.3, 1.2); break;
     case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); } else sound.at('monta', x, y, z, 0.7, vary); break;
-    case EV.WAVE: sound.flat('ondata', 0.7); hud.note(`Ondata ${a}`); break;
+    case EV.WAVE: sound.flat('ondata', 1); hud.wave(a); view.wave(a); if (!calm) shake = Math.max(shake, 0.55); break;
     case EV.CLEAR: sound.flat('respiro', 0.6); hud.note('Ondata superata. Riparate, comprate, respirate.', 4); break;
     case EV.DOWN: {
       const clip = `cade_${playerSkins[a] ?? 'sandro'}`;

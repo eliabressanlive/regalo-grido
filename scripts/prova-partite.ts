@@ -203,7 +203,7 @@ for (const players of [1, 2, 4, 6].filter((n) => !PART || PART === String(n))) {
     'prima porta pagabile a ondata': median(afford), 'prima porta aperta a ondata': median(firstDoor), 'zone aperte a partita': +(doors / games).toFixed(1),
     'primo piano aperto (partite)': upstairs.length, 'primo piano a ondata': median(upstairs), 'quadro attivato (partite)': grid.length,
     'Schiaccianoci a ondata': median(shotgun), 'reddito 1-6: colpi %': pct(0), 'uccisioni %': pct(1), 'precisione %': pct(2), 'pannelli %': pct(3), 'rialzi %': pct(4),
-    'kWh spesi a testa': Math.round(spentKwh / games / players), 'pacchi aperti a partita': +(gifts / games).toFixed(1), 'badge a partita': +(badges / games).toFixed(1),
+    'Wh spesi a testa': Math.round(spentKwh / games / players), 'pacchi aperti a partita': +(gifts / games).toFixed(1), 'badge a partita': +(badges / games).toFixed(1),
     'cadute a partita': +(downs / games).toFixed(1), 'rialzi a partita': +(aids / games).toFixed(1),
     'nemici recuperati': rescued, 'nemici fuori mappa': escaped, 'tick medio ms': +(spent / ticks).toFixed(4), 'tick max ms': +most.toFixed(2), 'non finite': unfinished,
   };

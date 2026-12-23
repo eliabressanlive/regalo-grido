@@ -17,7 +17,6 @@ const ring = (t: number, at: number, hz: number, decay: number) => (t < at ? 0 :
 
 export function recipes(): Record<string, [secs: number, gen: Gen]> {
   const a = low(0.5), b = low(0.09), c = high(0.35), d = low(0.18), g = high(0.5), h = low(0.12), i = low(0.03), j = high(0.6), k = low(0.02), n = low(0.3);
-  const bells = Array.from({ length: 34 }, (_, q) => [0.25 + q * 0.085 + ((q * 7) % 5) / 90, 3300 + ((q * 577) % 2100)] as const);
   // Carillon del pacco: dodici battute in tre tempi, scritte per questo gioco. Semitoni sopra il La.
   const tune = [[0, 12], [0.5, 19], [1, 15], [1.5, 14], [2.25, 10], [2.5, 12], [3, 7], [3.75, 8], [4.25, 15], [4.5, 11], [5, 12]] as const;
   const [o, p, q, u, v, w, x, y] = [low(0.35), low(0.06), high(0.45), low(0.14), low(0.4), low(0.07), high(0.2), low(0.02)];
@@ -54,7 +53,15 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     scatto: [0.09, (t, r) => j(r()) * env(t, 0, 0.006) * 0.6 + ring(t, 0.03, 900, 0.012) * 0.4],
     compra: [0.5, (t) => ring(t, 0, 440, 0.1) * 0.3 + ring(t, 0.09, 587, 0.12) * 0.3 + Math.sin(TAU * 100 * t) * env(t, 0, 0.2) * 0.15],
     negato: [0.25, (t) => Math.sign(Math.sin(TAU * 100 * t)) * env(t, 0, 0.06) * 0.22],
-    ondata: [4, (t, r) => bells.reduce((s, [at, hz]) => s + ring(t, at, hz, 0.045) * 0.09, 0) * Math.min(1, t) + (Math.sin(TAU * 100 * t) + Math.sin(TAU * 200 * t) * 0.6 + Math.sin(TAU * 300 * t) * 0.3) * 0.12 * Math.sin(Math.PI * t / 4) ** 2 + i(r()) * Math.sin(Math.PI * t / 4) * 1.2],
+    // Colpo secco, grido di lamiera, poi l'allarme della sede che sale cinque volte e la brina che si spacca.
+    ondata: [3.6, (t, r) => {
+      const slam = Math.sin(TAU * (44 * t + 30 * (1 - Math.exp(-t * 16)))) * env(t, 0, 0.3) * 1.1 + v(r()) * env(t, 0, 0.05) * 1.1;
+      const scream = n([1174, 1245, 1661, 1760, 2349].reduce((m, hz, k) => m + saw(t * hz * (1 + 0.05 * Math.exp(-t * 9)) + k * 0.3), 0)) * Math.min(1, t * 90) * env(t, 0.12, 0.3) * (0.75 + 0.25 * Math.sin(TAU * 27 * t)) * 0.5;
+      const at = t - 0.16, turn = at < 0 ? 0 : at % 0.6, wail = TAU * (430 * turn + 480 * turn * turn), on = at < 0 || at > 3 ? 0 : Math.min(1, turn * 50, (0.6 - turn) * 30) * (1 - at * 0.24);
+      const alarm = Math.tanh(2.6 * Math.sin(wail) + 1.3 * Math.sin(wail * 2.01) + 0.7 * Math.sin(wail * 0.5)) * on * 0.42;
+      const crack = shards.reduce((m, [when, hz, dc]) => m + ring(t, 2.35 + when, hz, dc), 0) * 0.06 + w(r()) * env(t, 2.35, 0.1) * 1.2;
+      return slam + scream + alarm + crack + i(r()) * Math.sin(Math.PI * t / 3.6) * 1.2;
+    }],
     cade: [1.1, (t, r) => Math.sin(TAU * (150 * t - 52 * t * t)) * env(t, 0, 0.35) * 0.6 + b(r()) * env(t, 0.32, 0.1) * 3 + ring(t, 0.34, 71, 0.16) * 0.7],
     rialza: [0.9, (t, r) => ring(t, 0, 262, 0.16) * 0.3 + ring(t, 0.12, 392, 0.2) * 0.32 + ring(t, 0.26, 659, 0.3) * 0.26 + g(r()) * env(t, 0.26, 0.05) * 0.5 + Math.sin(TAU * 100 * t) * env(t, 0.26, 0.2) * 0.2],
     battito: [0.5, (t) => ring(t, 0, 54, 0.06) * 0.8 + ring(t, 0.19, 47, 0.07) * 0.6],

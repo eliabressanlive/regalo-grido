@@ -191,7 +191,7 @@ Vita 100, si rigenera dopo 5 s senza danni. Un colpo nemico toglie 40: due non u
 
 Ogni ingresso ha 5 pannelli fatti di moduli fotovoltaici, ante e luminarie. I nemici li strappano uno a uno, i giocatori li rimontano tenendo premuto un tasto. I lucernari non si riparano.
 
-### Kilowattora (valuta individuale, «kWh»)
+### Energia (valuta individuale, in Wh; da 1000 in su si legge in kWh con la virgola: 1600 Wh = 1,6 kWh)
 
 | Entrate | Valore | Uscite | Costo |
 |---|---|---|---|
@@ -250,7 +250,7 @@ Si attivano alle timbratrici, solo in zone accese. Quando cadi perdi **solo l'ul
 
 - 30 s a terra, 3.5 s per rialzare. Chi muore rientra all'ondata successiva con la Fusibile.
 - In solitaria: due rialzi automatici per partita.
-- La partita finisce quando nessuno è in piedi. Il riepilogo ha la forma di un cartellino di fine turno: ondata, uccisioni, precisione, rialzi, kWh spesi.
+- La partita finisce quando nessuno è in piedi. Il riepilogo ha la forma di un cartellino di fine turno: ondata, uccisioni, precisione, rialzi, energia spesa.
 - Chi si unisce a partita in corso entra all'ondata successiva. Chi cade dalla rete ha 60 s per rientrare con il suo stato.
 
 ## 6. Architettura

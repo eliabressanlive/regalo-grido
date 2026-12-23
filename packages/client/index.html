@@ -861,6 +861,19 @@
   /* ---- HUD in partita (invariato) ---- */
   #gioco { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000c; }
   #gelo { position: absolute; inset: 0; opacity: var(--gelo, 0); background: radial-gradient(ellipse at center, transparent 42%, #bfe4ff59 78%, #e6f5ffcc 100%); }
+  /* Inizio ondata: solo il numero, sopra la brina e il sangue disegnati nella scena. */
+  #passaggio { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
+  #passaggio b { font-size: min(52vh, 34vw); font-weight: 900; line-height: 1; letter-spacing: -.04em; padding: 0 .08em; font-variant-numeric: tabular-nums; text-shadow: none; color: transparent;
+    background: linear-gradient(180deg, #fafdff 12%, #b4dcf7 40%, #d3203a 58%, #6d0413 88%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0 .05em #2a0008) drop-shadow(0 0 .16em #ff1f3a88); animation: passaggio 3.1s both; }
+  @keyframes passaggio {
+    0% { opacity: 0; transform: scale(2.6); }
+    4% { opacity: .92; transform: scale(.92); }
+    8% { transform: scale(1.04) rotate(-1.2deg); }
+    12% { opacity: .86; transform: scale(1); }
+    55% { opacity: .7; transform: scale(1.02); }
+    100% { opacity: 0; transform: scale(1.07); }
+  }
+  @keyframes passaggio-quieto { 0%, 100% { opacity: 0; } 20%, 60% { opacity: .75; } }
   /* L'ondata è una casella del calendario dell'avvento. */
   #ondata { position: absolute; left: 1.5rem; bottom: 1.5rem; min-width: 4.2rem; padding: .35rem .7rem .45rem; text-align: center; font-size: 2.4rem; font-weight: 700; line-height: 1.1;
     color: #ffe3b8; background: #7a231cd9; border: 2px dashed #ffe3b88c; border-radius: 3px; }
@@ -999,6 +1012,7 @@
       animation: none !important;
     }
     #cenere { display: none; }
+    #passaggio b { animation-name: passaggio-quieto; }
     #allarme-luce { opacity: 0.42; }
     #guadagni li { animation-timing-function: steps(1, end); }
   }
@@ -1075,6 +1089,7 @@
 
 <div id="gioco" hidden>
   <div id="gelo"></div>
+  <div id="passaggio" role="status"></div>
   <div id="ondata"><small>ondata</small><span id="numero">–</span></div>
   <div id="stanza"></div>
   <div id="batteria" hidden></div>

@@ -131,7 +131,7 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 | Nessuno esce dall'edificio | Sì: 1.000.000 di passi su 8 combinazioni di zone aperte |
 | Pacco in una stanza a caso su 20 | Sì: su 10.000 partite ogni stanza esce tra il 4,8% e il 5,2% delle volte |
 | Un gruppo nuovo cade tra l'ondata 5 e la 8 | Con i bot: 5 da soli o in due, 6 in quattro |
-| Nessuna fonte di kWh oltre il 70% nelle ondate 1–6 | Sì, la più alta è la precisione, 46–56% |
+| Nessuna fonte di energia oltre il 70% nelle ondate 1–6 | Sì, la più alta è la precisione, 46–56% |
 | Prima porta pagabile tra la fine della prima e della seconda ondata | Sì |
 | Primo piano aperto tra l'ondata 4 e la 7 | In quattro sempre e in due quasi sempre, all'ondata 4. **Da soli di rado**: 4 partite su 30, e 0 su 7 nell'ultima serie |
 | La sagoma si vede prima che la barricata ceda, 9 volte su 10 | Sul vetro c'è da almeno 1 s in 71 casi su 72. Che chi gioca la noti è da giudicare |
@@ -154,14 +154,14 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 |---|---|
 | Quattro giocatori, il quinto resta fuori | Sì |
 | A terra 30 s, rialzo in 3,5 s, due rialzi automatici da soli | Sì |
-| Chi perde la rete rientra entro 60 s con posto, posizione, kWh e colpi | Sì, da solo in circa 1,2 s. Vale anche ricaricando la pagina |
+| Chi perde la rete rientra entro 60 s con posto, posizione, energia e colpi | Sì, da solo in circa 1,2 s. Vale anche ricaricando la pagina |
 | Giocabile con 80 ms e 3% di perdita simulati | Sì: vedi `prestazioni.md` |
 | Limiti di velocità con 32 nemici | Tutti tranne le pause di memoria, come in M1 |
 
 **Regole scelte qui**
 
 - A terra si spara ma non ci si muove, e i Brinati ignorano chi è a terra.
-- Il conto alla rovescia si ferma mentre un compagno aiuta. Chi rialza non può sparare e guadagna 60 kWh.
+- Il conto alla rovescia si ferma mentre un compagno aiuta. Chi rialza non può sparare e guadagna 60 Wh.
 - Se restano tutti scollegati la partita si ferma e aspetta, al massimo 60 s.
 - Una seconda scheda con la stessa chiave prende il posto della prima, che si ferma.
 - Un collegamento muto viene chiuso dal server dopo 6 s.
@@ -172,7 +172,7 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 | Criterio | Esito |
 |---|---|
 | Tutto il piano terra come volumi, giocabile la zona di partenza | Sì, 25 stanze con targhe. Le altre si vedono con `?visita` |
-| Fusibile, Schiaccianoci, Brinato, barricate, ondate, kWh | Sì |
+| Fusibile, Schiaccianoci, Brinato, barricate, ondate, energia | Sì |
 | Sagome sul vetro | Sì, visibili prima che i nemici arrivino all'ingresso |
 | Mappa chiusa | Sì: 1.000.000 di passi, nessuna uscita |
 | Budget con 32 nemici | Quasi: fuori limite 2 pause di memoria su 265 e 21 frame su circa 36.000 in 10 minuti. Vedi `prestazioni.md` |
