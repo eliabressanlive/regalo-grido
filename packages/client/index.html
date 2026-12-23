@@ -1266,7 +1266,16 @@
   #kwh { font-size: 1.35rem; font-weight: 600; color: #ffd79a; }
   #guadagni { position: absolute; right: 9rem; bottom: 6.4rem; margin: 0; padding: 0; list-style: none; text-align: right; color: #ffd79a; font-weight: 600; }
   #guadagni li { animation: sale .8s ease-out forwards; } @keyframes sale { to { transform: translateY(-1.6rem); opacity: 0; } }
-  #badge { font-size: .85rem; color: #bfe3c9; } #badge:empty { display: none; }
+  #badge { display: flex; justify-content: flex-end; gap: .35rem; flex-wrap: wrap; margin-bottom: .22rem; font-size: .78rem; } #badge:empty { display: none; }
+  .badge-chip {
+    display: inline-flex; align-items: center; gap: .32rem;
+    padding: .12rem .48rem; border-radius: 3px; font-weight: 700; letter-spacing: .03em;
+    color: #f6fbff; background: #0c1824cc; border: 1px solid var(--bc, #bfe3c9);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--bc, #bfe3c9) 40%, transparent);
+    text-shadow: 0 1px 3px #000;
+  }
+  .badge-chip::before { content: ""; width: .48rem; height: .48rem; border-radius: 50%; background: var(--bc, #bfe3c9); box-shadow: 0 0 6px var(--bc, #bfe3c9); }
+  #nome-arma.potenziata { color: #ffe57a; text-shadow: 0 0 12px #38e8ffcc, 0 1px 4px #000; font-weight: 700; letter-spacing: .04em; }
   #batteria { position: absolute; left: 1.5rem; bottom: 9.4rem; padding: .1rem .5rem; font-size: .9rem; color: #0f1a12; background: #8fdba6; border-radius: 3px; text-shadow: none; } #batteria.tempesta { background: var(--ambra); }
   #fiato { position: absolute; right: 1.5rem; bottom: 1rem; width: 8rem; height: 3px; background: #ffffff26; } #fiato i { display: block; height: 100%; width: 100%; background: #cfe6f7; transform-origin: right; transform: scaleX(var(--fiato, 1)); }
   #centro { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: var(--mirino, 1); }

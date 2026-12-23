@@ -80,7 +80,7 @@ void main() {
 const FRAG = /* glsl */ `
 varying vec3 vP, vN, vO; varying vec4 vT; varying vec3 vK; varying vec2 vUv2; varying float vPart;
 uniform sampler2DArray tColor, tRelief;
-uniform mat3 uToWorld; uniform float uLit, uWarm, uCharge, uGlow, uSkin; uniform vec3 uWarmDir, uTeam, uFlashC; uniform vec4 uFlash;
+uniform mat3 uToWorld; uniform float uLit, uWarm, uCharge, uGlow, uSkin, uUpgraded, uTime; uniform vec3 uWarmDir, uTeam, uFlashC; uniform vec4 uFlash;
 const vec3 NEON = vec3(.74, .9, 1.), TREE = vec3(1., .5, .26);
 // La sede vista di riflesso: pavimento scuro, vetri lattiginosi con i montanti, neon a soffitto.
 vec3 room(vec3 d, float r) {
@@ -149,8 +149,32 @@ void main() {
     float ice = smoothstep(.55, 1., normalize(uToWorld * vN).y) * smoothstep(.5, .75, c.g + r.z * .25) * (L >= 6 ? .1 : .3);
     base = mix(base, vec3(.62, .72, .8), ice); metal *= 1. - ice; rough = mix(rough, .75, ice);
   } else if (L == 8) { rough = .08; }
+  float upFx = uUpgraded * (L < 6 || L == 8 ? 1. : 0.);
   vec3 N = uToWorld * n, V = uToWorld * v, R = reflect(-V, N);
-  float nv = max(dot(N, V), 0.), ao = vT.a * vT.a, a = max(rough * rough, .02);
+  float nv = max(dot(N, V), 0.), ao = vT.a * vT.a;
+  vec3 upEmit = vec3(0.);
+  if (upFx > .5) {
+    // Skin potenziata SNOCUTRICE: lega iridescente oro/ciano/viola con vene energetiche vive e scintillii.
+    float wave = sin(vO.z * 32. - uTime * 5.2 + sin(vO.y * 24. + uTime * 2.1) * 1.4);
+    float band = sin((vO.x + vO.y) * 44. + vO.z * 18. + uTime * 3.6);
+    float vein = smoothstep(.74, .98, abs(wave * band)) + smoothstep(.86, 1., sin(vO.z * 54. - uTime * 8.5 + vO.x * 20.)) * .75;
+    float fres = pow(1. - nv, 2.0);
+    float phase = fract(uTime * .24 + (1. - nv) * .85 + vO.z * 2.4);
+    vec3 gold = vec3(1., .8, .2), cyan = vec3(.12, .95, 1.), violet = vec3(.78, .25, 1.);
+    vec3 irid = phase < .333 ? mix(gold, cyan, phase * 3.) : phase < .666 ? mix(cyan, violet, (phase - .333) * 3.) : mix(violet, gold, (phase - .666) * 3.);
+    vec3 veinCol = phase < .333 ? cyan : phase < .666 ? gold : cyan;
+    base = mix(base * .35 + vec3(.06, .08, .16), irid * .82, .6 + .25 * fres);
+    metal = mix(metal, .96, .85);
+    rough = mix(rough, .11, .8);
+    // Scintillii mobili stile metallo cristallino vivo.
+    vec3 cell = floor((vO * 145.) + N * 2.5);
+    float h = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+    float tw = pow(max(0., sin(uTime * (6. + h * 11.) + h * 42. + dot(V, N) * 14.)), 10.);
+    float spark = step(.84, h) * tw;
+    float pulse = .75 + .25 * sin(uTime * 4.5 + vO.z * 14.);
+    upEmit = veinCol * (vein * 1.55 * pulse) + irid * (fres * .95) + mix(vec3(1., .98, .86), irid, .3) * spark * 2.9;
+  }
+  float a = max(rough * rough, .02);
   vec3 f0 = mix(vec3(.045), base, metal), dif = base * (1. - metal);
   vec3 sky = mix(vec3(.05, .058, .075), vec3(.3, .37, .42), N.y * .5 + .5) * uLit;
   vec3 key = normalize(vec3(.35, .86, .3)); float kl = max(dot(N, key), 0.);
@@ -164,20 +188,22 @@ void main() {
   c += base * metal * (sky * .55 + NEON * kl * .22 * uLit) * ao; // un metallo graffiato non è mai del tutto nero
   float wl = max(dot(N, uWarmDir), 0.);
   c += TREE * uWarm * (dif * (wl * .8 + .15) + f0 * ggx(N, V, uWarmDir, max(a, .06)) * 1.4) * ao;
+  c += upEmit * mix(.55, 1., ao);
   if (uFlash.w > 0.) {
     vec3 l = uFlash.xyz - vP; float q = dot(l, l); l *= inversesqrt(q);
     c += uFlashC * uFlash.w * (dif * max(dot(n, l) * .7 + .3, 0.) + f0 * ggx(n, v, l, max(a, .08)) * 1.2) / (1. + q * 22.) * mix(1., ao, .5);
   }
   if (vK.z > 0.) {
-    float g = vK.z * uGlow * (vPart > 3.5 ? (vO.z < uCharge * .056 - .1475 ? 1. : .03) : .3 + .7 * uCharge);
+    float g = vK.z * uGlow * (vPart > 3.5 ? (vO.z < uCharge * .056 - .1475 ? 1. : .03) : .3 + .7 * uCharge) * (upFx > .5 ? 1.45 : 1.);
     float core = pow(nv, 1.6);
-    c = c * .6 + mix(vT.rgb, vec3(1., .96, .86), core * .45 * min(g, 1.)) * g * (.35 + core * 1.25);
+    vec3 gc = upFx > .5 ? mix(vec3(.25, .95, 1.), vec3(1., .84, .32), .5 + .5 * sin(uTime * 5. + vO.z * 16.)) : vT.rgb;
+    c = c * .6 + mix(gc, vec3(1., .96, .86), core * .45 * min(g, 1.)) * g * (.35 + core * 1.25);
   }
   gl_FragColor = vec4(c / (1. + .3 * c), 1.);
   #include <colorspace_fragment>
 }`;
 
-export interface GunUniforms { uPart: { value: Matrix4[] }; uGrip: { value: number }; uToWorld: { value: Matrix3 }; uLit: { value: number }; uWarm: { value: number }; uCharge: { value: number }; uGlow: { value: number }; uSkin: { value: number }; uWarmDir: { value: Vector3 }; uTeam: { value: Color }; uFlashC: { value: Color }; uFlash: { value: Vector4 } }
+export interface GunUniforms { uPart: { value: Matrix4[] }; uGrip: { value: number }; uToWorld: { value: Matrix3 }; uLit: { value: number }; uWarm: { value: number }; uCharge: { value: number }; uGlow: { value: number }; uSkin: { value: number }; uUpgraded: { value: number }; uTime: { value: number }; uWarmDir: { value: Vector3 }; uTeam: { value: Color }; uFlashC: { value: Color }; uFlash: { value: Vector4 } }
 
 /** Un materiale per uso: stesso programma, valori propri. `defines`: MANO, ISTANZE. */
 export function gunMaterial(art: Art, defines: Record<string, number> = {}, shared: Partial<GunUniforms> = {}): ShaderMaterial & { uniforms: GunUniforms } {
@@ -185,7 +211,7 @@ export function gunMaterial(art: Art, defines: Record<string, number> = {}, shar
     vertexShader: VERT, fragmentShader: FRAG, defines,
     uniforms: {
       tColor: { value: art.color }, tRelief: { value: art.relief }, uPart: { value: Array.from({ length: 5 }, () => new Matrix4()) }, uGrip: { value: 0 }, uToWorld: { value: new Matrix3() },
-      uLit: { value: 0.7 }, uWarm: { value: 0 }, uCharge: { value: 1 }, uGlow: { value: 1 }, uSkin: { value: 0 }, uWarmDir: { value: new Vector3(0, 1, 0) }, uTeam: { value: new Color('#b32a22') }, uFlashC: { value: new Color(1, 0.8, 0.5) }, uFlash: { value: new Vector4() }, ...shared,
+      uLit: { value: 0.7 }, uWarm: { value: 0 }, uCharge: { value: 1 }, uGlow: { value: 1 }, uSkin: { value: 0 }, uUpgraded: { value: 0 }, uTime: { value: 0 }, uWarmDir: { value: new Vector3(0, 1, 0) }, uTeam: { value: new Color('#b32a22') }, uFlashC: { value: new Color(1, 0.8, 0.5) }, uFlash: { value: new Vector4() }, ...shared,
     },
   }) as unknown as ShaderMaterial & { uniforms: GunUniforms };
 }

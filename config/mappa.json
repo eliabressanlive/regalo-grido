@@ -206,7 +206,7 @@
     ]
   },
   "rastrelliere": [
-    { "arma": "schiaccianoci", "stanza": "T4", "lato": "O", "c": 3.4 },
+    { "arma": "schiaccianoci", "stanza": "T14", "lato": "N", "c": 26.6 },
     { "arma": "fusibile", "stanza": "T11", "lato": "O", "c": 16.2 },
     { "arma": "abete", "stanza": "T11", "lato": "N", "c": 13.7 },
     { "arma": "sonaglio", "stanza": "T2", "lato": "O", "c": 3 },
@@ -225,8 +225,8 @@
     { "tipo": "quadro", "che": "piano1", "stanza": "P3", "lato": "N", "c": 37.2 },
     { "tipo": "timbratrice", "che": "sicurezza", "stanza": "T17", "lato": "O", "c": 14.8 },
     { "tipo": "timbratrice", "che": "straordinari", "stanza": "T1", "lato": "O", "c": 6 },
-    { "tipo": "timbratrice", "che": "manutentore", "stanza": "P7", "lato": "E", "c": 12.2 },
-    { "tipo": "timbratrice", "che": "contatori", "stanza": "P2", "lato": "N", "c": 45.4 },
+    { "tipo": "timbratrice", "che": "salute", "stanza": "P7", "lato": "E", "c": 12.2 },
+    { "tipo": "snocutrice", "stanza": "P3", "lato": "O", "c": 9.65 },
     { "tipo": "trappola", "che": "luminarie", "stanza": "T8", "lato": "N", "c": 13.6 },
     { "tipo": "trappola", "che": "albero", "stanza": "T12", "lato": "E", "c": 14.8 },
     { "tipo": "trappola", "che": "tapparella", "stanza": "T17", "lato": "S", "c": 41.2 },

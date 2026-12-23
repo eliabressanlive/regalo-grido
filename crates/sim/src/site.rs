@@ -26,6 +26,8 @@ pub mod what {
     pub const TAKE: u32 = 9;
     pub const GRENADE: u32 = 10;
     pub const INVERTER: u32 = 11;
+    pub const SNOC: u32 = 12;
+    pub const SNOC_TAKE: u32 = 13;
 }
 
 /// Tipi di `Point`.
@@ -36,12 +38,13 @@ mod kind {
     pub const TRAP: u32 = 4;
     pub const GRENADE: u32 = 6;
     pub const INVERTER: u32 = 7;
+    pub const SNOC: u32 = 8;
 }
 
 pub mod badge {
     pub const SAFETY: u32 = 1;
     pub const OVERTIME: u32 = 2;
-    pub const KEEPER: u32 = 3;
+    pub const HEALTH: u32 = 3;
 }
 
 /// Perché non si può (`ev::REFUSE`).
@@ -51,6 +54,9 @@ mod why {
     pub const FULL: u32 = 3;
     pub const NO_GRID: u32 = 4;
     pub const NO_INVERTER: u32 = 5;
+    pub const BUSY: u32 = 6;
+    pub const MAXED: u32 = 7;
+    pub const NO_WEAPON: u32 = 8;
 }
 
 pub mod trap {
@@ -143,6 +149,10 @@ pub fn has(p: &Player, b: u32) -> bool {
     p.badges.contains(&b)
 }
 
+pub fn max_hp(w: &World, p: &Player) -> f32 {
+    w.cfg.hp * if has(p, badge::HEALTH) { 2.0 } else { 1.0 }
+}
+
 // ---- Varchi e zone ----
 
 fn set_group(w: &mut World, tag: u32, solid: bool) {
@@ -216,7 +226,6 @@ pub fn reset(w: &mut World) {
     w.site.lit = 1;
     w.site.gates = gates;
     w.site.gift = gift;
-    w.tough = [0; MAX_OPENINGS];
     for o in &mut w.map.open[..w.map.n_open as usize] {
         o.active = (o.zone == 0) as u32;
     }
@@ -286,10 +295,10 @@ fn check_stairs(w: &mut World, by: usize) {
 pub fn target(w: &World, p: &Player) -> (u32, usize) {
     let (s, c) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
     let mut best = (REACH, what::NONE, 0);
-    let mut offer = |x: f32, z: f32, floor: u32, kind: u32, k: usize| {
+    let mut offer = |x: f32, z: f32, floor: u32, kind: u32, k: usize, reach: f32| {
         let (dx, dz) = (x - p.x, z - p.z);
         let d = dx.hypot(dz);
-        if floor != p.floor || (p.y - floor as f32 * FLOOR).abs() > SAME || d > REACH {
+        if floor != p.floor || (p.y - floor as f32 * FLOOR).abs() > SAME || d > reach {
             return;
         }
         let ahead = (-dx * s - dz * c) / d.max(0.05);
@@ -299,33 +308,34 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
         }
     };
     for (k, r) in w.map.racks[..w.map.n_racks as usize].iter().enumerate() {
-        offer(r.x, r.z, r.floor, what::RACK, k);
+        offer(r.x, r.z, r.floor, what::RACK, k, REACH);
     }
     for (k, g) in w.map.gates[..w.map.n_gates as usize].iter().enumerate() {
         let known = w.site.zones >> g.za & 1 != 0 || w.site.zones >> g.zb & 1 != 0;
         if g.buy > 0 && known && w.site.zones >> (g.buy - 1) & 1 == 0 {
-            offer(p.x.clamp(g.x1, g.x2), p.z.clamp(g.z1, g.z2), g.floor, what::GATE, k);
+            offer(p.x.clamp(g.x1, g.x2), p.z.clamp(g.z1, g.z2), g.floor, what::GATE, k, REACH);
         }
     }
     for (k, q) in w.map.points[..w.map.n_points as usize].iter().enumerate() {
-        let kind = match q.kind {
-            kind::MAIN if w.site.grid == 0 => what::MAIN,
+        let (kind, reach) = match q.kind {
+            kind::MAIN if w.site.grid == 0 => (what::MAIN, REACH),
             kind::MAIN => continue,
-            kind::SWITCH => what::SWITCH,
-            kind::BADGE => what::BADGE,
-            kind::TRAP => what::TRAP,
-            kind::GRENADE => what::GRENADE,
-            kind::INVERTER => what::INVERTER,
+            kind::SWITCH => (what::SWITCH, REACH),
+            kind::BADGE => (what::BADGE, REACH),
+            kind::TRAP => (what::TRAP, REACH),
+            kind::GRENADE => (what::GRENADE, REACH),
+            kind::INVERTER => (what::INVERTER, REACH),
+            kind::SNOC => (if w.site.snoc_state == 2 { what::SNOC_TAKE } else { what::SNOC }, REACH + 0.55),
             _ => continue,
         };
-        offer(q.x, q.z, q.floor, kind, k);
+        offer(q.x, q.z, q.floor, kind, k, reach);
     }
     if (w.site.gift as usize) < w.map.n_gifts as usize {
         let g = w.map.gifts[w.site.gift as usize];
         match w.site.gift_state {
-            0 => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::GIFT, 0),
+            0 => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::GIFT, 0, REACH),
             1 => {}
-            _ => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::TAKE, 0),
+            _ => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::TAKE, 0, REACH),
         }
     }
     (best.1, best.2)
@@ -346,21 +356,26 @@ fn pay(w: &mut World, i: usize, p: &mut Player, cost: u32) -> bool {
     true
 }
 
-/// Mette un'arma in mano. Se c'era già, la riempie.
-fn give(w: &World, p: &mut Player, id: u32) {
-    let wc = &w.weapons[id as usize];
+/// Mette un'arma in mano. Se c'era già, la riempie; se uno slot è libero, lo usa.
+fn give(w: &World, p: &mut Player, id: u32, upgraded: u32, preferred: Option<usize>) {
     let s = match p.weapon.iter().position(|x| *x == id) {
         Some(s) => s,
-        None if p.weapon[1] == 0 => 1,
-        None => p.slot as usize,
+        None => match preferred.filter(|&k| k < 2 && p.weapon[k] == 0) {
+            Some(s) => s,
+            None => p.weapon.iter().position(|x| *x == 0).unwrap_or(p.slot as usize),
+        },
     };
+    let up = if p.weapon[s] == id { p.upgraded[s].max(upgraded) } else { upgraded };
+    let wc = w.weapon_cfg(id, up);
     p.weapon[s] = id;
+    p.upgraded[s] = up;
     p.mag[s] = wc.mag as u32;
     p.reserve[s] = wc.reserve as u32;
     p.slot = s as u32;
     p.swap = player::SWAP_SECS;
     p.reload = 0.0;
     p.burst = 0;
+    p.charge = 0.0;
 }
 
 /// Premuto «usa». Le armi alle rastrelliere e le granate si anticipano sul client; ciò che è di tutti lo decide il server.
@@ -417,15 +432,60 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
         what::BADGE => {
             let q = w.map.points[k];
             let slot = p.badges.iter().position(|b| *b == 0);
-            if has(p, q.arg) {
+            if has(p, q.arg) || q.arg == 0 || (q.arg as usize) > c.k_badge.len() {
             } else if !lit(w, &q) {
                 refuse(w, i, p, why::DARK);
             } else if slot.is_none() {
                 refuse(w, i, p, why::FULL);
             } else if pay(w, i, p, c.k_badge[q.arg as usize - 1] as u32) {
                 p.badges[slot.unwrap_or(0)] = q.arg;
+                if q.arg == badge::HEALTH {
+                    p.hp = (p.hp + c.hp).min(max_hp(w, p));
+                }
                 w.event(ev::BADGE, i as u32, q.arg, p.x, p.y + 1.3, p.z);
             }
+        }
+        what::SNOC => {
+            let q = w.map.points[k];
+            let s = p.slot as usize;
+            let wid = p.weapon[s];
+            if !lit(w, &q) {
+                refuse(w, i, p, why::DARK);
+            } else if w.site.snoc_state != 0 {
+                refuse(w, i, p, why::BUSY);
+            } else if wid == 0 {
+                refuse(w, i, p, why::NO_WEAPON);
+            } else if p.upgraded[s] != 0 {
+                refuse(w, i, p, why::MAXED);
+            } else if pay(w, i, p, c.k_snoc as u32) {
+                w.site.snoc_state = 1;
+                w.site.snoc_t = c.snoc_secs;
+                w.site.snoc_by = i as u32;
+                w.site.snoc_w = wid;
+                w.site.snoc_slot = s as u32;
+                p.weapon[s] = 0;
+                p.upgraded[s] = 0;
+                p.mag[s] = 0;
+                p.reserve[s] = 0;
+                p.reload = 0.0;
+                p.burst = 0;
+                p.charge = 0.0;
+                if p.weapon[1 - s] != 0 {
+                    p.slot = (1 - s) as u32;
+                    p.swap = player::SWAP_SECS;
+                }
+                w.event(ev::SNOC_START, i as u32, wid, q.x, q.floor as f32 * FLOOR + 1.25, q.z);
+            }
+        }
+        what::SNOC_TAKE => {
+            if w.site.snoc_state != 2 || w.site.snoc_by != i as u32 {
+                return;
+            }
+            let wid = w.site.snoc_w;
+            let pref = w.site.snoc_slot as usize;
+            give(w, p, wid, 1, Some(pref));
+            w.event(ev::SNOC_TAKE, i as u32, wid, p.x, p.y + 1.2, p.z);
+            close_snoc(w);
         }
         what::TRAP => {
             let q = w.map.points[k];
@@ -440,7 +500,7 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
         }
         what::GIFT => {
             if pay(w, i, p, c.k_gift as u32) {
-                roll(w, p);
+                roll(w, i, p);
                 w.site.gift_state = 1;
                 w.site.gift_t = c.gift_open;
                 w.site.gift_by = i as u32;
@@ -453,7 +513,7 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
                 return;
             }
             let id = w.site.gift_w;
-            give(w, p, id);
+            give(w, p, id, 0, None);
             w.event(ev::TAKE, i as u32, id, p.x, p.y + 1.2, p.z);
             close_gift(w);
         }
@@ -463,8 +523,11 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
 
 fn rack(w: &mut World, i: usize, p: &mut Player, k: usize) {
     let id = w.map.racks[k].weapon;
-    let wc = w.weapons[id as usize];
     let owned = p.weapon.iter().position(|x| *x == id);
+    let wc = match owned {
+        Some(s) => w.weapon_cfg(id, p.upgraded[s]),
+        None => w.weapons[id as usize],
+    };
     if owned.is_some_and(|s| p.reserve[s] >= wc.reserve as u32) {
         return;
     }
@@ -473,14 +536,15 @@ fn rack(w: &mut World, i: usize, p: &mut Player, k: usize) {
     }
     match owned {
         Some(s) => p.reserve[s] = wc.reserve as u32,
-        None => give(w, p, id),
+        None => give(w, p, id, 0, None),
     }
     w.event(ev::BUY, i as u32, id, p.x, p.y + 1.2, p.z);
 }
 
-/// Un'arma a caso, mai una che chi paga ha già.
-fn roll(w: &mut World, p: &Player) {
-    let weight = |w: &World, id: usize| if p.weapon.contains(&(id as u32)) { 0.0 } else { w.weapons[id].gift };
+/// Un'arma a caso, mai una che chi paga ha già (nemmeno nella SNOCUTRICE).
+fn roll(w: &mut World, i: usize, p: &Player) {
+    let in_snoc = if w.site.snoc_state != 0 && w.site.snoc_by == i as u32 { w.site.snoc_w } else { 0 };
+    let weight = |w: &World, id: usize| if p.weapon.contains(&(id as u32)) || id as u32 == in_snoc { 0.0 } else { w.weapons[id].gift };
     let total: f32 = (1..MAX_WEAPONS).map(|id| weight(w, id)).sum();
     let mut left = w.rand() * total;
     for id in 1..MAX_WEAPONS {
@@ -499,10 +563,24 @@ fn close_gift(w: &mut World) {
     (w.site.gift_state, w.site.gift_w) = (0, 0);
 }
 
+fn close_snoc(w: &mut World) {
+    (w.site.snoc_state, w.site.snoc_t, w.site.snoc_w, w.site.snoc_slot) = (0, 0.0, 0, 0);
+}
+
+fn snoc_pos(m: &Map) -> (f32, f32, f32) {
+    m.points[..m.n_points as usize]
+        .iter()
+        .find(|q| q.kind == kind::SNOC)
+        .map_or((0.0, 0.0, 0.0), |q| (q.x, q.floor as f32 * FLOOR + 1.25, q.z))
+}
+
 /// Chi ha pagato lascia la partita: chi prende il suo posto non trova un'arma già pronta.
 pub fn left(w: &mut World, i: usize) {
     if w.site.gift_state != 0 && w.site.gift_by == i as u32 {
         close_gift(w);
+    }
+    if w.site.snoc_state != 0 && w.site.snoc_by == i as u32 {
+        close_snoc(w);
     }
 }
 
@@ -632,7 +710,7 @@ fn apply_drop(w: &mut World, by: usize, kind: u32, x: f32, y: f32, z: f32) {
                 for s in 0..2 {
                     let wid = w.players[k].weapon[s];
                     if wid != 0 {
-                        let wc = w.weapons[wid as usize];
+                        let wc = w.weapon_cfg(wid, w.players[k].upgraded[s]);
                         w.players[k].mag[s] = wc.mag as u32;
                         w.players[k].reserve[s] = wc.reserve as u32;
                     }
@@ -698,6 +776,28 @@ pub fn tick(w: &mut World) {
                 w.site.gift_t = w.cfg.gift_wait;
             } else {
                 close_gift(w);
+            }
+        }
+    }
+    if w.site.snoc_state != 0 {
+        w.site.snoc_t -= DT;
+        if w.site.snoc_t <= 0.0 {
+            let by = w.site.snoc_by as usize;
+            let wid = w.site.snoc_w;
+            if w.site.snoc_state == 1 {
+                w.site.snoc_state = 2;
+                w.site.snoc_t = w.cfg.snoc_wait;
+                let (sx, sy, sz) = snoc_pos(&w.map);
+                w.event(ev::SNOC_READY, by as u32, wid, sx, sy, sz);
+            } else {
+                if by < MAX_PLAYERS && w.joined[by] != 0 && w.players[by].alive != life::DEAD {
+                    let mut p = w.players[by];
+                    let pref = w.site.snoc_slot as usize;
+                    give(w, &mut p, wid, 1, Some(pref));
+                    w.players[by] = p;
+                    w.event(ev::SNOC_TAKE, by as u32, wid, p.x, p.y + 1.2, p.z);
+                }
+                close_snoc(w);
             }
         }
     }
@@ -1061,9 +1161,9 @@ mod tests {
         assert_eq!((w.players[0].badges, seen(&mut w, ev::REFUSE)), ([0; 3], 1));
         w.site.lit = 1;
         point(&mut w, 3);
-        assert_eq!((w.players[0].badges, w.players[0].kwh), ([1, 0, 0], 3000));
+        assert_eq!((w.players[0].badges, w.players[0].kwh), ([1, 0, 0], 3500));
         point(&mut w, 3);
-        assert_eq!(w.players[0].kwh, 3000, "non si paga due volte");
+        assert_eq!(w.players[0].kwh, 3500, "non si paga due volte");
         w.players[0].badges = [1, 2, 0];
         (w.players[0].hp, w.players[0].safe) = (1.0, 0.0);
         w.m.phase = phase::WAVE;
@@ -1174,5 +1274,91 @@ mod tests {
         w.site.drops[3] = [w.players[0].x + 5.0, w.players[0].y, w.players[0].z, 0.01, drop::INSTA as f32];
         tick(&mut w);
         assert_eq!(w.site.drops[3][3], 0.0);
+    }
+
+    #[test]
+    fn health_badge_doubles_max_hp_and_clamps_on_loss() {
+        let mut w = two_floors();
+        let pk = w.map.n_points as usize;
+        w.map.points[pk] = Point { x: 10.2, z: 18.5, floor: 0, kind: kind::BADGE, arg: badge::HEALTH, room: 0 };
+        w.map.n_points += 1;
+        w.players[0].kwh = 4000;
+        w.players[0].hp = 80.0;
+        w.site.lit = 1;
+        press(&mut w, 10.9, 18.5, TAU / 4.0);
+        assert_eq!(w.players[0].badges[0], badge::HEALTH);
+        assert_eq!(w.players[0].kwh, 1500, "costa 2500 kWh");
+        assert_eq!(w.players[0].hp, 180.0, "aggiunge +100 HP subito");
+        assert_eq!(max_hp(&w, &w.players[0]), 200.0);
+        // Rigenerazione arriva fino a 200 HP.
+        w.players[0].heal = 0.0;
+        for _ in 0..60 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[0].hp, 200.0);
+        // Perso il badge, il tetto torna a 100 HP.
+        w.players[0].badges = [0; 3];
+        enemy::tick(&mut w);
+        assert_eq!(w.players[0].hp, 100.0);
+    }
+
+    #[test]
+    fn snocutrice_upgrades_weapon_manual_and_auto_return_and_ammo() {
+        let mut w = two_floors();
+        let pk = w.map.n_points as usize;
+        w.map.points[pk] = Point { x: 10.2, z: 18.5, floor: 0, kind: kind::SNOC, arg: 0, room: 0 };
+        w.map.n_points += 1;
+        w.map.racks[0] = Rack { x: 12.0, z: 19.8, floor: 0, weapon: 1 };
+        w.map.n_racks = 1;
+        w.players[0].kwh = 10_000;
+        w.site.lit = 0;
+
+        // Senza corrente viene rifiutata.
+        press(&mut w, 11.1, 18.5, TAU / 4.0);
+        assert_eq!((w.site.snoc_state, seen(&mut w, ev::REFUSE)), (0, 1));
+
+        // Con corrente e 1 sola arma: entra nella macchina, mani libere durante l'elaborazione.
+        w.site.lit = 1;
+        press(&mut w, 11.1, 18.5, TAU / 4.0);
+        assert_eq!((w.site.snoc_state, w.site.snoc_w, w.players[0].kwh, w.players[0].weapon[0]), (1, 1, 5000, 0));
+        assert_eq!(seen(&mut w, ev::SNOC_START), 1);
+
+        // Un altro giocatore trova la macchina occupata.
+        enemy::join(&mut w, 1);
+        w.players[1].kwh = 6000;
+        let mut mate = w.players[1];
+        (mate.x, mate.z, mate.yaw) = (11.1, 18.5, (TAU / 4.0 / TAU * 65536.0) as u32);
+        activate(&mut w, 1, &mut mate);
+        assert_eq!(seen(&mut w, ev::REFUSE), 1);
+
+        // Dopo 3.5 s è pronta e si può ritirare con F.
+        wait(&mut w, 3.6);
+        assert_eq!(w.site.snoc_state, 2);
+        assert_eq!(seen(&mut w, ev::SNOC_READY), 1);
+        press(&mut w, 11.1, 18.5, TAU / 4.0);
+        assert_eq!((w.site.snoc_state, w.players[0].weapon[0], w.players[0].upgraded[0]), (0, 1, 1));
+        assert_eq!((w.players[0].mag[0], w.players[0].reserve[0]), (18, 162));
+        assert_eq!(seen(&mut w, ev::SNOC_TAKE), 1);
+
+        // Arma già potenziata: rifiutata.
+        w.players[0].kwh = 6000;
+        press(&mut w, 11.1, 18.5, TAU / 4.0);
+        assert_eq!((w.site.snoc_state, w.players[0].kwh, seen(&mut w, ev::REFUSE)), (0, 6000, 1));
+
+        // Ricarica munizioni dalla rastrelliera per arma potenziata: usa costo e riserva potenziati.
+        w.players[0].reserve[0] = 10;
+        press(&mut w, 12.0, 19.1, TAU / 2.0);
+        assert_eq!((w.players[0].reserve[0], w.players[0].kwh), (162, 4000));
+
+        // Seconda arma: auto-restituzione alla scadenza dei 12 s se non viene ritirata a mano.
+        let mut p = w.players[0];
+        give(&w, &mut p, 2, 0, None);
+        p.kwh = 5000;
+        w.players[0] = p;
+        press(&mut w, 11.1, 18.5, TAU / 4.0);
+        assert_eq!((w.site.snoc_state, w.site.snoc_w, w.players[0].slot), (1, 2, 0), "passa subito all'altra arma");
+        wait(&mut w, 3.6 + 12.1);
+        assert_eq!((w.site.snoc_state, w.players[0].weapon[1], w.players[0].upgraded[1]), (0, 2, 1));
+        assert_eq!((w.players[0].mag[1], w.players[0].reserve[1]), (4, 96));
     }
 }

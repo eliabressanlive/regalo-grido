@@ -289,15 +289,16 @@ export class Hands {
   }
 
   /** Nello stesso frame del clic. */
-  fired(id: number, aim: number): void {
+  fired(id: number, aim: number, upgraded = false): void {
     const s = this.#styles[id]!, k = (1 - 0.5 * aim) * (0.35 + 0.65 * this.#still), r = Math.random() - 0.5;
     this.#back.v += s.kick[0] * k; this.#up.v += s.kick[1] * k * (0.9 + Math.random() * 0.2); this.#side.v += s.kick[2] * k * r * 2; this.#tilt.v += s.kick[3] * k * (r > 0 ? 1 : -1) * (0.6 + Math.random() * 0.4);
     this.roll += r * s.kick[0] * 0.006 * this.#still;
     this.punch = Math.min(3, this.punch + s.kick[0] * 0.5 * this.#still);
     this.#since = 0; this.#pull = 1; this.#heat = Math.min(1, this.#heat + 0.12 + s.kick[0] * 0.05); this.#ejected = false;
-    this.#flashT = 0.05;
-    this.#u.uFlashC.value.set(s.flash.color);
-    this.#throwFlash(s);
+    this.#flashT = 0.055;
+    const flashColor = upgraded ? (Math.random() < 0.5 ? '#55f0ff' : '#d866ff') : s.flash.color;
+    this.#u.uFlashC.value.set(flashColor);
+    this.#throwFlash(s, upgraded ? flashColor : undefined, upgraded ? 1.28 : 1);
     this.#root.updateMatrix();
     for (let i = 0; i < s.flash.smoke; i++) {
       const o = (this.#pn++ % PUFFS) * 8, p = this.#p.set((Math.random() - 0.5) * 0.02, s.tip[1] + 0.005, s.tip[0] - 0.02 - i * 0.03).applyMatrix4(this.#root.matrix);
@@ -305,11 +306,12 @@ export class Hands {
     }
   }
 
-  #throwFlash(s: Style): void {
-    const { size, jets, color } = s.flash, c = this.#tint.set(color), [z, y] = s.tip;
+  #throwFlash(s: Style, overrideColor?: string, mult = 1): void {
+    const { size, jets, color } = s.flash, c = this.#tint.set(overrideColor ?? color), [z, y] = s.tip;
+    const sz = size * mult;
     for (let i = 0; i < 6; i++) {
-      if (size === 0 || (i > 1 && i - 2 >= jets)) { this.#flash.set(i, this.#m.makeScale(0, 0, 0), 0, 0, 0, 0, 0); continue; }
-      const w = size * (0.8 + Math.random() * 0.45);
+      if (sz === 0 || (i > 1 && i - 2 >= jets)) { this.#flash.set(i, this.#m.makeScale(0, 0, 0), 0, 0, 0, 0, 0); continue; }
+      const w = sz * (0.8 + Math.random() * 0.45);
       if (i < 2) { // cuore, di fronte a chi guarda
         this.#e.set(0, 0, Math.random() * 6.28);
         this.#m.compose(this.#p.set(0, y, z - 0.012 - i * 0.01), this.#q.setFromEuler(this.#e), this.#s.setScalar(i ? w * 1.5 : w * 1.9));
@@ -337,12 +339,16 @@ export class Hands {
   }
 
   /** `f`/`u`: la memoria dei giocatori; `b`: dove comincia il mio. `world`: rotazione della visuale. */
-  update(dt: number, f: Float32Array, u: Uint32Array, b: number, w: { ricarica: number; caricatore: number; cadenza: number }, meleeSecs: number, turnX: number, turnY: number, light: Light, world: Matrix4): void {
-    const aim = ease(f[b + P.aim]!), slot = u[b + P.slot]!, id = u[b + P.weapon + slot]! - 1, s = this.#styles[id] ?? this.#styles[0]!;
+  update(dt: number, f: Float32Array, u: Uint32Array, b: number, w: { ricarica: number; caricatore: number; cadenza: number } | undefined, meleeSecs: number, turnX: number, turnY: number, light: Light, world: Matrix4): void {
+    const aim = ease(f[b + P.aim]!), slot = u[b + P.slot]!, wid = u[b + P.weapon + slot]!, id = wid - 1, hasGun = id >= 0, s = this.#styles[id] ?? this.#styles[0]!;
+    const upgraded = hasGun && u[b + P.upgraded + slot]! > 0;
+    const wc = w ?? { ricarica: 1, caricatore: 1, cadenza: 0.5 };
     const mag = u[b + P.mag + slot]!, vx = f[b + P.vx]!, vz = f[b + P.vz]!, speed = Math.hypot(vx, vz), air = u[b + P.air]! > 0, still = this.#still, free = 1 - aim, t = this.#t;
     for (let i = 0; i < this.#guns.length; i++) this.#guns[i]!.visible = i === id;
     if (id !== this.#lastId) { this.#lastId = id; this.#since = 9; this.#open = 0; this.#ejected = true; }
     this.#since += dt; this.#seen += dt;
+    this.#u.uUpgraded.value = upgraded ? 1 : 0;
+    this.#u.uTime.value = this.#seen;
 
     // ---- Molle ----
     const [k, d] = s.spring;
@@ -405,7 +411,7 @@ export class Hands {
     }
     if (id >= 0 && s === STYLES.puntale) {
       // La corda scatta in avanti e, se ci sono altri dardi, si riarma da sola.
-      const c = this.#since / w.cadenza, cocked = on ? Math.min(1, Math.max(0, (rt - 0.14) / 0.2)) : mag > 0 ? Math.min(1, Math.max(0, (c - 0.35) / 0.4)) : 0, wob = c < 0.3 ? Math.sin(this.#since * 170) * 0.06 * (1 - c / 0.3) : 0;
+      const c = this.#since / wc.cadenza, cocked = on ? Math.min(1, Math.max(0, (rt - 0.14) / 0.2)) : mag > 0 ? Math.min(1, Math.max(0, (c - 0.35) / 0.4)) : 0, wob = c < 0.3 ? Math.sin(this.#since * 170) * 0.06 * (1 - c / 0.3) : 0;
       parts[1]!.makeTranslation(0, -0.034, -0.328).multiply(this.#m.makeScale(1, 1, Math.max(0.05, ease(cocked)) + wob)).multiply(this.#m.makeTranslation(0, 0.034, 0.328));
       if (!on && (mag === 0 || c < 0.72)) this.#place(2, s, ...DOWN); else if (!on && c < 1) this.#place(2, s, 0, 0.05 * (1 - (c - 0.72) / 0.28), 0, 0, 0, 0);
     }
@@ -448,6 +454,9 @@ export class Hands {
     this.#left.position.set(t[0]!, t[1]!, t[2]!);
     this.#left.rotation.set(t[3]!, t[4]!, t[5]!, 'YXZ');
     this.#lu.uGrip.value = t[6]!;
+    // Se l'unica arma è dentro la SNOCUTRICE, nasconde la mano destra e la sinistra (tranne colpo di torcia o granata).
+    this.#right.visible = hasGun;
+    this.#left.visible = hasGun || strike || cooking || throwing;
     this.#torch.visible = strike;
     if (strike) { this.#left.updateMatrix(); this.#torch.matrix.copy(this.#left.matrix).multiply(this.#m.makeRotationY(Math.PI / 2)); }
 
@@ -469,11 +478,11 @@ export class Hands {
     this.#root.updateMatrix();
     this.#p.set(0, s.tip[1] + 0.02, s.tip[0]).applyMatrix4(this.#root.matrix);
     U.uFlash.value.set(this.#p.x, this.#p.y, this.#p.z, this.#flashT > 0 && s.flash.size > 0 ? (this.#flashT / 0.05) * (0.5 + 1.1 * still) * 2.4 : 0);
-    U.uCharge.value = Math.min(1, mag / Math.max(1, w.caricatore));
+    U.uCharge.value = Math.min(1, mag / Math.max(1, wc.caricatore));
     // Il vetro pulsa piano, dà un guizzo a ogni colpo e sfarfalla quando resta poco.
-    const poor = mag > 0 && mag <= w.caricatore * 0.25 ? 0.75 + 0.25 * Math.sin(this.#seen * 23) * still : 1;
+    const poor = mag > 0 && mag <= wc.caricatore * 0.25 ? 0.75 + 0.25 * Math.sin(this.#seen * 23) * still : 1;
     U.uGlow.value = (1 + Math.sin(this.#seen * 2.1) * 0.05 + Math.exp(-this.#since * 16) * 1.3 * still) * poor;
-    this.#flash.mesh.visible = this.#flashT > 0;
+    this.#flash.mesh.visible = hasGun && this.#flashT > 0;
     this.#flash.look.needsUpdate = false;
 
     this.#updatePuffs(dt, light.level);
@@ -527,6 +536,7 @@ export class Hands {
   /** Tutto visibile una volta: gli shader si preparano prima di giocare. */
   warm(all: boolean): void {
     for (const m of this.#guns) m.visible = all;
+    this.#right.visible = this.#left.visible = true;
     this.#torch.visible = this.#held.visible = this.#grenade.visible = this.#flash.mesh.visible = this.#puffs.mesh.visible = all;
     for (const m of this.#shells.values()) m.count = all ? 1 : 0;
   }

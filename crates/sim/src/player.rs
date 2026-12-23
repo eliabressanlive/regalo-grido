@@ -122,7 +122,8 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     p.bloom *= 1.0 - 8.0 * DT;
 
     let s = p.slot as usize;
-    let wc = w.weapons[p.weapon[s] as usize];
+    let wid = p.weapon[s];
+    let wc = w.weapon_cfg(wid, p.upgraded[s]);
     let up = p.alive == life::UP;
     // Granata: tieni premuto G per cuocere la miccia, rilascia per lanciare.
     if up && p.cook == 0.0 && p.throw_t == 0.0 && pressed & btn::GRENADE != 0 && p.grenades > 0 && p.helping == 0 {
@@ -186,7 +187,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         }
     }
     // Il sole accumulato torna da solo, ma solo dove c'è corrente.
-    if wc.solar > 0.0 && p.mag[s] < wc.mag as u32 && site::zone_at(&w.map, p.x, p.z, p.floor).is_some_and(|z| w.site.lit >> z & 1 != 0) {
+    if wid != 0 && wc.solar > 0.0 && p.mag[s] < wc.mag as u32 && site::zone_at(&w.map, p.x, p.z, p.floor).is_some_and(|z| w.site.lit >> z & 1 != 0) {
         p.charge += wc.solar * DT;
         if p.charge >= 1.0 {
             p.charge -= 1.0;
@@ -202,7 +203,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         return;
     }
 
-    let wants_aim = b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0 && p.throw_t <= 0.15;
+    let wants_aim = wid != 0 && b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0 && p.throw_t <= 0.15;
     p.aim = (p.aim + if wants_aim { DT } else { -DT } / w.cfg.aim_secs).clamp(0.0, 1.0);
 
     if up && pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 {
@@ -215,7 +216,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     }
     let busy = p.reload > 0.0 || p.swap > 0.0 || p.run_out > 0.0 || p.melee > w.cfg.melee_secs * 0.35 || p.cooldown > 0.0 || p.throw_t > 0.0;
     let trigger = p.burst > 0 || if wc.auto != 0.0 { b & btn::FIRE != 0 } else { p.queued > 0.0 };
-    if trigger && !busy && p.mag[s] > 0 {
+    if wid != 0 && trigger && !busy && p.mag[s] > 0 {
         p.queued = 0.0;
         fire(w, i, p, &wc);
     }
@@ -223,7 +224,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         p.burst = 0;
     }
     let empty = p.mag[s] == 0 && p.cooldown == 0.0;
-    if (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
+    if wid != 0 && (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
         p.reload = wc.reload * if site::has(p, site::badge::OVERTIME) { w.cfg.reload_fast } else { 1.0 };
         p.burst = 0;
     }
@@ -310,7 +311,8 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
                 wc.splash.max(2.5), wc.damage,
             );
             w.stats[i].shots += 1;
-            w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
+            let s = p.slot as usize;
+            w.event(ev::SHOT, i as u32, p.weapon[s] | (p.upgraded[s] << 7), p.x, eye(p), p.z);
         }
         return;
     }
@@ -384,15 +386,16 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         }
     }
 
-    // Arco voltaico: rimbalza fino a `chain` nemici vicini entro 4,5 m dall'ultimo colpito.
+    // Arco voltaico / armi con catena: rimbalza fino a `chain` nemici vicini entro `chain_range` (default 4,5 m).
     if wc.chain > 0.0
         && let Some((start_e, sx, sy, sz)) = first_hit
     {
         let mut last = (start_e, sx, sy, sz);
         let mut hit_mask = 1u32 << start_e;
         let chain_dmg = wc.damage * 0.65;
+        let chain_r = if wc.chain_range > 0.0 { wc.chain_range } else { 4.5 };
         for _ in 0..(wc.chain as usize).min(MAX_ENEMIES) {
-            let mut best = (4.5f32, None);
+            let mut best = (chain_r, None);
             for e in 0..MAX_ENEMIES {
                 if hit_mask >> e & 1 != 0 || w.view.state[e] == st::FREE {
                     continue;
@@ -443,7 +446,8 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         return;
     }
     w.stats[i].shots += 1;
-    w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
+    let s = p.slot as usize;
+    w.event(ev::SHOT, i as u32, p.weapon[s] | (p.upgraded[s] << 7), p.x, eye(p), p.z);
     let mut any = false;
     for (e, dmg) in damage.into_iter().enumerate() {
         if dmg > 0.0 {
@@ -547,8 +551,7 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
         p.fix = 0.0;
         return;
     };
-    let keeper = site::has(p, site::badge::KEEPER);
-    p.fix += DT / if keeper { w.cfg.fix_fast } else { 1.0 };
+    p.fix += DT;
     if p.fix < w.cfg.fix_secs {
         return;
     }
@@ -557,7 +560,6 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
         return;
     }
     w.panels[o] += 1;
-    w.tough[o] += keeper as u32;
     w.stats[i].panels += 1;
     let mult = site::mult(w);
     let pay = (w.cfg.k_panel as u32 * mult).min((w.cfg.k_panel_max as u32 * mult).saturating_sub(p.fixed));
