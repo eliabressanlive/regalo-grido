@@ -18,7 +18,7 @@ let failed = false;
 try {
   await Promise.all([c.open(CHROME!), e.open(EDGE!)]);
   const q = `ritardo=${delay}&jitter=${jitter}&perdita=${loss}${ws ? '&trasporto=ws' : ''}`;
-  await Promise.all([c.enter(`http://${LAN_IP}:${PORT}/?nome=Chrome&ruolo=it&${q}`), e.enter(`http://${LAN_IP}:${PORT}/?nome=Edge&ruolo=supply&${q}`)]);
+  await Promise.all([c.enter(`http://${LAN_IP}:${PORT}/?nome=Chrome&ruolo=it&${q}`), e.enter(`http://${LAN_IP}:${PORT}/?nome=Edge&ruolo=support&${q}`)]);
   const hide = 'document.querySelector("#pausa").hidden = true';
   await Promise.all([c.js(hide), e.js(hide)]);
   // Chi entra per secondo a ondata avviata aspetterebbe la prossima: qui servono tutti e due in piedi.

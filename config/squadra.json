@@ -1,8 +1,13 @@
 [
-  { "id": "installazione", "nome": "Installazione", "colore": "#f28c28" },
+  { "id": "operation", "nome": "Operation / Service", "colore": "#f28c28" },
   { "id": "it", "nome": "IT", "colore": "#4aa8ff" },
-  { "id": "commerciale", "nome": "Commerciale", "colore": "#e0464b" },
-  { "id": "supply", "nome": "Supply Chain", "colore": "#4fb477" },
+  { "id": "trigenera", "nome": "Trigenera", "colore": "#e0464b" },
+  { "id": "sales", "nome": "Sales", "colore": "#ff6b6b" },
+  { "id": "support", "nome": "Support", "colore": "#4fb477" },
   { "id": "tecnico", "nome": "Ufficio Tecnico", "colore": "#b674f5" },
-  { "id": "marketing", "nome": "Marketing", "colore": "#f2cf46" }
+  { "id": "marketing", "nome": "Marketing", "colore": "#f2cf46" },
+  { "id": "vismondo", "nome": "Vismondo", "colore": "#38d9a9" },
+  { "id": "beechair", "nome": "Bee-Chair", "colore": "#ff9f43" },
+  { "id": "gm", "nome": "General Manager", "colore": "#748ffc" },
+  { "id": "ceo", "nome": "CEO", "colore": "#ffd43b" }
 ]

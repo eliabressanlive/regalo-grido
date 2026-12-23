@@ -754,9 +754,9 @@
   #centro b { position: absolute; width: 8px; height: 2px; margin: -1px -4px; background: #f3f8fc; box-shadow: 0 0 2px #000; }
   #centro b:nth-child(1) { transform: translateX(var(--apri, 12px)); } #centro b:nth-child(2) { transform: translateX(calc(-1 * var(--apri, 12px))); }
   #centro b:nth-child(3) { transform: translateY(var(--apri, 12px)) rotate(90deg); } #centro b:nth-child(4) { transform: translateY(calc(-1 * var(--apri, 12px))) rotate(90deg); }
-  #segno { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; stroke: #fff; stroke-width: 2.5; fill: none; opacity: 0; }
-  #centro[data-colpo] + #segno { opacity: 1; } #centro[data-colpo=testa] + #segno { stroke: #ffd35c; stroke-width: 4; }
-  #centro[data-colpo=uccisione] + #segno { stroke: #ff6a55; stroke-width: 4; transform: scale(1.45); }
+  #segno { position: absolute; left: 50%; top: 50%; z-index: 6; width: 26px; height: 26px; margin: -13px; stroke: #fff; stroke-width: 2.5; fill: none; opacity: 0; }
+  #centro[data-colpo] ~ #segno { opacity: 1; } #centro[data-colpo=testa] ~ #segno { stroke: #ffd35c; stroke-width: 4; }
+  #centro[data-colpo=uccisione] ~ #segno { stroke: #ff6a55; stroke-width: 4; transform: scale(1.45); }
   #ottica {
     position: fixed; inset: 0; pointer-events: none; z-index: 5;
     background:
@@ -933,8 +933,8 @@
   <div id="fiato"><i></i></div>
   <div id="ottica" hidden><i></i></div>
   <div id="centro"><b></b><b></b><b></b><b></b></div>
-  <div id="miccia" hidden><i></i></div>
   <svg id="segno" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 2l6 6M24 2l-6 6M2 24l6-6M24 24l-6-6"/></svg>
+  <div id="miccia" hidden><i></i></div>
   <div id="direzione" hidden></div>
   <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
   <div id="annuncio" role="status" hidden></div>

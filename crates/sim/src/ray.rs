@@ -39,40 +39,56 @@ pub fn clear(m: &Map, ax: f32, az: f32, bx: f32, bz: f32, y: f32, r: f32) -> boo
 }
 
 pub const HEAD_Y: f32 = 1.6;
-const HEAD_R: f32 = 0.17;
-const BODY_R: f32 = 0.27;
 
 /// Primo punto colpito di un nemico della vista: distanza e se è la testa.
 pub fn enemy(v: &View, e: usize, o: [f32; 3], d: [f32; 3]) -> Option<(f32, bool)> {
     if v.state[e] == st::FREE {
         return None;
     }
-    let (head_y, head_r, body_r, body_h) = match v.kind[e] {
-        kind::FOLATA => (1.42, 0.16, 0.22, 1.28),
-        kind::ZAMPOGNARO => (1.88, 0.20, 0.34, 1.72),
-        _ => (HEAD_Y, HEAD_R, BODY_R, 1.46),
+    let (head_y, head_r, head_fwd, body_r, body_h, body_fwd): (f32, f32, f32, f32, f32, f32) = match v.kind[e] {
+        kind::FOLATA => (1.42, 0.21, 0.26, 0.29, 1.34, 0.09),
+        kind::ZAMPOGNARO => (1.90, 0.25, if v.state[e] == st::CHANT { -0.04 } else { 0.05 }, 0.42, 1.76, 0.0),
+        _ => (1.62, 0.22, 0.15, 0.33, 1.50, 0.04),
+    };
+    let (y_bot, y_top, head_y_eff, head_fwd) = if v.state[e] == st::CLIMB {
+        (v.y[e] + 0.30, v.y[e] + body_h + 0.28, v.y[e] + head_y + 0.22, head_fwd + 0.16)
+    } else if v.state[e] == st::LUNGE {
+        (v.y[e] + 0.15, v.y[e] + body_h + 0.18, v.y[e] + head_y + 0.15, head_fwd.max(0.32))
+    } else {
+        (v.y[e], v.y[e] + body_h, v.y[e] + head_y, head_fwd)
     };
     let (ex, ez) = (v.x[e] - o[0], v.z[e] - o[2]);
     let (s, c) = v.yaw[e].sin_cos();
-    // Chi scavalca è chinato; gli altri camminano con la testa un po' avanti.
-    let drop = if v.state[e] == st::CLIMB { 0.25 } else { 0.0 };
-    let (hx, hy, hz) = (ex - s * 0.13, v.y[e] + head_y - drop - o[1], ez - c * 0.13);
+    let (hx, hy, hz) = (ex - s * head_fwd, head_y_eff - o[1], ez - c * head_fwd);
     let t = hx * d[0] + hy * d[1] + hz * d[2];
     let miss = hx * hx + hy * hy + hz * hz - t * t;
-    let head = (t > 0.0 && miss < head_r * head_r).then(|| t - (head_r * head_r - miss).sqrt());
+    let disc = head_r * head_r - miss;
+    let head = (disc > 0.0).then(|| {
+        let half = disc.sqrt();
+        (t + half > 0.0).then(|| (t - half).max(0.0))
+    }).flatten();
 
-    // Cilindro esatto: con i tiri molto inclinati conta dove si entra, non solo il centro.
+    // Cilindro esatto spostato sul busto: con i tiri molto inclinati o orizzontali conta dove si entra.
+    let (bx, bz) = (ex - s * body_fwd, ez - c * body_fwd);
     let flat = (d[0] * d[0] + d[2] * d[2]).max(1e-6);
-    let tc = (ex * d[0] + ez * d[2]) / flat;
-    let off = (ex - d[0] * tc).powi(2) + (ez - d[2] * tc).powi(2);
+    let tc = (bx * d[0] + bz * d[2]) / flat;
+    let off = (bx - d[0] * tc).powi(2) + (bz - d[2] * tc).powi(2);
     let body = (off < body_r * body_r).then(|| {
         let half = ((body_r * body_r - off) / flat).sqrt();
-        let (low, high) = ((v.y[e] - o[1]) / d[1], (v.y[e] + body_h - drop - o[1]) / d[1]);
-        ((tc - half).max(low.min(high)), (tc + half).min(low.max(high)))
-    });
-    let body = body.filter(|(near, far)| near <= far && *far > 0.0).map(|(near, _)| near.max(0.0));
+        let (mut near, mut far) = (tc - half, tc + half);
+        if d[1].abs() < 1e-6 {
+            if o[1] < y_bot || o[1] > y_top {
+                return None;
+            }
+        } else {
+            let (low, high) = ((y_bot - o[1]) / d[1], (y_top - o[1]) / d[1]);
+            near = near.max(low.min(high));
+            far = far.min(low.max(high));
+        }
+        (near <= far && far > 0.0).then(|| near.max(0.0))
+    }).flatten();
     match (head, body) {
-        (Some(h), Some(b)) if h <= b => Some((h, true)),
+        (Some(h), Some(b)) if h <= b + 0.22 => Some((h, true)),
         (_, Some(b)) => Some((b, false)),
         (Some(h), None) => Some((h, true)),
         _ => None,

@@ -229,7 +229,7 @@ try {
     await sleep(9000);
     await shot('branco');
   } else {
-    await page.load(url('nome=Foto&ruolo=commerciale&trasporto=ws'));
+    await page.load(url('nome=Foto&ruolo=trigenera&trasporto=ws'));
     await shot('ingresso');
     await page.js('document.querySelector("#entra").click()');
     await sleep(500);

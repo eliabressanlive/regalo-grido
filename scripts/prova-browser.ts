@@ -17,7 +17,7 @@ const c = new Page(), e = new Page();
 let failed = false;
 try {
   await Promise.all([c.open(CHROME), e.open(EDGE)]);
-  await Promise.all([c.enter(url('nome=Chrome&ruolo=installazione')), e.enter(url('nome=Edge&ruolo=it'))]);
+  await Promise.all([c.enter(url('nome=Chrome&ruolo=operation')), e.enter(url('nome=Edge&ruolo=it'))]);
   await sleep(1500);
   assert.equal((await c.js('prova.ambiente()')).contestoSicuro, false, 'la prova deve girare su un\'origine non sicura');
 
@@ -72,7 +72,7 @@ try {
 
   // WebRTC che non si apre mai: dopo 3 s si deve giocare lo stesso.
   await e.cmd('Page.addScriptToEvaluateOnNewDocument', { source: 'RTCPeerConnection.prototype.setRemoteDescription = () => new Promise(() => {});' });
-  await e.enter(url('nome=Bloccato&ruolo=supply'));
+  await e.enter(url('nome=Bloccato&ruolo=support'));
   await sleep(3600);
   await e.js('prova.azzera()');
   await sleep(1500);

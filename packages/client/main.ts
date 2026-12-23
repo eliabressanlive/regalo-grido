@@ -102,7 +102,7 @@ const renderSkins = () => {
 };
 renderSkins();
 $<HTMLInputElement>('nome').value = params.get('nome') ?? '';
-if (params.has('ruolo')) role.value = params.get('ruolo')!;
+if (params.has('ruolo') && config.squadra.some((s) => s.id === params.get('ruolo'))) role.value = params.get('ruolo')!;
 syncRoleColor();
 if (visita) {
   $('intro').textContent = 'Tutte le porte sono aperte e non c\'è nessun nemico: serve a riconoscere le stanze.';
@@ -118,7 +118,7 @@ const SEAT = 'regalo-grido-posto';
 let seat: { chiave: string; nome: string; ruolo: string; skin?: string } | null = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null');
 if (seat && !visita) {
   $<HTMLInputElement>('nome').value ||= seat.nome;
-  if (!params.has('ruolo')) role.value = seat.ruolo;
+  if (!params.has('ruolo') && config.squadra.some((s) => s.id === seat!.ruolo)) role.value = seat.ruolo;
   if (!params.has('skin') && seat.skin && config.skin.some((s) => s.id === seat!.skin)) { selectedSkin = seat.skin; renderSkins(); }
   syncRoleColor();
   $('entra').textContent = 'Rientra';
@@ -288,9 +288,9 @@ document.addEventListener('pointerlockchange', () => {
 const pf = sim.players, pu = sim.playersU;
 const histB = new Uint16Array(HIST), histYaw = new Uint16Array(HIST), histPitch = new Int16Array(HIST), histView = new Uint32Array(HIST);
 /** Nemici visti a ogni comando: ripetendolo si devono urtare quelli, non quelli di adesso. Il posto in più conserva il presente. */
-const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES), kind: new Uint32Array(MAX_ENEMIES) }));
-function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.state.set(v.state); s.kind.set(v.kind); }
-function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.state.set(s.state); v.kind.set(s.kind); }
+const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), yaw: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES), kind: new Uint32Array(MAX_ENEMIES) }));
+function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.yaw.set(v.yaw); s.state.set(v.state); s.kind.set(v.kind); }
+function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.yaw.set(s.yaw); v.state.set(s.state); v.kind.set(s.kind); }
 const packet = new Uint8Array(INPUT_HEAD + INPUT_REPEAT * CMD_BYTES);
 const packetView = new DataView(packet.buffer);
 const own = new Uint8Array(PLAYER_BYTES);
@@ -298,7 +298,7 @@ let seq = 0;
 let prevX = 0, prevY = 0, prevZ = 0;       // posizione al passo precedente, per disegnare tra due passi
 let easeX = 0, easeZ = 0;       // correzione residua, assorbita in pochi frame
 let corrections = 0, worstCorrection = 0;
-let hitsSeen = 0, hitsTrue = 0; // colpi a segno visti qui e confermati dal server
+let hitsSeen = 0, hitsTrue = 0, lastHitSfx = 0; // colpi a segno visti qui e confermati dal server
 let late = 0;                   // frame senza uno snapshot abbastanza recente
 let shownTick = 0;              // istante mostrato, in tick del server
 let myStep = 0;
@@ -412,7 +412,7 @@ function onMyShot(): void {
     else if (kind >= 2) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 6, 3, 0.022, 0.75, 0.92, 1, 0.6);
   }
   if (best >= 2) hitsSeen++;
-  if (best >= 2) { hud.hit(best === 3 ? 'testa' : 'corpo'); sound.flat(best === 3 ? 'testa' : 'corpo', best === 3 ? 0.4 : 0.5); }
+  if (best >= 2) { hud.hit(best === 3 ? 'testa' : 'corpo'); sound.flat(best === 3 ? 'testa' : 'corpo', best === 3 ? 0.4 : 0.5); lastHitSfx = performance.now(); }
 }
 
 // ---- Dal server ----
@@ -496,9 +496,18 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       if (!mine) { sound.at(config.armi[b - 1]!.id, x, y, z, 0.6, vary); view.flash(x, y, z, calm ? 0.2 : 0.6); }
       break;
     case EV.HIT: {
-      const e = b >>> 24, killed = (b & 2) !== 0;
+      const e = b >>> 24, killed = (b & 2) !== 0, head = (b & 1) !== 0;
       if (mine) { hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
-      if (!killed) break;
+      if (!killed) {
+        if (mine) {
+          hud.hit(head ? 'testa' : 'corpo');
+          if (performance.now() - lastHitSfx > 80) {
+            sound.flat(head ? 'testa' : 'corpo', head ? 0.4 : 0.5);
+            lastHitSfx = performance.now();
+          }
+        }
+        break;
+      }
       const ek = sim.view.kind[e]!;
       if (sim.view.state[e]) { fallen[e] = sim.view.gen[e]!; x = sim.view.x[e]!; y = sim.view.y[e]!; z = sim.view.z[e]!; } else y -= 1;
       // Si frantuma: ghiaccio e lampadine, niente sangue. Varianti visive per categoria.

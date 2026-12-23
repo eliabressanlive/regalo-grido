@@ -333,13 +333,13 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
 
         let wall = ray::map(&w.map, o, d, wc.range);
         // Dal più vicino al più lontano: chi perfora continua, gli altri si fermano al primo.
-        let (mut past, mut through, mut open) = (0.0f32, wc.damage, true);
+        let (mut hit_e, mut through, mut open) = (0u32, wc.damage, true);
         for _ in 0..(wc.pierce as u32).max(1) {
             let mut next = (wall, 0, 0);
             for e in 0..MAX_ENEMIES {
-                if let Some((te, head)) = ray::enemy(&w.view, e, o, d)
+                if hit_e >> e & 1 == 0
+                    && let Some((te, head)) = ray::enemy(&w.view, e, o, d)
                     && te < next.0
-                    && te > past
                 {
                     next = (te, 2 + head as u32, e);
                 }
@@ -348,7 +348,8 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
             if kind == 0 {
                 break;
             }
-            (past, open) = (t, wc.pierce > 1.0);
+            hit_e |= 1 << who;
+            open = wc.pierce > 1.0;
             damage[who] += through * if kind == 3 { wc.head } else { 1.0 };
             heads |= ((kind == 3) as u32) << who;
             if first_hit.is_none() {
@@ -561,10 +562,22 @@ fn rewind(w: &mut World, view: u32) {
         return;
     }
     for e in 0..MAX_ENEMIES {
-        if ha.state[e] != st::FREE && hb.state[e] != st::FREE && ha.generation[e] == hb.generation[e] {
+        if ha.state[e] == st::FREE && hb.state[e] != st::FREE {
+            w.view.x[e] = hb.x[e];
+            w.view.y[e] = hb.y[e];
+            w.view.z[e] = hb.z[e];
+            w.view.yaw[e] = hb.yaw[e];
+            w.view.hp[e] = hb.hp[e];
+            w.view.state[e] = hb.state[e];
+            w.view.generation[e] = hb.generation[e];
+            w.view.kind[e] = hb.kind[e];
+            w.view.buff[e] = hb.buff[e];
+        } else if ha.state[e] != st::FREE && hb.state[e] != st::FREE && ha.generation[e] == hb.generation[e] {
             w.view.x[e] += (hb.x[e] - ha.x[e]) * f;
             w.view.y[e] += (hb.y[e] - ha.y[e]) * f;
             w.view.z[e] += (hb.z[e] - ha.z[e]) * f;
+            let dy = hb.yaw[e] - ha.yaw[e];
+            w.view.yaw[e] = ha.yaw[e] + (dy - (dy / TAU).round() * TAU) * f;
         }
     }
 }
@@ -650,6 +663,60 @@ mod tests {
         assert_eq!(w.en.state[3], st::FREE);
         assert_eq!(w.players[0].kwh - before, 98);
         assert_eq!(w.players[0].mag[0], 9);
+    }
+
+    #[test]
+    fn hitboxes_work_point_blank_climbing_horizontal_and_by_kind() {
+        // Point-blank hit (0.15 m away, distance t == 0.0)
+        let mut w = ready();
+        (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+        put_enemy(&mut w, 0, 15.0, 14.85, 200.0);
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: 0 };
+        step(&mut w, 0);
+        assert!(w.shots[0].kind >= 2, "point-blank must hit, got {}", w.shots[0].kind);
+
+        // Horizontal shot (pitch == 0, d[1] == 0)
+        let mut w = ready();
+        (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+        put_enemy(&mut w, 1, 15.0, 12.0, 200.0);
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: 0 };
+        step(&mut w, 0);
+        assert!(w.shots[0].kind >= 2, "horizontal shot must hit, got {}", w.shots[0].kind);
+
+        // Climbing enemy elevated above sill
+        let mut w = ready();
+        (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+        put_enemy(&mut w, 2, 15.0, 12.0, 200.0);
+        w.en.state[2] = st::CLIMB;
+        w.en.y[2] = 0.0;
+        enemy::remember(&mut w);
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: 0 };
+        step(&mut w, 0);
+        assert!(w.shots[0].kind >= 2, "climbing enemy at eye height must hit, got {}", w.shots[0].kind);
+
+        // Folata side headshot (head leaned forward along yaw)
+        let mut w = ready();
+        (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+        put_enemy(&mut w, 3, 15.0, 12.0, 200.0);
+        w.en.kind[3] = kind::FOLATA;
+        w.en.yaw[3] = std::f32::consts::FRAC_PI_2;
+        enemy::remember(&mut w);
+        let pitch = ((1.42f32 - EYE).atan2(3.0) / TAU * 65536.0) as i32;
+        let yaw = ((-(-0.26f32)).atan2(3.0) / TAU * 65536.0) as i32 as u32 & 0xffff;
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw, pitch, view: 0 };
+        step(&mut w, 0);
+        assert_eq!(w.shots[0].kind, 3, "folata leaned head should be headshot");
+
+        // Zampognaro headshot
+        let mut w = ready();
+        (w.players[0].x, w.players[0].z) = (15.0, 15.0);
+        put_enemy(&mut w, 4, 15.0, 12.0, 500.0);
+        w.en.kind[4] = kind::ZAMPOGNARO;
+        enemy::remember(&mut w);
+        let pitch = ((1.90f32 - EYE).atan2(3.0) / TAU * 65536.0) as i32;
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch, view: 0 };
+        step(&mut w, 0);
+        assert_eq!(w.shots[0].kind, 3, "zampognaro head should be headshot");
     }
 
     #[test]
