@@ -345,7 +345,7 @@ void main() {
   p += vec3(uTime * 2.6, -uTime * (1.1 + fract(position.x * 91.) * .9), uTime * .7);
   vec3 o = vec3(uCam.x - 14., -.2, uCam.z - 14.);
   p = o + mod(p - o, vec3(28., 9., 28.));
-  bool dentro = (p.x > -.3 && p.x < 61.2 && p.z > -.3 && p.z < 21.6) || (p.x > 38.2 && p.x < 61.2 && p.z < 31.6 && p.z > 0.);
+  bool dentro = (p.x > -.3 && p.x < 61.2 && p.z > -.3 && p.z < 21.6) || (p.x > 38.2 && p.x < 61.2 && p.z < 31.6 && p.z > 0.) || (p.x > 21.2 && p.x < 31.9 && p.z > 20.5 && p.z < 24.1);
   vec4 v = viewMatrix * vec4(p, 1.);
   vA = dentro ? 0. : clamp(1. + v.z / 15., 0., 1.);
   gl_Position = dentro ? vec4(2., 2., 2., 1.) : projectionMatrix * v;

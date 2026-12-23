@@ -237,7 +237,7 @@ export function buildMap(j: MapJson): GameMap {
     map.boxes.at(-1)!.che = q.che;
   }
   const [tx, tz] = map.tree;
-  box(tx - 0.75, tz - 0.75, tx + 0.75, tz + 0.75, 0, 1.1, SOLID, 'tronco', [inRoom(tx, tz, 0)]);
+  box(tx - 0.6, tz - 0.6, tx + 0.6, tz + 0.6, 0, 1.1, SOLID, 'tronco', [inRoom(tx, tz, 0)]);
 
   // ---- Cose appese alle pareti ----
   const spot = (r: { stanza: string; lato: string; c: number }): Spot => {
