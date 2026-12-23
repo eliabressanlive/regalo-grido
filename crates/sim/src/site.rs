@@ -361,6 +361,10 @@ fn give(w: &World, p: &mut Player, id: u32) {
     p.swap = player::SWAP_SECS;
     p.reload = 0.0;
     p.burst = 0;
+    if wc.overheat > 0.0 || !p.weapon.iter().any(|&id| w.weapons[id as usize].overheat > 0.0) {
+        p.heat = 0.0;
+        p.overheated = 0.0;
+    }
 }
 
 /// Premuto «usa». Le armi alle rastrelliere e le granate si anticipano sul client; ciò che è di tutti lo decide il server.
@@ -639,6 +643,8 @@ fn apply_drop(w: &mut World, by: usize, kind: u32, x: f32, y: f32, z: f32) {
                 }
                 w.players[k].reload = 0.0;
                 w.players[k].charge = 0.0;
+                w.players[k].heat = 0.0;
+                w.players[k].overheated = 0.0;
                 w.players[k].grenades = max_g;
             }
         }

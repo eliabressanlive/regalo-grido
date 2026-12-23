@@ -25,7 +25,7 @@ export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
   OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, SKY: 27, REFUSE: 28, CHANT: 29,
-  THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35,
+  THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35, OVERHEAT: 36,
 } as const;
 export const MAX_DROPS = 4;
 export const DROP = { NONE: 0, INSTA: 1, AMMO: 2, DOUBLE: 3 } as const;
@@ -53,8 +53,9 @@ export const P = {
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
   y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50,
+  heat: 51, overheated: 52,
 } as const;
-export const PLAYER_WORDS = 51;
+export const PLAYER_WORDS = 53;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
@@ -84,7 +85,7 @@ const CFG_AT = Object.entries(CFG).flatMap(([part, keys]) => keys.map((k) => `${
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
   'ricarica', 'automatica', 'gittata', 'spinta', 'costo', 'costoMunizioni', 'rinculo',
   'raffica', 'tempoRaffica', 'perfora', 'inchioda', 'cono', 'rallenta', 'solare', 'pacco',
-  'esplosione', 'razzo', 'catena'] as const;
+  'esplosione', 'razzo', 'catena', 'surriscalda', 'raffredda', 'frena'] as const;
 
 export type WeaponCfg = { id: string; nome: string } & Record<(typeof WEAPON)[number], number>;
 export type GameCfg = { [S in keyof typeof CFG]: Record<(typeof CFG)[S][number], number> };

@@ -140,6 +140,7 @@ pub mod ev {
     pub const INVERTER: u32 = 33; // a giocatore: inverter FV attivato (Ala ovest)
     pub const DROP_SPAWN: u32 = 34; // a tipo drop (1..3)
     pub const DROP_TAKE: u32 = 35; // a giocatore, b tipo drop (1..3)
+    pub const OVERHEAT: u32 = 36; // a giocatore, b arma
 }
 
 #[repr(C)]
@@ -283,6 +284,12 @@ pub struct Weapon {
     pub rocket: f32,
     /// Numero di salti di arco elettrico verso nemici vicini (0 = nessuno).
     pub chain: f32,
+    /// Secondi di uso continuo prima del surriscaldamento (0 = non si surriscalda).
+    pub overheat: f32,
+    /// Secondi di blocco dopo il surriscaldamento.
+    pub cool_lock: f32,
+    /// Moltiplicatore di velocità mentre l'arma è attiva (0 = nessun rallentamento).
+    pub heavy: f32,
 }
 
 pub const MOVE: u32 = 1;
@@ -497,6 +504,9 @@ pub struct Player {
     pub throw_t: f32,
     /// Tick da cui vale l'ultima caduta o l'ultimo rialzo: vedi `player::on_foot`.
     pub life_at: u32,
+    /// Calore accumulato (0..1) e secondi di blocco per surriscaldamento.
+    pub heat: f32,
+    pub overheated: f32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -918,7 +928,7 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits()].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.heat.to_bits(), p.overheated.to_bits()].iter().for_each(|v| mix(*v));
     }
     for g in &w.grenades {
         if g.fuse > 0.0 {
@@ -970,7 +980,7 @@ pub(crate) mod tests {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
             reload: 1.3, auto: 0.0, range: 60.0, knock: 0.0, cost: 0.0, ammo_cost: 150.0, kick: 0.0,
             burst: 1.0, burst_gap: 0.0, pierce: 1.0, pin: 0.0, cone: 0.0, slow: 0.0, solar: 0.0, gift: 1.0,
-            splash: 0.0, rocket: 0.0, chain: 0.0,
+            splash: 0.0, rocket: 0.0, chain: 0.0, overheat: 0.0, cool_lock: 0.0, heavy: 0.0,
         };
         w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, ..w.weapons[1] };
         let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET, full: MOVE | BULLET, tag: 0 };

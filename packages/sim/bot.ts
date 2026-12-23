@@ -222,9 +222,14 @@ export class Bot {
     turn -= Math.round(turn / TAU) * TAU;
     this.#yaw += Math.max(-0.12, Math.min(0.12, turn));
     if (target >= 0 && Math.abs(turn) < 0.12) {
-      const auto = sim.weapons[u[b + P.weapon + slot]! - 1]!.automatica;
-      if (auto ? this.#t % 40 < 24 : this.#t % 14 < 2) buttons |= BTN.FIRE;
-      if (threat > 6) buttons |= BTN.AIM;
+      const wc = sim.weapons[u[b + P.weapon + slot]! - 1]!;
+      const td = Math.hypot(e.x[target]! - x, e.z[target]! - z);
+      if (td <= wc.gittata && !(wc.surriscalda > 0 && f[b + P.overheated]! > 0)) {
+        if (wc.automatica ? this.#t % 40 < 24 : this.#t % 14 < 2) buttons |= BTN.FIRE;
+      } else if (u[b + P.weapon + (1 - slot)] && this.#t % 30 === 0) {
+        buttons |= BTN.SWAP;
+      }
+      if (threat > 6 && wc.gittata > 6) buttons |= BTN.AIM;
     }
 
     if (go) {

@@ -40,7 +40,7 @@ const PIVOTS_PLAYER: [[f32; 3]; PLAYER_BONES] = [
 const ARM_L1: f32 = 0.28;
 const ARM_L2: f32 = 0.29;
 
-/// Parametri di impugnatura in terza persona per ciascuna delle 13 armi (`config/armi.json`, 1..=13).
+/// Parametri di impugnatura in terza persona per ciascuna delle 14 armi (`config/armi.json`, 1..=14).
 struct WeaponPose {
     scale: f32,
     hip: [f32; 3],   // offset dall'origine spalle (0, 1.37, 0) in posa normale
@@ -167,6 +167,15 @@ fn weapon_pose(wid: u32) -> WeaponPose {
             aim: [0.115, -0.03, -0.25],
             grip_r: [0.0, -0.142, 0.045],
             grip_l: [-0.02, -0.118, -0.21],
+            pistol: false,
+        },
+        // 14: Tagliabete (motosega)
+        14 => WeaponPose {
+            scale: 1.08,
+            hip: [0.16, -0.125, -0.24],
+            aim: [0.11, -0.085, -0.28],
+            grip_r: [0.024, -0.115, 0.085],
+            grip_l: [-0.072, -0.025, -0.10],
             pistol: false,
         },
         _ => WeaponPose {

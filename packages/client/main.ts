@@ -531,6 +531,8 @@ function leaveRoom(msg = '', openBrinati = false): void {
   gShown = -1;
   gCookShown = false;
   bonusKey = '';
+  heatHot = heatLock = false;
+  $('calore').classList.remove('caldo', 'blocco');
   for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; view.name(i, ''); }
   sim.x.start_match(1);
   sim.x.leave(0);
@@ -933,7 +935,7 @@ function stepLocal(): void {
   prevY = pf[base + P.y]!;
   prevZ = pf[base + P.z]!;
   const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!, air = pu[base + P.air]!;
-  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!;
+  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!, overheated = pf[base + P.overheated]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
   if (opt.aimToggle && aimToggled && (
@@ -945,15 +947,27 @@ function stepLocal(): void {
     pf[base + P.helping]! > 0
   )) aimToggled = false;
   if (pu[base + P.shots]! > shots) onMyShot();
+  const overNow = pf[base + P.overheated]!;
+  if (overheated === 0 && overNow > 0) {
+    sound.flat('surriscalda', 0.85);
+    hud.note('Tagliabete surriscaldata!', 2.2);
+    const sx = pf[base + P.x]! - Math.sin(yaw) * 0.65, sy = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE) - 0.15, sz = pf[base + P.z]! - Math.cos(yaw) * 0.65;
+    view.puff(sx, sy, sz, 0.55, 0.8, 0.85, 0.92, 0.5, 0.85);
+    view.burst(sx, sy, sz, 8, 2.4, 0.02, 1.8, 0.7, 0.2, 0.45);
+  } else if (overheated > 0 && overNow === 0) {
+    sound.flat('motore_pronto', 0.55);
+  }
   const cookNow = pf[base + P.cook]!, throwNow = pf[base + P.throwT]!;
   if (cook === 0 && cookNow > 0) sound.flat('spoletta', 0.65);
   else if (cookNow > 0) {
     const step = cookNow < 1.0 ? 0.2 : 0.5;
     if (Math.floor(cookNow / step) !== Math.floor(cook / step)) sound.flat('scatto', cookNow < 1.0 ? 0.35 : 0.2, cookNow < 1.0 ? 1.5 : 1.15);
   } else if (cook > 0.05 && throwNow > throwT) sound.flat('lancio', 0.65);
-  // Grilletto a vuoto: niente nel caricatore e niente di riserva.
+  // Grilletto a vuoto: niente nel caricatore e niente di riserva, oppure motosega surriscaldata.
   const pulled = (histB[h]! & BTN.FIRE) !== 0;
-  if (pulled && !trigger && pu[base + P.mag + pu[base + P.slot]!] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
+  const activeW = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
+  if (pulled && !trigger && activeW?.surriscalda && overNow > 0) sound.flat('aria', 0.45, 1.25);
+  else if (pulled && !trigger && pu[base + P.mag + pu[base + P.slot]!] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
   trigger = pulled;
   if (swap === 0 && pf[base + P.swap]! > 0) sound.flat('scatto', 0.5, 0.6);
   if (melee === 0 && pf[base + P.melee]! > 0) sound.flat('torcia', 0.7);
@@ -1006,12 +1020,13 @@ function onMyShot(): void {
   const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1]!;
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
   kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!);
-  const aim = pf[base + P.aim]!, left = pu[base + P.mag + pu[base + P.slot]!]!, vetro = w.id === 'puntale' || w.id === 'mezzogiorno';
+  const aim = pf[base + P.aim]!, left = pu[base + P.mag + pu[base + P.slot]!]!, saw = w.id === 'tagliabete', vetro = w.id === 'puntale' || w.id === 'mezzogiorno' || saw;
   hands.fired(pu[base + P.weapon + pu[base + P.slot]!]! - 1, aim);
-  sound.flat(w.id, 0.85, 0.97 + Math.random() * 0.06);
+  const sawRate = saw ? 0.92 + pf[base + P.heat]! * 0.26 + Math.random() * 0.05 : 0.97 + Math.random() * 0.06;
+  sound.flat(w.id, saw ? 0.72 : 0.85, sawRate);
   if (!vetro && left <= w.caricatore * 0.25) sound.flat('vuoto', 0.3, 1.3); // il caricatore suona vuoto prima di esserlo
   if (!vetro && w.id !== 'schiaccianoci') sound.flat('bossolo', 0.16, 0.9 + Math.random() * 0.3, 0.38 + Math.random() * 0.12);
-  view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
+  if (!saw) view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
   // La scia parte dalla canna che si vede, non dall'occhio.
   const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE);
   const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id];
@@ -1030,8 +1045,11 @@ function onMyShot(): void {
       view.burst(sx, sy, sz, 10, 3.8, 0.032, 0.3, 1.6, 0.65, 0.55);
     } else if (kind === 1 && k < 4 && w.cono === 0) view.puff(sx, sy, sz, 0.34, 0.5, 0.56, 0.62, 0.42, 0.8);
     else if (kind >= 2 && k < 3) view.puff(sx, sy, sz, kind === 3 ? 0.42 : 0.3, 0.72, 0.88, 1, 0.5, 0.45);
-    if (kind === 1) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 5, 2.2, 0.016, 0.7, 0.8, 0.9, 0.5);
-    else if (kind >= 2) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 6, 3, 0.022, 0.75, 0.92, 1, 0.6);
+    if (kind === 1) view.burst(sx, sy, sz, saw ? 6 : sim.shotN[0]! > 1 ? 2 : 5, saw ? 3.4 : 2.2, saw ? 0.02 : 0.016, saw ? 1.9 : 0.7, saw ? 1.15 : 0.8, saw ? 0.35 : 0.9, saw ? 0.38 : 0.5);
+    else if (kind >= 2) {
+      view.burst(sx, sy, sz, saw ? 5 : sim.shotN[0]! > 1 ? 2 : 6, saw ? 3.6 : 3, 0.022, 0.75, 0.92, 1, 0.6);
+      if (saw) view.burst(sx, sy, sz, 4, 3.2, 0.018, 1.9, 1.05, 0.32, 0.35);
+    }
   }
   if (best >= 2) hitsSeen++;
   if (best >= 2) { hud.hit(best === 3 ? 'testa' : 'corpo'); sound.flat(best === 3 ? 'testa' : 'corpo', best === 3 ? 0.4 : 0.5); lastHitSfx = performance.now(); }
@@ -1115,7 +1133,17 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
   const mine = a === me, vary = 0.92 + Math.random() * 0.16;
   switch (kind) {
     case EV.SHOT:
-      if (!mine) { sound.at(config.armi[b - 1]!.id, x, y, z, 0.6, vary); view.flash(x, y, z, calm ? 0.2 : 0.6); }
+      if (!mine) {
+        const sid = config.armi[b - 1]!.id;
+        sound.at(sid, x, y, z, sid === 'tagliabete' ? 0.52 : 0.6, vary);
+        if (sid !== 'tagliabete') view.flash(x, y, z, calm ? 0.2 : 0.6);
+      }
+      break;
+    case EV.OVERHEAT:
+      if (!mine) {
+        sound.at('surriscalda', x, y, z, 0.85, vary);
+        view.puff(x, y, z, 0.65, 0.78, 0.84, 0.9, 0.55, 0.9);
+      }
       break;
     case EV.HIT: {
       const e = b >>> 24, killed = (b & 2) !== 0, head = (b & 1) !== 0;
@@ -1391,7 +1419,7 @@ function useText(): string {
   return '';
 }
 
-let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '';
+let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '', heatHot = false, heatLock = false;
 const gPips = [...$('granate').children] as HTMLElement[];
 function refreshHud(): void {
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
@@ -1432,6 +1460,15 @@ function refreshHud(): void {
   }
   hud.show('miccia', gCook > 0);
   if (gCook > 0) hud.style('miccia', '--miccia', (gCook / config.gioco.granate.miccia).toFixed(2));
+  const heat = pf[base + P.heat]!, over = pf[base + P.overheated]!, showHeat = w.surriscalda > 0 && gCook <= 0;
+  hud.show('calore', showHeat);
+  if (showHeat) {
+    hud.style('calore', '--calore', Math.max(0, Math.min(1, heat)).toFixed(3));
+    hud.text('calore-testo', over > 0 ? `SURRISCALDATA · ${over.toFixed(1)}s` : heat > 0.02 ? `CALORE ${Math.round(heat * 100)}%` : 'MOTORE PRONTO');
+    const hot = over <= 0 && heat > 0.72, lock = over > 0;
+    if (hot !== heatHot) { heatHot = hot; $('calore').classList.toggle('caldo', hot); }
+    if (lock !== heatLock) { heatLock = lock; $('calore').classList.toggle('blocco', lock); }
+  }
   const insta = sim.siteF[S.instaT]!, dbl = sim.site[S.doublePts] !== 0;
   const instaS = insta > 0 ? Math.ceil(insta) : 0, nextBonus = `${instaS}:${insta < 6 ? 1 : 0}:${dbl ? 1 : 0}`;
   if (nextBonus !== bonusKey) {
@@ -1606,7 +1643,7 @@ function frame(now: number): void {
     turnX = turnY = 0;
     const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;
     hud.show('ottica', scopeOn);
-    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
+    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : w?.id === 'tagliabete' ? 5 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
     view.draw(x, feet + eye - landed * 0.07, z, feet, look, pitch + kick, s, mine && !scopeOn ? hands : null);
     sound.listen(x, feet, z, look);

@@ -240,6 +240,7 @@ pub fn rise(w: &mut World, i: usize, by: u32) {
     p.heal = c.heal_wait;
     p.safe = c.safe_secs;
     (p.down, p.help, p.help_t, p.auto) = (0.0, 0.0, 0.0, 0);
+    (p.heat, p.overheated) = (0.0, 0.0);
     let (x, y, z) = (p.x, p.y, p.z);
     w.event(ev::UP, i as u32, by, x, y + 1.0, z);
     // La scossa della batteria tampone fa largo intorno, da soli più che in compagnia.

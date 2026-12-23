@@ -82,7 +82,7 @@ export class Hud {
     this.#last.clear();
     this.#hitT = this.#noteT = this.#hurtT = 0;
     delete $('centro').dataset.colpo;
-    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'ottica', 'miccia', 'batteria', 'perso']) $(id).hidden = true;
+    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'ottica', 'miccia', 'calore', 'batteria', 'perso']) $(id).hidden = true;
     $('perso').textContent = '';
     $('guadagni').replaceChildren();
     $('bonus').replaceChildren();
