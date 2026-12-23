@@ -86,12 +86,12 @@
     "velocitaRallentato": 0.5,
     "badgeSicurezza": 1500,
     "badgeStraordinari": 2000,
-    "badgeManutentore": 1500,
-    "badgeContatori": 1500,
+    "badgeSalute": 2500,
     "rialzoRapido": 0.5,
     "ricaricaRapida": 0.6,
-    "montaggioRapido": 0.5,
-    "pannelloDuro": 2
+    "snocutrice": 5000,
+    "tempoSnocutrice": 3.5,
+    "attesaSnocutrice": 12
   },
   "granate": {
     "iniziali": 2,

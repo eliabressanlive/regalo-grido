@@ -236,7 +236,7 @@ pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
 
 #[allow(clippy::too_many_arguments)]
 pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: f32, base_dmg: f32, self_radius: f32, self_dmg: f32) {
-    w.event(ev::BOOM, owner as u32, 0, x, y, z);
+    w.event(ev::BOOM, owner as u32, (radius * 10.0) as u32, x, y, z);
     let o = [x, y + 0.15, z];
     let r = radius.max(0.1);
     let c = w.cfg;

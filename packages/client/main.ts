@@ -15,7 +15,7 @@ import { Net } from './net.ts';
 import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
-import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
+import { BADGE_COLORS, BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
 
 const STEP = 1000 / TICK_HZ;
 /** Nemici e compagni mostrati con 4 tick (66 ms) di ritardo, tra due posizioni note. */
@@ -531,9 +531,13 @@ function leaveRoom(msg = '', openBrinati = false): void {
   gShown = -1;
   gCookShown = false;
   bonusKey = '';
+  badgeKey = '';
+  upShown = false;
   heatHot = heatLock = false;
+  $('badge').replaceChildren();
+  $('nome-arma').classList.remove('potenziata');
   $('calore').classList.remove('caldo', 'blocco');
-  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; view.name(i, ''); }
+  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; view.name(i, ''); view.setMateUpgraded(i, false); }
   sim.x.start_match(1);
   sim.x.leave(0);
   sim.view.state.fill(ST.FREE);
@@ -541,7 +545,6 @@ function leaveRoom(msg = '', openBrinati = false): void {
   sim.anim.pweapon.fill(0);
   sim.anim.pflags.fill(0);
   view.setGrenades(0, gOut);
-  view.reading = false;
   view.roll = 0;
   view.camera.fov = opt.fov;
   view.camera.updateProjectionMatrix();
@@ -965,9 +968,10 @@ function stepLocal(): void {
   } else if (cook > 0.05 && throwNow > throwT) sound.flat('lancio', 0.65);
   // Grilletto a vuoto: niente nel caricatore e niente di riserva, oppure motosega surriscaldata.
   const pulled = (histB[h]! & BTN.FIRE) !== 0;
-  const activeW = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
+  const activeSlot = pu[base + P.slot]!, activeWid = pu[base + P.weapon + activeSlot]!;
+  const activeW = sim.weaponCfg(activeWid, pu[base + P.upgraded + activeSlot]!);
   if (pulled && !trigger && activeW?.surriscalda && overNow > 0) sound.flat('aria', 0.45, 1.25);
-  else if (pulled && !trigger && pu[base + P.mag + pu[base + P.slot]!] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
+  else if (pulled && !trigger && activeWid > 0 && pu[base + P.mag + activeSlot] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
   trigger = pulled;
   if (swap === 0 && pf[base + P.swap]! > 0) sound.flat('scatto', 0.5, 0.6);
   if (melee === 0 && pf[base + P.melee]! > 0) sound.flat('torcia', 0.7);
@@ -1017,38 +1021,51 @@ const TRAIL: Record<string, [number, number, number] | undefined> = {
 
 /** Nello stesso frame del clic: vampata, rinculo, suono e impatto, senza attendere il server. */
 function onMyShot(): void {
-  const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1]!;
+  const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]! > 0;
+  const w = sim.weaponCfg(wid, up ? 1 : 0)!;
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
   kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!);
-  const aim = pf[base + P.aim]!, left = pu[base + P.mag + pu[base + P.slot]!]!, saw = w.id === 'tagliabete', vetro = w.id === 'puntale' || w.id === 'mezzogiorno' || saw;
-  hands.fired(pu[base + P.weapon + pu[base + P.slot]!]! - 1, aim);
-  const sawRate = saw ? 0.92 + pf[base + P.heat]! * 0.26 + Math.random() * 0.05 : 0.97 + Math.random() * 0.06;
+  const aim = pf[base + P.aim]!, left = pu[base + P.mag + slot]!, saw = w.id === 'tagliabete', vetro = w.id === 'puntale' || w.id === 'mezzogiorno' || saw;
+  hands.fired(wid - 1, aim, up);
+  const sawRate = saw ? (up ? 0.98 : 0.92) + pf[base + P.heat]! * 0.26 + Math.random() * 0.05 : (up ? 1.08 : 0.97) + Math.random() * 0.06;
   sound.flat(w.id, saw ? 0.72 : 0.85, sawRate);
+  if (up) sound.flat('sparo_potenziato', saw ? 0.2 : 0.45, 0.96 + Math.random() * 0.09);
   if (!vetro && left <= w.caricatore * 0.25) sound.flat('vuoto', 0.3, 1.3); // il caricatore suona vuoto prima di esserlo
   if (!vetro && w.id !== 'schiaccianoci') sound.flat('bossolo', 0.16, 0.9 + Math.random() * 0.3, 0.38 + Math.random() * 0.12);
-  if (!saw) view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
+  if (!saw) view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : up ? 1.7 : 1.3);
   // La scia parte dalla canna che si vede, non dall'occhio.
   const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE);
-  const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id];
+  const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75;
+  const trail = saw ? undefined : up ? ([0.32, 0.92, 1.15] as [number, number, number]) : TRAIL[w.id];
+  if (w.cono > 0 && !saw) {
+    // Fascio conico del Mezzogiorno: più ampio e lungo quando potenziato a Solstizio Zenitale.
+    const rays = up ? 5 : 2, fx = -sy0 * cp, fy = Math.sin(pitch), fz = -cy * cp;
+    for (let j = 0; j < rays; j++) {
+      const a = (j / Math.max(1, rays - 1) - 0.5) * w.cono * 1.4, dist = w.gittata * (0.45 + 0.35 * Math.random());
+      const rx = fx + cy * a, rz = fz - sy0 * a;
+      view.trace(mx, my, mz, mx + rx * dist, my + fy * dist, mz + rz * dist, up ? 0.38 : 1.0, up ? 0.95 : 0.76, up ? 1.15 : 0.28, up ? 0.11 : 0.07);
+    }
+  }
   let best = 0;
   let lastArc: [number, number, number] = [mx, my, mz];
   for (let k = 0; k < sim.shotN[0]!; k++) {
     const o = k * 5, kind = sim.shotsU[o + 3]!, sx = sim.shots[o]!, sy = sim.shots[o + 1]!, sz = sim.shots[o + 2]!;
     best = Math.max(best, kind);
-    if (trail && k < 9) {
-      if (w.id === 'arco' && k > 0) view.trace(lastArc[0], lastArc[1], lastArc[2], sx, sy, sz, 0.25, 0.92, 1.2, 0.12);
-      else view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], w.id === 'puntale' || w.id === 'eliostato' ? 0.18 : w.id === 'fotone' ? 0.11 : 0.06);
+    if (trail && k < 12) {
+      if (w.catena > 0 && k > 0 && (w.id === 'arco' || kind >= 2)) view.trace(lastArc[0], lastArc[1], lastArc[2], sx, sy, sz, up ? 0.78 : 0.25, up ? 0.55 : 0.92, 1.25, up ? 0.16 : 0.12);
+      else view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], w.id === 'puntale' || w.id === 'eliostato' ? 0.18 : up || w.id === 'fotone' ? 0.12 : 0.06);
       lastArc = [sx, sy, sz];
     }
-    if (w.id === 'fotone' && k === 0 && kind > 0) {
-      view.puff(sx, sy, sz, 0.75, 0.25, 1.0, 0.52, 0.65, 0.45);
-      view.burst(sx, sy, sz, 10, 3.8, 0.032, 0.3, 1.6, 0.65, 0.55);
+    if (w.esplosione > 0 && w.razzo === 0 && k === 0 && kind > 0) {
+      const sc = Math.max(0.75, w.esplosione / 2);
+      view.puff(sx, sy, sz, 0.75 * sc, up ? 0.45 : 0.25, up ? 0.92 : 1.0, up ? 1.0 : 0.52, 0.68, 0.5);
+      view.burst(sx, sy, sz, Math.min(22, Math.round(10 * sc)), 3.8 * Math.min(1.5, sc), 0.032, up ? 1.3 : 0.3, up ? 0.85 : 1.6, up ? 1.8 : 0.65, 0.6);
     } else if (kind === 1 && k < 4 && w.cono === 0) view.puff(sx, sy, sz, 0.34, 0.5, 0.56, 0.62, 0.42, 0.8);
-    else if (kind >= 2 && k < 3) view.puff(sx, sy, sz, kind === 3 ? 0.42 : 0.3, 0.72, 0.88, 1, 0.5, 0.45);
-    if (kind === 1) view.burst(sx, sy, sz, saw ? 6 : sim.shotN[0]! > 1 ? 2 : 5, saw ? 3.4 : 2.2, saw ? 0.02 : 0.016, saw ? 1.9 : 0.7, saw ? 1.15 : 0.8, saw ? 0.35 : 0.9, saw ? 0.38 : 0.5);
+    else if (kind >= 2 && k < 3) view.puff(sx, sy, sz, kind === 3 ? 0.42 : 0.3, up ? 0.9 : 0.72, up ? 0.85 : 0.88, 1, 0.5, 0.45);
+    if (kind === 1) view.burst(sx, sy, sz, saw ? 6 : sim.shotN[0]! > 1 ? 2 : 5, saw ? 3.4 : 2.2, saw ? 0.02 : 0.016, saw ? (up ? 0.5 : 1.9) : up ? 0.45 : 0.7, saw ? (up ? 1.65 : 1.15) : up ? 0.95 : 0.8, saw ? (up ? 1.9 : 0.35) : 1.0, saw ? 0.38 : 0.5);
     else if (kind >= 2) {
-      view.burst(sx, sy, sz, saw ? 5 : sim.shotN[0]! > 1 ? 2 : 6, saw ? 3.6 : 3, 0.022, 0.75, 0.92, 1, 0.6);
-      if (saw) view.burst(sx, sy, sz, 4, 3.2, 0.018, 1.9, 1.05, 0.32, 0.35);
+      view.burst(sx, sy, sz, saw ? 5 : sim.shotN[0]! > 1 ? 2 : 6, saw ? 3.6 : 3, 0.022, up ? 1.4 : 0.75, up ? 0.85 : 0.92, 1.0, 0.6);
+      if (saw) view.burst(sx, sy, sz, 4, 3.2, 0.018, up ? 0.45 : 1.9, up ? 1.6 : 1.05, up ? 1.9 : 0.32, 0.35);
     }
   }
   if (best >= 2) hitsSeen++;
@@ -1132,13 +1149,16 @@ function reconcile(ack: number): void {
 function onEvent(kind: number, a: number, b: number, x: number, y: number, z: number): void {
   const mine = a === me, vary = 0.92 + Math.random() * 0.16;
   switch (kind) {
-    case EV.SHOT:
-      if (!mine) {
-        const sid = config.armi[b - 1]!.id;
-        sound.at(sid, x, y, z, sid === 'tagliabete' ? 0.52 : 0.6, vary);
-        if (sid !== 'tagliabete') view.flash(x, y, z, calm ? 0.2 : 0.6);
+    case EV.SHOT: {
+      const wid = b & 0x7f, up = (b & 0x80) !== 0;
+      if (!mine && wid > 0) {
+        const sid = config.armi[wid - 1]!.id;
+        sound.at(sid, x, y, z, sid === 'tagliabete' ? 0.52 : 0.6, up ? vary * 1.08 : vary);
+        if (up) sound.at('sparo_potenziato', x, y, z, sid === 'tagliabete' ? 0.2 : 0.4, vary);
+        if (sid !== 'tagliabete') view.flash(x, y, z, calm ? 0.2 : up ? 0.9 : 0.6);
       }
       break;
+    }
     case EV.OVERHEAT:
       if (!mine) {
         sound.at('surriscalda', x, y, z, 0.85, vary);
@@ -1222,18 +1242,20 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.SKY: sound.at('scricchiolio', x, FLOOR_H + 3.5, z, 1, vary, true); view.burst(x, FLOOR_H * 2 - 0.3, z, 16, 2, 0.05, 0.6, 0.75, 0.82, 1.6); break;
     case EV.THROW: if (!mine) sound.at('lancio', x, y, z, 0.7, vary); break;
     case EV.BOUNCE: sound.at('rimbalzo', x, y, z, 0.65, 0.9 + Math.random() * 0.25); break;
-    case EV.BOOM:
-      sound.at('esplosione', x, y, z, 1, 0.94 + Math.random() * 0.12, true, 42);
-      view.flash(x, y + 0.3, z, calm ? 1.5 : 4.5);
-      view.burst(x, y + 0.25, z, calm ? 16 : 42, 6.2, 0.065, 1.8, 0.95, 0.25, 0.95);
-      view.burst(x, y + 0.25, z, calm ? 10 : 24, 5.2, 0.055, 0.95, 0.18, 0.14, 1.2);
-      view.puff(x, y + 0.3, z, 1.45, 1.0, 0.65, 0.25, 0.65, 0.5);
-      view.puff(x, y + 0.6, z, 1.9, 0.38, 0.4, 0.44, 0.5, 1.25);
+    case EV.BOOM: {
+      const rad = b > 0 ? Math.max(0.8, Math.min(2.0, b / 50)) : 1;
+      sound.at('esplosione', x, y, z, 1, (rad > 1.3 ? 0.82 : 0.94) + Math.random() * 0.12, true, 42 * rad);
+      view.flash(x, y + 0.3, z, (calm ? 1.5 : 4.5) * rad);
+      view.burst(x, y + 0.25, z, calm ? 16 : Math.round(42 * rad), 6.2 * rad, 0.065 * rad, 1.8, 0.95, 0.25, 0.95);
+      view.burst(x, y + 0.25, z, calm ? 10 : Math.round(24 * rad), 5.2 * rad, 0.055 * rad, 0.95, 0.18, 0.14, 1.2);
+      view.puff(x, y + 0.3, z, 1.45 * rad, 1.0, 0.65, 0.25, 0.65, 0.55);
+      view.puff(x, y + 0.6, z, 1.9 * rad, 0.38, 0.4, 0.44, 0.5, 1.3);
       if (!calm) {
         const dist = Math.hypot(x - pf[base + P.x]!, y - pf[base + P.y]!, z - pf[base + P.z]!);
-        if (dist < 10) kick += (1 - dist / 10) * 0.09;
+        if (dist < 10 * rad) kick += (1 - dist / (10 * rad)) * 0.09 * rad;
       }
       break;
+    }
     case EV.DROP_SPAWN:
       sound.at('drop_spawn', x, y, z, 0.9, 1, true);
       view.burst(x, y, z, 16, 2.8, 0.04, 1.8, 1.35, 0.3, 0.9);
@@ -1254,6 +1276,27 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       }
       view.flash(x, y + 0.2, z, calm ? 0.8 : 2.2);
       break;
+    case EV.SNOC_START:
+      sound.at('snocutrice_lavora', x, y, z, 1, 1, true, 32);
+      view.flash(x, y, z, calm ? 0.9 : 2.4);
+      view.burst(x, y, z, calm ? 14 : 32, 4.0, 0.032, 0.35, 1.65, 1.9, 0.8);
+      if (mine) hud.note(`SNOCUTRICE: potenziamento di ${config.armi[b - 1]!.nome} in corso…`, 3.5);
+      break;
+    case EV.SNOC_READY: {
+      const upName = sim.weaponsUp[b - 1]!.nome;
+      sound.at('snocutrice_pronta', x, y, z, 1, 1, true, 36);
+      if (mine) sound.flat('snocutrice_pronta', 0.55);
+      view.flash(x, y, z, calm ? 1.0 : 3.0);
+      view.burst(x, y, z, calm ? 16 : 36, 4.4, 0.036, 1.85, 1.45, 0.35, 0.9);
+      if (mine) hud.note(`${upName} pronta! Premi ${useKey()} per ritirarla`, 4.5);
+      break;
+    }
+    case EV.SNOC_TAKE: {
+      const upName = sim.weaponsUp[b - 1]!.nome;
+      if (mine) { sound.flat('snocutrice_ritira', 0.85); hud.note(`Arma potenziata: ${upName}!`, 4); }
+      else { sound.at('snocutrice_ritira', x, y, z, 0.75); hud.note(`${mateName(a)} potenzia: ${upName}`, 2.5); }
+      break;
+    }
   }
 }
 
@@ -1307,7 +1350,9 @@ function interpolate(now: number): void {
     an.pz[i] = ring.pZ[ia]! + (ring.pZ[ib]! - ring.pZ[ia]!) * f;
     an.pyaw[i] = mixAngle(ring.pYaw[ia]!, ring.pYaw[ib]!, f);
     an.ppitch[i] = ring.pPitch[ib]!;
-    an.pweapon[i] = ring.mates.weapon[i]! || 1;
+    const rawW = ring.mates.weapon[i]! || 1;
+    an.pweapon[i] = rawW & 0x7f;
+    view.setMateUpgraded(i, (rawW & 0x80) !== 0);
     an.pflags[i] = ring.mates.flags[i]!;
   }
   const gA = a * MAX_GRENADES, gB = b * MAX_GRENADES, nA = ring.gCount[a]!, nB = ring.gCount[b]!;
@@ -1378,15 +1423,17 @@ function musicBox(dt: number, x: number, y: number, z: number): void {
 
 // ---- Interfaccia di gioco ----
 
-const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeManutentore!, SEDE.badgeContatori!];
+const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeSalute!];
 /** Cosa succede premendo F qui e adesso: lo dice il core, che è anche chi lo farà. */
 function useText(): string {
   const [kind, k] = sim.target(me), { map, site, siteF } = sim, point = map.points[k], uk = useKey();
   const powered = point !== undefined && (site[S.lit]! >>> map.rooms[point.room]!.zone & 1) !== 0;
   switch (kind) {
     case USE.RACK: {
-      const id = sim.weaponIds[k]!, w = config.armi[id - 1]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
-      return has < 0 ? `${uk}: ${w.nome}, ${w.costo} kWh` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni, ${w.costoMunizioni} kWh` : '';
+      const id = sim.weaponIds[k]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
+      const up = has >= 0 ? pu[base + P.upgraded + has]! : 0;
+      const w = sim.weaponCfg(id, up)!;
+      return has < 0 ? `${uk}: ${w.nome}, ${w.costo} kWh` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni${up ? ' potenziate' : ''}, ${w.costoMunizioni} kWh` : '';
     }
     case USE.GATE: {
       const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
@@ -1410,6 +1457,21 @@ function useText(): string {
       return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `${uk}: ${name}, ${SEDE.trappola} kWh`;
     }
     case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `${uk}: Palline esplosive (${config.gioco.granate.massime}), ${config.gioco.granate.costo} kWh` : '';
+    case USE.SNOC: {
+      if (!powered) return 'SNOCUTRICE: qui non c\'è corrente';
+      if (site[S.snocState] === 1) {
+        const wn = config.armi[site[S.snocW]! - 1]?.nome ?? 'arma';
+        return `SNOCUTRICE: elaborazione di ${wn} (${Math.ceil(siteF[S.snocT]!)} s)…`;
+      }
+      const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]!;
+      if (!wid) return 'SNOCUTRICE: impugna un\'arma da potenziare';
+      if (up) return 'SNOCUTRICE: arma già potenziata';
+      return `${uk}: potenzia ${config.armi[wid - 1]!.nome}, ${SEDE.snocutrice} kWh`;
+    }
+    case USE.SNOC_TAKE: {
+      const upName = sim.weaponsUp[site[S.snocW]! - 1]!.nome;
+      return site[S.snocBy] === me ? `${uk}: ritira ${upName} (${Math.ceil(siteF[S.snocT]!)} s)` : `${upName}: è di ${mateName(site[S.snocBy]!)}`;
+    }
     case USE.GIFT: return `${uk}: apri il pacco, ${SEDE.pacco} kWh`;
     case USE.TAKE: {
       const arma = config.armi[site[S.giftW]! - 1]!.nome;
@@ -1419,7 +1481,7 @@ function useText(): string {
   return '';
 }
 
-let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '', heatHot = false, heatLock = false;
+let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '', badgeKey = '', upShown = false, heatHot = false, heatLock = false;
 const gPips = [...$('granate').children] as HTMLElement[];
 function refreshHud(): void {
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
@@ -1430,15 +1492,27 @@ function refreshHud(): void {
     hud.text('stanza', `${sim.map.rooms[r]!.nome || 'Corridoio'}${litNow >>> sim.map.rooms[r]!.zone & 1 ? '' : ' · al buio'}`);
   }
   hud.style('fiato', '--fiato', pf[base + P.stamina]!.toFixed(2));
-  const slot = pu[base + P.slot]!, w = config.armi[pu[base + P.weapon + slot]! - 1];
-  if (!w || visita) return;
+  if (visita) return;
+  const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]!;
+  const w = sim.weaponCfg(wid, up);
   const aim = pf[base + P.aim]!, life = pu[base + P.alive]!, alive = life === LIFE.UP;
   hud.text('numero', ring.wave ? String(ring.wave) : '–');
   hud.text('kwh', `${pu[base + P.kwh]} kWh`);
-  let badges = '';
-  for (let k = 0; k < 3; k++) { const b = pu[base + P.badges + k]!; if (b) badges = badges ? `${badges} · ${BADGE_NAMES[b]}` : BADGE_NAMES[b]!; }
-  hud.text('badge', badges);
-  view.reading = pu[base + P.badges] === 4 || pu[base + P.badges + 1] === 4 || pu[base + P.badges + 2] === 4;
+  const b0 = pu[base + P.badges]!, b1 = pu[base + P.badges + 1]!, b2 = pu[base + P.badges + 2]!;
+  const nextBadgeKey = `${b0}:${b1}:${b2}`;
+  if (nextBadgeKey !== badgeKey) {
+    badgeKey = nextBadgeKey;
+    const chips: HTMLElement[] = [];
+    for (const b of [b0, b1, b2]) if (b > 0 && BADGE_NAMES[b]) {
+      const el = document.createElement('span');
+      el.className = 'badge-chip';
+      el.style.setProperty('--bc', BADGE_COLORS[b] ?? '#bfe3c9');
+      el.textContent = BADGE_NAMES[b]!;
+      chips.push(el);
+    }
+    $('badge').replaceChildren(...chips);
+  }
+  const hasHealth = b0 === 3 || b1 === 3 || b2 === 3;
   hud.show('batteria', sim.site[S.grid] !== 0);
   if (sim.site[S.grid]) {
     let on = 0;
@@ -1447,9 +1521,11 @@ function refreshHud(): void {
     hud.text('batteria', `${storm ? 'Tempesta' : 'Batteria'}: ${on} di ${storm ? SEDE.zoneInTempesta : SEDE.zoneAccese} zone`);
     if (storm !== stormNow) { stormNow = storm; $('batteria').classList.toggle('tempesta', storm); }
   }
-  hud.text('nome-arma', w.nome);
-  hud.text('colpi', String(pu[base + P.mag + slot]));
-  hud.text('riserva', `/ ${pu[base + P.reserve + slot]}`);
+  const isUp = Boolean(w && up);
+  if (isUp !== upShown) { upShown = isUp; $('nome-arma').classList.toggle('potenziata', isUp); }
+  hud.text('nome-arma', w ? w.nome : 'Mani libere');
+  hud.text('colpi', w ? String(pu[base + P.mag + slot]) : '–');
+  hud.text('riserva', w ? `/ ${pu[base + P.reserve + slot]}` : '');
   const gN = pu[base + P.grenades]!, gCook = pf[base + P.cook]!;
   if (gN !== gShown || (gCook > 0) !== gCookShown) {
     gShown = gN; gCookShown = gCook > 0;
@@ -1460,7 +1536,7 @@ function refreshHud(): void {
   }
   hud.show('miccia', gCook > 0);
   if (gCook > 0) hud.style('miccia', '--miccia', (gCook / config.gioco.granate.miccia).toFixed(2));
-  const heat = pf[base + P.heat]!, over = pf[base + P.overheated]!, showHeat = w.surriscalda > 0 && gCook <= 0;
+  const heat = pf[base + P.heat]!, over = pf[base + P.overheated]!, showHeat = Boolean(w && w.surriscalda > 0 && gCook <= 0);
   hud.show('calore', showHeat);
   if (showHeat) {
     hud.style('calore', '--calore', Math.max(0, Math.min(1, heat)).toFixed(3));
@@ -1488,11 +1564,12 @@ function refreshHud(): void {
     }
     $('bonus').replaceChildren(...pills);
   }
-  hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / config.gioco.giocatore.vita).toFixed(2));
+  const maxHp = config.gioco.giocatore.vita * (hasHealth ? 2 : 1);
+  hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / maxHp).toFixed(2));
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
-  const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim));
+  const spread = w ? (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim)) : 0.04;
   hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
-  hud.style('centro', '--mirino', life === LIFE.DEAD || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
+  hud.style('centro', '--mirino', life === LIFE.DEAD || !w || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
 
   let text = '';
   const broken = floor === 0 && sim.map.openings.some((o, i) => {
@@ -1637,8 +1714,8 @@ function frame(now: number): void {
     landed *= Math.exp(-s * 11);
     if (visita) mine = false;
     sim.x.animate(s, x, feet, z);
-    const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
-    if (mine && w) hands.update(s, pf, pu, base, w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
+    const slot = pu[base + P.slot]!, w = sim.weaponCfg(pu[base + P.weapon + slot]!, pu[base + P.upgraded + slot]!);
+    if (mine) hands.update(s, pf, pu, base, w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
     view.roll = mine ? hands.roll : 0;
     turnX = turnY = 0;
     const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;

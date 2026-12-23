@@ -5,13 +5,13 @@ import {
   InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix3, Matrix4, Mesh, MeshBasicMaterial, NearestFilter, PerspectiveCamera,
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
-import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
+import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Point, type Room } from '../sim/mappa.ts';
 import { EYE, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, PLAYER_BONES, S, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { Herd, type FoeArt } from './brinati.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 import { ROOM, roomMaterial, siteMesh, type Site } from './stanze.ts';
-import { BADGE_NAMES, TRAP_NAMES } from './testi.ts';
+import { BADGE_COLORS, BADGE_NAMES, TRAP_NAMES } from './testi.ts';
 import { Sightlines } from './vista.ts';
 
 const SIL = 8;
@@ -246,10 +246,6 @@ void main() {
     float on = uZone[int(instanceMatrix[1].x + .5)]; // senza corrente la ghirlanda è spenta
     tw *= on; r *= step(.02, on);
   #endif
-  #ifdef LETTURA
-    tw = .55 * (1. - smoothstep(7., 14., distance(p, uCam))) * step(abs(p.y - uCam.y), 3.2);
-    r *= step(.01, tw);
-  #endif
   float near = smoothstep(.15, 1.1, distance(p, uCam)); // da vicino un alone non deve coprire la vista
   r *= .3 + .7 * near;
   vC = instanceColor * tw * exp(-dot(p - uCam, p - uCam) * .0009); vU = position.xy * 2.;
@@ -322,7 +318,6 @@ export class View {
   readonly #gates: { mesh: Mesh; y: number; gate: number; shutter: boolean; glass: boolean; open: number }[] = [];
   readonly #passable: Uint8Array;
   readonly #signals: InstancedMesh;
-  readonly #meter: InstancedMesh;
   readonly #rackGuns: { mesh: Mesh; room: number; u: GunUniforms }[] = [];
   /** Rotazione della visuale, condivisa da tutte le armi esposte. */
   readonly #toWorld = { value: new Matrix3() };
@@ -338,6 +333,10 @@ export class View {
   readonly #cl = new Float32Array(PUFFS * 10);
   #cloud = 0;
   readonly #giftGuns: Mesh[] = [];
+  readonly #snocGuns: Mesh[] = [];
+  readonly #snocMat: ShaderMaterial & { uniforms: GunUniforms };
+  readonly #snocSpot: Point | undefined;
+  #snocSparkT = 0;
   readonly #grenadeMesh: InstancedMesh;
   readonly #rocketMesh: InstancedMesh;
   readonly #dropMeshes: InstancedMesh[];
@@ -349,14 +348,13 @@ export class View {
   #signIdx!: Uint16Array;
   #gatesShown = -1;
   #fresh = true;
-  /** Badge «Lettura contatori»: le luci dei Brinati vicini si vedono attraverso i muri. */
-  reading = false;
   readonly #calm: boolean;
   readonly #trapRooms: Room[];
   readonly #mates: InstancedMesh[] = [];
   readonly #mateAttr: InstancedBufferAttribute[] = [];
   readonly #mateData: Float32Array[] = [];
   readonly #mateSkin = new Uint8Array(MAX_PLAYERS);
+  readonly #mateUpgraded = new Uint8Array(MAX_PLAYERS);
   readonly #mCounts = new Int32Array(6);
   readonly #skinIds: string[];
   readonly #skinHeights: number[];
@@ -469,13 +467,6 @@ export class View {
     this.#bulbs = instanced(quad, mat(BULB_V, BULB_F, glow), a.lightMats, a.lightColors);
     this.#bits = instanced(cube, body, new Float32Array(BITS * 16), new Float32Array(BITS * 3));
     this.#signals = instanced(quad, this.#bulbs.material as ShaderMaterial, new Float32Array(SIGNALS * 16), new Float32Array(SIGNALS * 3));
-    // Le stesse luci dei Brinati, disegnate sopra a tutto: nessun dato in più da spedire.
-    this.#meter = new InstancedMesh(quad, mat(BULB_V, BULB_F, { ...glow, depthTest: false, defines: { LETTURA: 1 } }), 0);
-    this.#meter.instanceMatrix = this.#bulbs.instanceMatrix;
-    this.#meter.instanceColor = this.#bulbs.instanceColor;
-    this.#meter.frustumCulled = false;
-    this.#meter.renderOrder = 5;
-    this.scene.add(this.#meter);
     this.#bits.count = BITS;
 
     const planks = map.openings.length * PANELS;
@@ -517,8 +508,13 @@ export class View {
       map.signs.push({ text: `${w.nome}  ${w.costo ? `${w.costo} kWh` : `munizioni ${w.costoMunizioni} kWh`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17 });
     }
     const shown = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1 }, uWarm: { value: 0.5 } });
+    this.#snocMat = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1.1 }, uWarm: { value: 0.6 }, uGlow: { value: 1.8 } });
+    this.#snocSpot = map.points.find((p) => p.kind === POINT.snocutrice);
     this.#weaponGeos = cfg.armi.map((w) => art.forms.get(w.id)!);
-    for (const geo of this.#weaponGeos) { const m = new Mesh(geo, shown); m.frustumCulled = false; m.visible = false; m.scale.setScalar(1.6); this.scene.add(m); this.#giftGuns.push(m); }
+    for (const geo of this.#weaponGeos) {
+      const m = new Mesh(geo, shown); m.frustumCulled = false; m.visible = false; m.scale.setScalar(1.6); this.scene.add(m); this.#giftGuns.push(m);
+      const sm = new Mesh(geo, this.#snocMat); sm.frustumCulled = false; sm.visible = false; sm.scale.setScalar(1.55); this.scene.add(sm); this.#snocGuns.push(sm);
+    }
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const look = gunMaterial(art, {}, { uToWorld: this.#toWorld });
       const m = new Mesh(this.#weaponGeos[0]!, look);
@@ -551,10 +547,10 @@ export class View {
       this.scene.add(labelMesh);
       this.#mateLabels.push({ mesh: labelMesh, canvas: c, ctx, tex, anchor, text: '' });
     }
-    const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeManutentore, e.badgeContatori];
+    const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeSalute];
     for (const q of map.points) {
-      const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.inverter ? 'Inverter FV · Sblocco Ala Est' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${prices[q.arg]} kWh` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${e.trappola} kWh` : q.kind === POINT.granate ? `Palline  ${cfg.gioco.granate.costo} kWh` : '';
-      if (text) map.signs.push({ text, x: q.x + q.nx * 0.03, y: q.floor * FLOOR_H + (q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.granate ? 2.02 : 1.9), z: q.z + q.nz * 0.03, nx: q.nx, nz: q.nz, size: 0.15 });
+      const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.inverter ? 'Inverter FV · Sblocco Ala Est' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${prices[q.arg]} kWh` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${e.trappola} kWh` : q.kind === POINT.granate ? `Palline  ${cfg.gioco.granate.costo} kWh` : q.kind === POINT.snocutrice ? `SNOCUTRICE  ${e.snocutrice} kWh` : '';
+      if (text) map.signs.push({ text, x: q.x + q.nx * (q.kind === POINT.snocutrice ? 0.11 : 0.03), y: q.floor * FLOOR_H + (q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.snocutrice ? 2.86 : q.kind === POINT.granate ? 2.02 : q.kind === POINT.timbratrice ? 2.02 : 1.9), z: q.z + q.nz * (q.kind === POINT.snocutrice ? 0.11 : 0.03), nx: q.nx, nz: q.nz, size: q.kind === POINT.snocutrice ? 0.24 : q.kind === POINT.timbratrice ? 0.17 : 0.15 });
       if (q.kind === POINT.granate) {
         const gLook = gunMaterial(art, {}, { uToWorld: this.#toWorld, uGlow: { value: 1.3 } }), gGeo = art.forms.get('x-granata')!;
         for (const off of [-0.3, -0.1, 0.1, 0.3]) {
@@ -608,9 +604,13 @@ export class View {
     g.textBaseline = 'middle';
     const wide = texts.map((t, i) => {
       const w = Math.min(COL - 4, g.measureText(t).width + 30), closed = t.includes('kWh'), x = Math.floor(i / ROWS) * COL, y = (i % ROWS) * ROW;
-      g.fillStyle = closed ? '#3a2410' : '#14222e';
+      const badgeIdx = BADGE_NAMES.findIndex((bn, k) => k > 0 && t.startsWith(bn));
+      const snoc = t.startsWith('SNOCUTRICE');
+      g.fillStyle = snoc ? '#241442' : badgeIdx > 0 ? ['#102b52', '#0e3c20', '#4c1116'][badgeIdx - 1]! : closed ? '#3a2410' : '#14222e';
       g.fillRect(x, y, w, ROW - 2);
-      g.fillStyle = closed ? '#ffb454' : '#cfe0ec';
+      if (snoc) { g.fillStyle = '#ffd24c'; g.fillRect(x, y, 6, ROW - 2); g.fillStyle = '#38f0ff'; g.fillRect(x + w - 6, y, 6, ROW - 2); }
+      else if (badgeIdx > 0) { g.fillStyle = BADGE_COLORS[badgeIdx]!; g.fillRect(x, y, 6, ROW - 2); }
+      g.fillStyle = snoc ? '#ffe57a' : badgeIdx > 0 ? BADGE_COLORS[badgeIdx]! : closed ? '#ffb454' : '#cfe0ec';
       g.fillText(t, x + 15, y + ROW / 2);
       return w;
     });
@@ -710,6 +710,7 @@ export class View {
     const idx = this.#skinIds.indexOf(id);
     this.#mateSkin[i] = idx < 0 ? 0 : idx;
   }
+  setMateUpgraded(i: number, upgraded: boolean): void { this.#mateUpgraded[i] = upgraded ? 1 : 0; }
   name(i: number, text: string): void {
     const L = this.#mateLabels[i];
     if (!L || L.text === text) return;
@@ -778,13 +779,36 @@ export class View {
       ns++;
     };
 
+    const BADGE_RGB: [number, number, number][] = [[0.2, 0.72, 1.0], [0.2, 1.0, 0.48], [1.0, 0.24, 0.26]];
     for (let k = 0; k < map.points.length; k++) {
       const q = map.points[k]!;
       if (!this.#seen[q.room]) continue;
       const room = map.rooms[q.room]!, x = q.x + q.nx * 0.2, z = q.z + q.nz * 0.2, y = room.y + 1.72, power = site[S.lit]! >>> room.zone & 1, blink = this.#calm ? 0.8 : 0.55 + 0.45 * Math.sin(t * 5);
       if (q.kind === POINT.generale) { if (site[S.grid]) light(x, y + 0.5, z, 0.026, 0.1, 0.9, 0.3); else light(x, y + 0.5, z, 0.034, blink, blink * 0.5, 0.05); }
       else if (q.kind === POINT.quadro) { if (site[S.lit]! >>> q.arg & 1) light(x, y, z, 0.024, 0.1, 0.9, 0.3); else if (site[S.grid]) light(x, y, z, 0.024, 0.9, 0.12, 0.05); }
-      else if (q.kind === POINT.timbratrice) { if (power) light(x, y - 0.18, z, 0.03, 1, 0.62, 0.15); }
+      else if (q.kind === POINT.timbratrice) {
+        const rgb = BADGE_RGB[q.arg - 1] ?? [1, 0.62, 0.15];
+        const pulse = this.#calm ? 0.95 : 0.78 + 0.22 * Math.sin(t * 3.2 + q.arg * 2);
+        if (power) {
+          light(q.x + q.nx * 0.28, room.y + 1.78, q.z + q.nz * 0.28, 0.14, rgb[0] * pulse, rgb[1] * pulse, rgb[2] * pulse, 1);
+          light(q.x + q.nx * 0.3, room.y + 1.58, q.z + q.nz * 0.3, 0.044, rgb[0], rgb[1], rgb[2]);
+          light(q.x + q.nx * 0.32, room.y + 1.19, q.z + q.nz * 0.32, 0.034, rgb[0] * 0.85, rgb[1] * 0.85, rgb[2] * 0.85);
+        } else {
+          light(q.x + q.nx * 0.3, room.y + 1.76, q.z + q.nz * 0.3, 0.024, rgb[0] * 0.25 * blink, rgb[1] * 0.25 * blink, rgb[2] * 0.25 * blink);
+        }
+      }
+      else if (q.kind === POINT.snocutrice) {
+        const st = site[S.snocState]!, sx = q.x + q.nx * 0.34, sz = q.z + q.nz * 0.34;
+        const p1 = this.#calm ? 0.9 : 0.65 + 0.35 * Math.sin(t * (st === 1 ? 26 : 3.8));
+        const p2 = this.#calm ? 0.9 : 0.65 + 0.35 * Math.cos(t * (st === 1 ? 31 : 4.4));
+        if (power) {
+          light(q.x + q.nx * 0.18 + q.nz * 0.42, room.y + 2.56, q.z + q.nz * 0.18 - q.nx * 0.42, st === 1 ? 0.12 : 0.065, 0.22 * p1, 0.94 * p1, 1.0 * p1);
+          light(q.x + q.nx * 0.18 - q.nz * 0.42, room.y + 2.56, q.z + q.nz * 0.18 + q.nx * 0.42, st === 1 ? 0.12 : 0.065, 0.82 * p2, 0.34 * p2, 1.0 * p2);
+          light(sx, room.y + 1.25, sz, st === 1 ? 0.26 : st === 2 ? 0.22 : 0.12, st === 2 ? 1.0 : 0.35 * p1, st === 2 ? 0.86 : 0.9 * p2, st === 2 ? 0.35 : 1.0, 1);
+        } else {
+          light(sx, room.y + 1.82, sz, 0.032, 0.55 * blink, 0.25 * blink, 0.75 * blink);
+        }
+      }
       else if (q.kind === POINT.trappola) { if (power && f[S.trapWait + q.arg]! <= 0) light(x, y - 0.12, z, 0.03, blink, 0.08, 0.04); }
       else if (q.kind === POINT.granate) light(x, y + 0.04, z, 0.026, 1, 0.68, 0.18);
       else if (q.kind === POINT.inverter) { if (site[S.inverter]) light(x, y + 0.35, z, 0.03, 0.12, 0.95, 0.35); else light(x, y + 0.35, z, 0.038, blink, blink * 0.48, 0.06); }
@@ -880,6 +904,43 @@ export class View {
         }
       }
     } else u.uGift.value.w = 0;
+    // SNOCUTRICE: elaborazione con scintille e restituzione dell'arma scintillante e viva.
+    for (const m of this.#snocGuns) m.visible = false;
+    this.#snocMat.uniforms.uTime.value = t;
+    const snoc = this.#snocSpot, snocState = site[S.snocState]!, snocW = site[S.snocW]!;
+    if (snoc && snocState > 0 && snocW >= 1 && snocW <= this.#snocGuns.length && this.#seen[snoc.room]) {
+      const gun = this.#snocGuns[snocW - 1]!, sy = snoc.floor * FLOOR_H;
+      const baseYaw = Math.atan2(snoc.nx, snoc.nz) + Math.PI / 2;
+      // Centra le armi lunghe nella camera di forgiatura (la canna punta verso -z locale).
+      const centerOff = 0.2;
+      if (snocState === 1) {
+        const prog = Math.max(0, Math.min(1, 1 - f[S.snocT]! / 3.5));
+        this.#snocMat.uniforms.uUpgraded.value = prog > 0.35 ? 1 : 0;
+        const depth = 0.2 + Math.sin(prog * Math.PI) * 0.05;
+        const jitter = this.#calm ? 0 : Math.sin(t * 58) * 0.012;
+        gun.position.set(snoc.x + snoc.nx * depth + snoc.nz * (centerOff + jitter), sy + 1.24 + (this.#calm ? 0 : Math.cos(t * 43) * 0.015), snoc.z + snoc.nz * depth - snoc.nx * (centerOff + jitter));
+        gun.rotation.set(0, baseYaw + (this.#calm ? 0 : Math.sin(t * 14) * 0.22), 0);
+        gun.visible = true;
+        if ((this.#snocSparkT -= dt) <= 0) {
+          this.#snocSparkT = this.#calm ? 0.16 : 0.055;
+          const sx = snoc.x + snoc.nx * 0.34, sz = snoc.z + snoc.nz * 0.34;
+          const col = (Math.floor(t * 15) % 3);
+          const [r, g, b] = col === 0 ? [1.8, 1.35, 0.25] : col === 1 ? [0.25, 1.7, 1.9] : [1.4, 0.45, 1.9];
+          this.burst(sx, sy + 1.26, sz, this.#calm ? 3 : 7, 3.6, 0.024, r, g, b, 0.52);
+          if (!this.#calm && Math.random() < 0.3) this.puff(sx, sy + 1.26, sz, 0.42, 0.55, 0.9, 1.0, 0.38, 0.45);
+        }
+      } else {
+        this.#snocMat.uniforms.uUpgraded.value = 1;
+        const bob = this.#calm ? 0 : Math.sin(t * 3.2) * 0.035;
+        gun.position.set(snoc.x + snoc.nx * 0.42 + snoc.nz * centerOff, sy + 1.3 + bob, snoc.z + snoc.nz * 0.42 - snoc.nx * centerOff);
+        gun.rotation.set(0, baseYaw + (this.#calm ? 0 : Math.sin(t * 1.4) * 0.14), 0);
+        gun.visible = true;
+        if ((this.#snocSparkT -= dt) <= 0) {
+          this.#snocSparkT = this.#calm ? 0.35 : 0.16;
+          this.burst(snoc.x + snoc.nx * 0.42, sy + 1.32, snoc.z + snoc.nz * 0.42, 2, 1.5, 0.018, 1.6, 1.35, 0.35, 0.45);
+        }
+      }
+    }
     this.#signals.count = ns;
     this.#signals.visible = ns > 0;
     if (ns) { this.#signals.instanceMatrix.needsUpdate = true; this.#signals.instanceColor!.needsUpdate = true; }
@@ -993,6 +1054,8 @@ export class View {
         );
         mw.mesh.matrixWorldNeedsUpdate = true;
         mw.u.uLit.value = mRoom < map.rooms.length ? this.#levelOf(mRoom) : 0.35;
+        mw.u.uUpgraded.value = this.#mateUpgraded[i]!;
+        mw.u.uTime.value = time;
         const tdx = T.x - mx, tdy = T.y - (my + 1.3), tdz = T.z - mz, tq = tdx * tdx + tdy * tdy + tdz * tdz;
         mw.u.uWarm.value = (T.w * (mx > A.x && mx < A.z && mz > A.y && mz < A.w ? 1 : 0.12) * 1.5) / (1 + tq * 0.05);
         mw.u.uWarmDir.value.set(tdx, tdy, tdz).normalize();
@@ -1019,8 +1082,6 @@ export class View {
     }
     if (anyMate) this.#tPBones.needsUpdate = true;
     this.#herd.update(x, y, z, u.uDir.value, Math.tan((cam.fov * Math.PI) / 360) / 0.839, dt);
-    this.#meter.count = a.lights[0]!;
-    this.#meter.visible = this.reading && a.lights[0]! > 0;
     this.#updatePlanks();
     this.#updateBits(dt);
     this.#updateAir(dt);
@@ -1072,7 +1133,7 @@ export class View {
   warm(weapon: { scene: Scene; camera: PerspectiveCamera; warm(all: boolean): void }): void {
     weapon.warm(true);
     const [tx, tz] = this.#map.tree;
-    this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = this.#rocketMesh.count = 1;
+    this.#bulbs.count = this.#bits.count = this.#signals.count = this.#grenadeMesh.count = this.#rocketMesh.count = 1;
     for (const m of this.#dropMeshes) { m.count = 1; m.visible = true; }
     this.#herd.warm();
     for (const m of this.#mates) { m.count = 1; m.visible = true; }

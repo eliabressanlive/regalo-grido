@@ -27,14 +27,15 @@ fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     let mut p: Player = unsafe { std::mem::zeroed() };
     [p.x, p.z] = w.map.spawn[i];
     p.stamina = 1.0;
-    p.hp = w.cfg.hp;
+    p.badges = if fresh { [0; 3] } else { keep.badges };
+    p.hp = site::max_hp(w, &p);
     p.alive = life::UP;
     p.lives = if fresh { w.cfg.solo_lives as u32 } else { keep.lives };
     p.weapon = [1, 0];
+    p.upgraded = [0, 0];
     p.mag = [start.mag as u32, 0];
     p.reserve = [start.reserve as u32, 0];
     p.kwh = if fresh { w.cfg.start_kwh as u32 } else { keep.kwh };
-    p.badges = if fresh { [0; 3] } else { keep.badges };
     p.grenades = if fresh { w.cfg.grenade_start as u32 } else { keep.grenades };
     p.cook = 0.0;
     p.throw_t = 0.0;
@@ -161,14 +162,17 @@ pub fn remember(w: &mut World) {
 }
 
 fn heal(w: &mut World) {
+    let base_hp = w.cfg.hp;
+    let heal_rate = w.cfg.heal_rate;
     for p in w.players.iter_mut().filter(|p| p.alive == life::UP) {
-        p.hp = p.hp.min(w.cfg.hp); // un amministratore può averla abbassata
-        if p.hp == w.cfg.hp {
+        let max = base_hp * if site::has(p, site::badge::HEALTH) { 2.0 } else { 1.0 };
+        p.hp = p.hp.min(max); // un amministratore può averla abbassata, o si è perso il badge
+        if p.hp == max {
             continue;
         }
         p.heal -= DT;
         if p.heal <= 0.0 {
-            p.hp = (p.hp + w.cfg.heal_rate * DT).min(w.cfg.hp);
+            p.hp = (p.hp + heal_rate * DT).min(max);
         }
     }
 }
@@ -236,7 +240,8 @@ pub fn rise(w: &mut World, i: usize, by: u32) {
     let p = &mut w.players[i];
     p.alive = life::UP;
     p.life_at = w.m.tick + 1;
-    p.hp = c.aid_hp;
+    let mult = if site::has(p, site::badge::HEALTH) { 2.0 } else { 1.0 };
+    p.hp = (c.aid_hp * mult).min(c.hp * mult);
     p.heal = c.heal_wait;
     p.safe = c.safe_secs;
     (p.down, p.help, p.help_t, p.auto) = (0.0, 0.0, 0.0, 0);
@@ -485,7 +490,7 @@ fn think(w: &mut World, e: usize) {
                     start_climb(w, e);
                 } else if w.panels[o] > 0 && busy < max_tear {
                     w.en.state[e] = st::TEAR;
-                    w.en.timer[e] = tear_time(&c, ek, w.tough[o] > 0, w.en.buff[e] > 0.0);
+                    w.en.timer[e] = tear_time(&c, ek, w.en.buff[e] > 0.0);
                 }
             }
         }
@@ -507,9 +512,7 @@ fn think(w: &mut World, e: usize) {
             }
             if w.en.timer[e] <= 0.0 {
                 w.panels[o] -= 1;
-                w.tough[o] = w.tough[o].min(w.panels[o]);
-                // Quelli montati da un Manutentore sono in cima: cedono più piano.
-                w.en.timer[e] = tear_time(&c, ek, w.tough[o] > 0, w.en.buff[e] > 0.0);
+                w.en.timer[e] = tear_time(&c, ek, w.en.buff[e] > 0.0);
                 let left = w.panels[o];
                 w.event(ev::TORN, o as u32, left, g.x, 1.4, g.z);
             }
@@ -629,20 +632,20 @@ fn think(w: &mut World, e: usize) {
             drive(w, e, 0.0, 0.0, 7.0);
             if w.en.timer[e] <= 0.0 {
                 w.en.state[e] = w.en.back[e];
-                w.en.timer[e] = tear_time(&c, ek, w.tough[o] > 0, w.en.buff[e] > 0.0);
+                w.en.timer[e] = tear_time(&c, ek, w.en.buff[e] > 0.0);
             }
         }
     }
 }
 
-fn tear_time(c: &Cfg, ek: u32, tough: bool, buffed: bool) -> f32 {
+fn tear_time(c: &Cfg, ek: u32, buffed: bool) -> f32 {
     let kind_mult = match ek {
         kind::ZAMPOGNARO => 0.65,
         kind::FOLATA => 1.15,
         _ => 1.0,
     };
     let buff_mult = if buffed { 0.75 } else { 1.0 };
-    c.tear_secs * if tough { c.tough } else { 1.0 } * kind_mult * buff_mult
+    c.tear_secs * kind_mult * buff_mult
 }
 
 fn climb_time(c: &Cfg, ek: u32) -> f32 {

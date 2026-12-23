@@ -107,14 +107,20 @@ export class Bot {
   #shop(x: number, z: number, floor: number): Goal | null {
     const { site, map, playersU: u } = this.#sim, b = this.#i * PLAYER_WORDS, kwh = u[b + P.kwh]!, zones = site[S.zones]!;
     const open = (k: number) => (zones >> k & 1) !== 0, wave = this.#sim.match[M.wave]!;
-    const front = (s: Spot, use: number): Goal => ({ x: s.x + s.nx * 0.75, z: s.z + s.nz * 0.75, floor: s.floor, use });
-    const weapons = [u[b + P.weapon]!, u[b + P.weapon + 1]!], slot = u[b + P.slot]!, id = weapons[slot]!;
+    const front = (s: Spot, use: number, d = 0.75): Goal => ({ x: s.x + s.nx * d, z: s.z + s.nz * d, floor: s.floor, use });
+    const weapons = [u[b + P.weapon]!, u[b + P.weapon + 1]!], slot = u[b + P.slot]!, id = weapons[slot]!, up = u[b + P.upgraded + slot]!;
     const rack = (arma: number) => map.racks.find((r) => this.#sim.weaponIds[map.racks.indexOf(r)] === arma);
-    const ammo = u[b + P.mag + slot]! + u[b + P.reserve + slot]!, wc = this.#sim.weapons[id - 1]!;
-    const here = rack(id);
+    const ammo = u[b + P.mag + slot]! + u[b + P.reserve + slot]!, wc = this.#sim.weaponCfg(id, up);
+    const here = id ? rack(id) : undefined;
     // Munizioni prima di tutto; poi un'arma vera; poi si apre la sede a turno con i compagni.
-    if (here && wc.costoMunizioni > 0 && ammo < (wc.caricatore + wc.riserva) * 0.3 && kwh >= wc.costoMunizioni && open(map.rooms[here.room]!.zone)) return front(here, USE.RACK);
-    if (!weapons[1] && kwh >= 500) return front(map.racks[0]!, USE.RACK);
+    if (here && wc && wc.costoMunizioni > 0 && ammo < (wc.caricatore + wc.riserva) * 0.3 && kwh >= wc.costoMunizioni && open(map.rooms[here.room]!.zone)) return front(here, USE.RACK);
+    if (!weapons[1]) {
+      const cheap = map.racks
+        .map((r, k) => ({ r, w: this.#sim.weaponIds[k]!, c: this.#sim.weapons[this.#sim.weaponIds[k]! - 1]! }))
+        .filter(({ r, w, c }) => c.costo > 0 && !weapons.includes(w) && kwh >= c.costo && open(map.rooms[r.room]!.zone))
+        .sort((a, c) => a.c.costo - c.c.costo)[0];
+      if (cheap) return front(cheap.r, USE.RACK);
+    }
     if (wave >= 2) {
       const zone = map.zones.findIndex((q, k) => !open(k) && map.gates.some((g) => g.buy === k + 1 && (open(g.za) || open(g.zb))) && [2, 3, 4, 6, 1, 5].includes(k) && this.#next() === k && q);
       if (zone > 0) {
@@ -135,7 +141,7 @@ export class Bot {
       const w = this.#sim.weaponIds[k]!, c = this.#sim.weapons[w - 1]!;
       if (c.costo > 1000 && !weapons.includes(w) && kwh >= c.costo + 300 && !weapons.some((o) => o > 3) && open(map.rooms[r.room]!.zone)) return front(r, USE.RACK);
     }
-    for (const q of map.points) if (q.kind === POINT.timbratrice && kwh >= 2200 && ![0, 1, 2].some((k) => u[b + P.badges + k] === q.arg) && u[b + P.badges + 2] === 0) {
+    for (const q of map.points) if (q.kind === POINT.timbratrice && kwh >= 2600 && ![0, 1, 2].some((k) => u[b + P.badges + k] === q.arg) && u[b + P.badges + 2] === 0) {
       const zone = map.rooms[q.room]!.zone;
       if (open(zone) && site[S.lit]! >> zone & 1) return front(q, USE.BADGE);
     }
@@ -221,8 +227,9 @@ export class Bot {
     let turn = want - this.#yaw;
     turn -= Math.round(turn / TAU) * TAU;
     this.#yaw += Math.max(-0.12, Math.min(0.12, turn));
-    if (target >= 0 && Math.abs(turn) < 0.12) {
-      const wc = sim.weapons[u[b + P.weapon + slot]! - 1]!;
+    const wid = u[b + P.weapon + slot]!;
+    if (target >= 0 && Math.abs(turn) < 0.12 && wid) {
+      const wc = sim.weaponCfg(wid, u[b + P.upgraded + slot]!)!;
       const td = Math.hypot(e.x[target]! - x, e.z[target]! - z);
       if (td <= wc.gittata && !(wc.surriscalda > 0 && f[b + P.overheated]! > 0)) {
         if (wc.automatica ? this.#t % 40 < 24 : this.#t % 14 < 2) buttons |= BTN.FIRE;

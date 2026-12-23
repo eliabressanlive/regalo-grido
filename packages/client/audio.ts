@@ -72,6 +72,18 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     drop_morte: [1.1, (t, r) => Math.sin(TAU * (78 * t + 14 * (1 - Math.exp(-t * 28)))) * env(t, 0, 0.28) * 0.9 + ring(t, 0.02, 220, 0.52) * 0.45 + ring(t, 0.02, 311, 0.46) * 0.35 + ring(t, 0.05, 110, 0.6) * 0.5 + q(r()) * env(t, 0, 0.08) * 0.45],
     drop_munizioni: [0.95, (t, r) => h(r()) * env(t, 0, 0.035) * 1.5 + ring(t, 0.03, 392, 0.22) * 0.35 + ring(t, 0.12, 523, 0.26) * 0.38 + ring(t, 0.22, 659, 0.34) * 0.38 + ring(t, 0.32, 1046, 0.42) * 0.28],
     drop_doppi: [1.0, (t) => ring(t, 0, 523, 0.28) * 0.32 + ring(t, 0.08, 659, 0.3) * 0.34 + ring(t, 0.16, 784, 0.36) * 0.36 + ring(t, 0.24, 1046, 0.48) * 0.4 + ring(t, 0.3, 1568, 0.38) * 0.22],
+    // SNOCUTRICE: ingranaggi + archi elettrici crescenti (3,5 s), campana pronta, ritiro e armonica laser degli spari potenziati.
+    snocutrice_lavora: [3.5, (t, r) => {
+      const ramp = Math.min(1, t / 3.2), fade = Math.min(1, t * 8) * Math.min(1, (3.5 - t) * 6);
+      const gear = (((t * (11 + ramp * 16)) % 1) < 0.28 ? 1 : 0.2) * v(r()) * 0.45;
+      const hum = (Math.sin(TAU * (110 + ramp * 220) * t) * 0.26 + saw((55 + ramp * 110) * t) * 0.22);
+      const zap = (Math.sin(TAU * (9 + ramp * 14) * t) > 0.65 ? q(r()) * 0.65 + Math.sin(TAU * (1200 + ramp * 1600) * t) * 0.22 : 0);
+      const clank = ring(t, 0.05, 220, 0.08) * 0.55 + ring(t, 1.1, 310, 0.07) * 0.35 + ring(t, 2.2, 420, 0.07) * 0.4 + ring(t, 3.05, 580, 0.1) * 0.45;
+      return (gear + hum + zap + clank) * fade;
+    }],
+    snocutrice_pronta: [1.1, (t, r) => x(r()) * env(t, 0, 0.14) * 0.55 + ring(t, 0.04, 587, 0.36) * 0.3 + ring(t, 0.14, 880, 0.42) * 0.34 + ring(t, 0.24, 1175, 0.48) * 0.36 + ring(t, 0.34, 1760, 0.45) * 0.26],
+    snocutrice_ritira: [0.85, (t, r) => j(r()) * env(t, 0, 0.02) * 0.55 + ring(t, 0.02, 440, 0.2) * 0.3 + ring(t, 0.1, 659, 0.26) * 0.32 + ring(t, 0.19, 880, 0.34) * 0.34 + ring(t, 0.28, 1319, 0.36) * 0.24],
+    sparo_potenziato: [0.22, (t, r) => Math.sin(TAU * (1420 * Math.exp(-t * 14) * t + 320 * t)) * env(t, 0, 0.065) * 0.58 + ring(t, 0, 1980, 0.032) * 0.28 + q(r()) * env(t, 0, 0.02) * 0.35],
   };
 }
 
