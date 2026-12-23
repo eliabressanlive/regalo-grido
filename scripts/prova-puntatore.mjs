@@ -26,16 +26,21 @@ for (const [name, exe] of [['Chrome', 'C:/Program Files/Google/Chrome/Applicatio
       } catch (e) { if (i > 12) throw new Error('collegamento fallito: ' + (e?.message ?? e?.type ?? e)); }
     }
     await js(`(() => {
+      document.querySelector('#voce-brinati').click();
+    })()`);
+    await sleep(350);
+    await js(`(() => {
       const b = document.querySelector('#stanze-lista button:not(:disabled)');
-      (b ?? document.querySelector('#crea-stanza')).click();
-      document.querySelector('#entra').click();
+      if (b) { b.click(); return; }
+      document.querySelector('#apri-crea-stanza').click();
+      document.querySelector('#conferma-crea-stanza').click();
     })()`);
     await cmd('Page.bringToFront');
     // Si clicca solo quando il giocatore è entrato e il pulsante è davvero sotto il puntatore.
     let pronto;
     for (let i = 0; i < 40; i++) {
       await sleep(250);
-      await js('if (prova.stato().attesa && !document.querySelector("#avvia-partita").hidden) document.querySelector("#avvia-partita").click()');
+      await js('if (!document.querySelector("#entra-partita").hidden) document.querySelector("#entra-partita").click(); else if (prova.stato().attesa && !document.querySelector("#avvia-partita").hidden) document.querySelector("#avvia-partita").click();');
       pronto = await js('(() => { const r = document.querySelector("#riprendi").getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: prova.stato().id, sotto: e?.id || e?.tagName, largo: r.width, finestra: innerWidth + "x" + innerHeight }; })()');
       if (pronto.id >= 0 && pronto.sotto === 'riprendi') break;
     }

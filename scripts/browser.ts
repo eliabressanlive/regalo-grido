@@ -69,12 +69,13 @@ export class Page {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result?.value;
   }
-  /** Apre il gioco, crea o sceglie una stanza nel menu principale ed entra in partita. */
+  /** Apre il gioco, apre Brinati dal menu laterale, crea o sceglie una stanza ed entra in partita. */
   async enter(url: string, opts: { crea?: boolean; nomeStanza?: string } = {}): Promise<void> {
     await this.load(url);
     if (url.includes('visita')) {
-      await this.js('document.querySelector("#entra").click()');
+      await this.js('document.querySelector("#entra-visita").click()');
     } else {
+      await this.js('document.querySelector("#voce-brinati").click()');
       for (let i = 0; i < 60; i++) {
         if (await this.js('document.querySelector("#stanze-vuote").textContent !== "Caricamento…" || document.querySelector("#stanze-lista button") !== null')) break;
         await sleep(50);
@@ -86,16 +87,17 @@ export class Page {
         return true;
       })()`);
       if (!joinedExisting) {
+        await this.js('document.querySelector("#apri-crea-stanza").click()');
         if (opts.nomeStanza) await this.js(`document.querySelector('#nome-stanza').value = ${JSON.stringify(opts.nomeStanza)}`);
-        await this.js('document.querySelector("#crea-stanza").click()');
+        await this.js('document.querySelector("#conferma-crea-stanza").click()');
       }
-      await this.js('document.querySelector("#entra").click()');
     }
-    // Dentro davvero: in partita oppure in sala d'attesa (se host, avvia).
+    // Dentro davvero: in partita, in pre-ingresso (partita già avviata) oppure in sala d'attesa (se host, avvia).
     for (let i = 0; i < 100; i++) {
-      const s = await this.js('({ id: prova.stato().id, perso: prova.stato().perso, attesa: prova.stato().attesa, puoAvviare: !document.querySelector("#avvia-partita").hidden })');
+      const s = await this.js('({ id: prova.stato().id, perso: prova.stato().perso, attesa: prova.stato().attesa, avvia: !document.querySelector("#avvia-partita").hidden, entra: !document.querySelector("#entra-partita").hidden })');
       if (s.id >= 0 && !s.perso) return;
-      if (s.attesa && s.puoAvviare) await this.js('document.querySelector("#avvia-partita").click()');
+      if (s.entra) await this.js('document.querySelector("#entra-partita").click()');
+      else if (s.attesa && s.avvia) await this.js('document.querySelector("#avvia-partita").click()');
       await sleep(50);
     }
     throw new Error('non è entrato in partita entro 5 s');

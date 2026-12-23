@@ -510,6 +510,16 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         try { me.pc.setRemoteDescription(m.sdp, 'answer'); } catch { closeRtc(me); }
       } else if (me?.pc && m.t === 'ice' && typeof m.c === 'string' && typeof m.mid === 'string') {
         try { me.pc.addRemoteCandidate(m.c, m.mid); } catch { /* candidato inutilizzabile: ne arrivano altri */ }
+      } else if (me && myRoom && m.t === 'profilo' && myRoom.sim.match[M.phase] === PHASE.IDLE) {
+        const nextName = String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16) || `Collega ${me.id + 1}`;
+        const nextRole = ruoli.has(m.ruolo) ? m.ruolo : me.ruolo;
+        const nextSkin = m.skin && skinIds.has(m.skin) ? m.skin : me.skin;
+        if (nextName !== me.nome || nextRole !== me.ruolo || nextSkin !== me.skin) {
+          me.nome = nextName;
+          me.ruolo = nextRole;
+          me.skin = nextSkin;
+          myRoom.roster();
+        }
       } else if (me && myRoom && m.t === 'avvia' && myRoom.sim.match[M.phase] === PHASE.IDLE && me.id === myRoom.hostId) {
         myRoom.begin(false);
       } else if (me && myRoom && m.t === 'esci') {

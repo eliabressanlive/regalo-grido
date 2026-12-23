@@ -37,9 +37,10 @@
     overflow: hidden;
     display: none;
   }
-  body:has(#menu-principale:not([hidden]), #ingresso:not([hidden]), #sala-attesa:not([hidden]), #comandi-modale:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #console:not([hidden]), #perso:not([hidden])) #menu-scena {
+  body:has(#menu-principale:not([hidden]), #crea-stanza-modale:not([hidden]), #sala-attesa:not([hidden]), #visita-scheda:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #console:not([hidden]), #perso:not([hidden])) #menu-scena {
     display: block;
   }
+  body:has(#menu-principale:not([hidden])) .telemetria.sx { display: none; }
 
   .menu-vignetta {
     position: absolute;
@@ -313,7 +314,7 @@
     background-position: center;
     filter: contrast(1.06) saturate(1.08);
   }
-  #menu-principale .banner::before, #ingresso .banner::before { background-image: url('/menu-testata.webp'); background-position: center 42%; }
+  #menu-principale .banner::before, #visita-scheda .banner::before { background-image: url('/menu-testata.webp'); background-position: center 42%; }
   #fine .banner { height: 142px; }
   #fine .banner::before { background-image: url('/menu-fine.webp'); background-position: center 50%; }
   .banner::after {
@@ -579,7 +580,7 @@
   a:hover { color: #ffd79a; text-decoration-color: #ffd79a; }
   :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
 
-  #messaggio, #menu-messaggio {
+  .avviso-errore {
     padding: 0.52rem 0.72rem;
     border-radius: 4px;
     font: 600 0.84rem/1.3 var(--mono);
@@ -588,45 +589,188 @@
     border: 1px solid rgba(255, 68, 82, 0.62);
     text-align: center;
   }
-  #messaggio:empty, #menu-messaggio:empty { display: none; }
-  #link-visita, #menu-visita {
+  .avviso-errore:empty { display: none; }
+  .link-visita {
     text-align: center;
     font: 600 0.78rem/1.2 var(--mono);
     letter-spacing: 0.05em;
     padding-top: 0.15rem;
   }
 
-  /* ---- Menu Principale e Sala d'attesa ---- */
-  #menu-principale { width: min(31rem, calc(100vw - 2rem)); }
-  #menu-intro { text-align: center; }
-  .rientro-box {
+  /* ---- Menu Laterale Intero + Pannello Brinati + Stanza Unificata ---- */
+  :root { --sidebar-w: clamp(19rem, 25vw, 22.5rem); }
+
+  #menu-principale {
+    inset: 0 auto 0 0;
+    margin: 0;
+    width: var(--sidebar-w);
+    height: 100vh;
+    max-height: none;
+    border-radius: 0;
+    border-left: 0;
+    border-bottom: 0;
+    border-right: 1px solid rgba(110, 162, 198, 0.44);
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1.35rem 1.45rem 1.35rem;
+    box-shadow:
+      20px 0 58px rgba(0, 0, 0, 0.78),
+      inset 0 1px 0 rgba(180, 228, 255, 0.2),
+      inset -1px 0 32px rgba(45, 120, 168, 0.14);
+  }
+  #menu-principale .banner {
+    flex: 0 0 auto;
+    margin: -1.35rem -1.45rem 0;
+    height: 152px;
+  }
+  #menu-principale .stato-riga { left: 0.75rem; right: 0.75rem; font-size: 0.58rem; letter-spacing: 0.08em; }
+  #menu-principale .stato-pill, #menu-principale .stato-v { white-space: nowrap; padding: 0.24rem 0.44rem; }
+  #menu-principale h1 { font-size: clamp(1.38rem, 1.95vw, 1.85rem); white-space: nowrap; }
+  #menu-principale .sottotitolo-azienda { letter-spacing: 0.14em; font-size: 0.62rem; }
+  #menu-intro { text-align: center; font-size: 0.86rem; }
+
+  .menu-voci {
+    display: grid;
+    gap: 0.58rem;
+    margin-top: 0.2rem;
+  }
+  .voce-modo {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.65rem;
-    padding: 0.56rem 0.72rem;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.88rem 0.95rem;
+    text-align: left;
     border-radius: 5px;
-    background: rgba(88, 54, 14, 0.45);
-    border: 1px solid rgba(255, 180, 84, 0.62);
-    font-size: 0.84rem;
-    color: #ffe8c2;
+    border: 1px solid rgba(110, 162, 198, 0.36);
+    border-left: 3px solid rgba(110, 162, 198, 0.45);
+    background: linear-gradient(155deg, rgba(12, 26, 40, 0.86) 0%, rgba(7, 15, 24, 0.92) 100%);
+    color: #eef6fc;
+    text-transform: none;
+    letter-spacing: 0;
+    box-shadow: none;
+    transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease, transform 120ms ease;
   }
-  .rientro-box button { flex: 0 0 auto; padding: 0.44rem 0.82rem; font-size: 0.78rem; }
-  .crea-riga {
+  .voce-modo-testo { display: grid; gap: 0.16rem; min-width: 0; }
+  .voce-modo strong {
+    font: 800 1.04rem/1.15 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #f3f9ff;
+  }
+  .voce-modo small {
+    font: 500 0.72rem/1.25 system-ui, "Segoe UI", sans-serif;
+    color: #9dc2dc;
+  }
+  .voce-freccia {
+    flex: 0 0 auto;
+    font: 700 1.25rem/1 var(--mono);
+    color: var(--ambra);
+    opacity: 0.8;
+    transition: transform 140ms ease, opacity 140ms ease;
+  }
+  .voce-modo:not(:disabled):hover {
+    filter: none;
+    border-color: rgba(154, 214, 255, 0.68);
+    border-left-color: var(--ambra);
+    background: linear-gradient(155deg, rgba(18, 36, 54, 0.94) 0%, rgba(10, 20, 32, 0.96) 100%);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 0 16px rgba(255, 180, 84, 0.16);
+  }
+  .voce-modo:not(:disabled):hover .voce-freccia { transform: translateX(3px); opacity: 1; }
+  .voce-modo.attiva {
+    border-color: rgba(255, 180, 84, 0.76);
+    border-left: 4px solid var(--ambra);
+    background: linear-gradient(155deg, rgba(44, 30, 18, 0.78) 0%, rgba(12, 22, 34, 0.96) 100%);
+    box-shadow: 0 0 22px rgba(255, 160, 56, 0.22), inset 0 1px 0 rgba(255, 226, 176, 0.22);
+  }
+  .voce-modo.attiva strong { color: #ffe3b2; }
+  .voce-modo.attiva .voce-freccia { transform: translateX(3px); opacity: 1; }
+  .voce-modo:disabled {
+    opacity: 0.64;
+    cursor: not-allowed;
+    pointer-events: auto;
+    border-left-color: rgba(110, 146, 174, 0.25);
+    background: rgba(7, 14, 22, 0.72);
+    filter: saturate(0.7);
+  }
+  .voce-modo:disabled:hover { filter: saturate(0.7); box-shadow: none; transform: none; }
+  .voce-modo:disabled:active { transform: none; }
+  .coming-soon {
+    flex: 0 0 auto;
+    padding: 0.2rem 0.46rem;
+    border-radius: 3px;
+    font: 700 0.6rem/1 var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #9dc2dc;
+    background: rgba(12, 26, 40, 0.85);
+    border: 1px solid rgba(110, 162, 198, 0.38);
+    white-space: nowrap;
+  }
+
+  .menu-piede {
+    margin-top: auto;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(92, 144, 180, 0.24);
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.45rem;
-    align-items: stretch;
+    gap: 0.5rem;
   }
-  .crea-riga input { min-width: 0; }
-  .crea-riga button { padding: 0.62rem 0.95rem; font-size: 0.84rem; white-space: nowrap; }
-  .stanze-blocco {
+
+  .rientro-box {
     display: grid;
     gap: 0.48rem;
-    padding: 0.62rem 0.74rem;
+    padding: 0.62rem 0.72rem;
+    border-radius: 5px;
+    background: rgba(88, 54, 14, 0.46);
+    border: 1px solid rgba(255, 180, 84, 0.62);
+    font-size: 0.82rem;
+    color: #ffe8c2;
+  }
+  .rientro-box button { padding: 0.46rem 0.82rem; font-size: 0.78rem; }
+
+  /* Pannello grande Brinati a destra del menu laterale */
+  #pannello-brinati {
+    inset: 3.3rem 2rem 2rem calc(var(--sidebar-w) + 2rem);
+    margin: 0 auto;
+    width: min(56rem, calc(100vw - var(--sidebar-w) - 4rem));
+    height: auto;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1.55rem 1.85rem;
+  }
+  .brinati-testa {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .brinati-testa h2 {
+    font-size: clamp(1.55rem, 2.8vw, 2rem);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f3f9ff;
+    text-shadow: 0 0 14px rgba(92, 225, 255, 0.36);
+  }
+  .brinati-testa > button { white-space: nowrap; }
+  .stanze-blocco {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.78rem 0.9rem;
     background: rgba(4, 10, 17, 0.62);
     border: 1px solid rgba(92, 144, 180, 0.32);
     border-radius: 5px;
+  }
+  #pannello-brinati .stanze-blocco {
+    flex: 1 1 auto;
+    min-height: 0;
   }
   .stanze-testa {
     display: flex;
@@ -635,75 +779,141 @@
     gap: 0.5rem;
   }
   .stanze-conteggio {
-    font: 700 0.7rem/1 var(--mono);
+    font: 700 0.72rem/1 var(--mono);
     letter-spacing: 0.08em;
     color: #9dc2dc;
     font-variant-numeric: tabular-nums;
   }
   .stanze-lista {
     display: grid;
-    gap: 0.38rem;
+    align-content: start;
+    gap: 0.48rem;
     margin: 0;
     padding: 0;
     list-style: none;
-    max-height: 12.5rem;
     overflow-y: auto;
+    flex: 1 1 auto;
   }
   .stanze-lista:empty { display: none; }
   .stanza-riga {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
-    padding: 0.44rem 0.56rem;
-    border-radius: 4px;
-    background: rgba(10, 22, 34, 0.78);
-    border: 1px solid rgba(92, 144, 180, 0.28);
+    gap: 0.8rem;
+    padding: 0.66rem 0.85rem;
+    border-radius: 5px;
+    background: rgba(10, 22, 34, 0.82);
+    border: 1px solid rgba(92, 144, 180, 0.3);
+    transition: border-color 140ms ease, background 140ms ease;
   }
-  .stanza-info { min-width: 0; display: grid; gap: 0.12rem; }
+  .stanza-riga:hover {
+    border-color: rgba(140, 198, 238, 0.55);
+    background: rgba(14, 30, 46, 0.9);
+  }
+  .stanza-info { min-width: 0; display: grid; gap: 0.16rem; }
   .stanza-info strong {
-    font-size: 0.88rem;
+    font-size: 0.98rem;
     color: #eef6fc;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .stanza-info small {
-    font: 600 0.7rem/1.2 var(--mono);
+    font: 600 0.74rem/1.2 var(--mono);
     color: #9dc2dc;
     font-variant-numeric: tabular-nums;
   }
   .stanza-info small.attesa { color: var(--ciano); }
   .stanza-info small.partita { color: #ffd089; }
   .stanza-info small.fine { color: #ff9c9f; }
-  .stanza-riga button { flex: 0 0 auto; padding: 0.38rem 0.72rem; font-size: 0.74rem; }
+  .stanza-riga button { flex: 0 0 auto; padding: 0.48rem 0.92rem; font-size: 0.78rem; }
   .stanze-vuote {
+    margin: auto 0 !important;
     text-align: center;
-    font-size: 0.84rem !important;
+    font-size: 0.92rem !important;
     color: #8cb2cc !important;
-    padding: 0.35rem 0;
+    padding: 2rem 0.5rem;
   }
+
+  /* Modale conferma creazione stanza */
+  #crea-stanza-velo {
+    position: fixed;
+    inset: 0;
+    z-index: 24;
+    background: rgba(2, 6, 12, 0.72);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  #crea-stanza-modale {
+    z-index: 25;
+    width: min(28rem, calc(100vw - 2rem));
+  }
+  .crea-suggerimento {
+    font: 500 0.78rem/1.35 system-ui, "Segoe UI", sans-serif !important;
+    color: #8cb2cc !important;
+  }
+
   .azioni-secondarie {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.45rem;
+    gap: 0.5rem;
   }
-  #sala-attesa { width: min(30rem, calc(100vw - 2rem)); }
+
+  /* Schermata stanza unificata (profilo giocatore + squadra in sala d'attesa) */
+  #sala-attesa {
+    width: min(52rem, calc(100vw - 2rem));
+    gap: 0.85rem;
+  }
+  .stanza-testa {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .stanza-testa .pausa-testa { padding-bottom: 0; min-width: 0; }
+  .stanza-testa h2 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stanza-griglia {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 1rem;
+    align-items: stretch;
+  }
+  .profilo-colonna {
+    display: grid;
+    gap: 0.72rem;
+    align-content: start;
+  }
+  .squadra-colonna {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .squadra-colonna .stanze-blocco {
+    flex: 1 1 auto;
+  }
   .attesa-squadra {
     display: grid;
-    gap: 0.36rem;
+    align-content: start;
+    gap: 0.4rem;
     margin: 0;
     padding: 0;
     list-style: none;
+    max-height: 15.5rem;
+    overflow-y: auto;
   }
+  .attesa-squadra:empty { display: none; }
   .attesa-giocatore {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
-    padding: 0.42rem 0.56rem;
+    padding: 0.46rem 0.6rem;
     border-radius: 4px;
-    background: rgba(10, 22, 34, 0.78);
+    background: rgba(10, 22, 34, 0.82);
     border: 1px solid rgba(92, 144, 180, 0.28);
   }
   .attesa-giocatore-sx {
@@ -747,9 +957,32 @@
     border: 1px solid rgba(255, 180, 84, 0.65);
   }
   .attesa-nota {
+    margin-top: auto !important;
     text-align: center;
-    font: 600 0.78rem/1.35 var(--mono);
+    font: 600 0.76rem/1.38 var(--mono);
     color: #a8cbe6 !important;
+    padding-top: 0.55rem;
+  }
+  .stanza-azioni {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+  .stanza-azioni > button:not(.btn-secondario) { flex: 1 1 14rem; }
+
+  #visita-scheda { width: min(29rem, calc(100vw - 2rem)); }
+  #visita-scheda p { text-align: center; }
+
+  @media (max-width: 780px) {
+    #menu-principale { width: min(19rem, 86vw); }
+    #pannello-brinati {
+      inset: 1rem;
+      width: auto;
+      z-index: 22;
+    }
+    .stanza-griglia { grid-template-columns: 1fr; }
   }
 
   /* ---- Menu Pausa ---- */
@@ -1248,7 +1481,7 @@
   <pre id="misure" hidden></pre>
 </div>
 
-<div id="menu-principale" class="scheda">
+<aside id="menu-principale" class="scheda" aria-label="Menu principale">
   <div class="banner" aria-hidden="true">
     <div class="stato-riga">
       <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
@@ -1267,10 +1500,50 @@
     <span id="rientro-testo"></span>
     <button id="rientra-stanza" type="button">Rientra</button>
   </div>
-  <form id="crea-stanza-form" class="crea-riga">
-    <input id="nome-stanza" maxlength="24" autocomplete="off" placeholder="Nome stanza (opzionale)" aria-label="Nome stanza (opzionale)">
-    <button id="crea-stanza" type="submit" disabled>Crea stanza</button>
-  </form>
+  <nav class="menu-voci" aria-label="Modalità di gioco">
+    <span class="campo-etichetta">Modalità</span>
+    <button id="voce-deathmatch" class="voce-modo" type="button" disabled aria-disabled="true">
+      <span class="voce-modo-testo">
+        <strong>Deathmatch</strong>
+        <small>Scontro diretto in sede</small>
+      </span>
+      <span class="coming-soon">Coming soon</span>
+    </button>
+    <button id="voce-brinati" class="voce-modo" type="button" aria-expanded="false" disabled>
+      <span class="voce-modo-testo">
+        <strong>Brinati</strong>
+        <small>Cooperativa a ondate &middot; 1–6 giocatori</small>
+      </span>
+      <span class="voce-freccia" aria-hidden="true">&rsaquo;</span>
+    </button>
+  </nav>
+  <p id="menu-messaggio" class="avviso-errore" role="status"></p>
+  <div class="menu-piede">
+    <p id="menu-visita" class="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
+  </div>
+</aside>
+
+<section id="pannello-brinati" class="scheda" aria-label="Stanze Brinati" hidden>
+  <div class="brinati-testa">
+    <div class="pausa-testa">
+      <svg class="emblema-fv" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#091522" stroke="#477396" stroke-width="1.5"/>
+        <circle class="emblema-anello" cx="24" cy="24" r="19" fill="none" stroke="#ff2838" stroke-width="1.6" stroke-dasharray="10 6"/>
+        <path d="M12 18 H36 M12 30 H36 M18 12 V36 M30 12 V36" stroke="#2c5372" stroke-width="1"/>
+        <path d="M27 7 L15 26 H24 L21 41 L33 22 H24 Z" fill="#ffb454" stroke="#ffe7bd" stroke-width="1" stroke-linejoin="round"/>
+        <circle cx="13" cy="13" r="2.2" fill="#ff3644"/>
+        <circle cx="35" cy="35" r="2" fill="#6ae0ff"/>
+      </svg>
+      <div>
+        <span class="pausa-kicker">Modalità cooperativa &middot; 1–6 giocatori</span>
+        <h2>Brinati</h2>
+      </div>
+    </div>
+    <button id="apri-crea-stanza" type="button">Crea nuova stanza</button>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
+  </svg>
   <div class="stanze-blocco">
     <div class="stanze-testa">
       <span class="campo-etichetta">Stanze attive</span>
@@ -1279,87 +1552,94 @@
     <ul id="stanze-lista" class="stanze-lista"></ul>
     <p id="stanze-vuote" class="stanze-vuote">Caricamento…</p>
   </div>
-  <p id="menu-messaggio" role="status"></p>
-  <button id="menu-comandi" class="btn-secondario" type="button">Comandi e mira</button>
-  <p id="menu-visita"><a href="?visita">Visita la sede senza nemici</a></p>
-</div>
+  <p id="brinati-messaggio" class="avviso-errore" role="status"></p>
+</section>
 
-<form id="ingresso" class="scheda" hidden>
-  <div id="ingresso-banner" class="banner" aria-hidden="true" hidden>
-    <div class="stato-riga">
-      <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
-      <span class="stato-v">Riserva 230V</span>
-    </div>
-  </div>
-  <div id="ingresso-titolo-gioco" class="titolo-box" hidden>
-    <h1>REGALO-GRIDO</h1>
-    <div class="sottotitolo-azienda">Sede Regalgrid &middot; Emergenza energetica</div>
-  </div>
-  <div id="ingresso-testa" class="pausa-testa">
-    <div>
-      <span id="ingresso-kicker" class="pausa-kicker">Stanza</span>
-      <h2 id="ingresso-titolo"></h2>
-    </div>
-  </div>
-  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
-  </svg>
-  <p id="intro" hidden>Tutte le porte sono aperte e non c'è nessun nemico: serve a riconoscere le stanze.</p>
-  <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off"></label>
-  <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
-  <div id="campo-skin"><span class="campo-etichetta">Personaggio</span><div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Personaggio"></div></div>
-  <button id="entra">Entra</button>
-  <div id="ingresso-azioni" class="azioni-secondarie">
-    <button id="torna-menu" class="btn-secondario" type="button">Indietro</button>
-    <button id="apri-comandi" class="btn-secondario" type="button">Comandi e mira</button>
-  </div>
-  <p id="messaggio" role="status"></p>
-</form>
-
-<div id="sala-attesa" class="scheda" hidden>
+<div id="crea-stanza-velo" hidden></div>
+<form id="crea-stanza-modale" class="scheda" role="dialog" aria-labelledby="crea-titolo" hidden>
   <div class="pausa-testa">
-    <svg class="emblema-fv" viewBox="0 0 48 48" aria-hidden="true">
-      <circle cx="24" cy="24" r="21" fill="#091522" stroke="#477396" stroke-width="1.5"/>
-      <circle class="emblema-anello" cx="24" cy="24" r="19" fill="none" stroke="#ff2838" stroke-width="1.6" stroke-dasharray="10 6"/>
-      <path d="M12 18 H36 M12 30 H36 M18 12 V36 M30 12 V36" stroke="#2c5372" stroke-width="1"/>
-      <path d="M27 7 L15 26 H24 L21 41 L33 22 H24 Z" fill="#ffb454" stroke="#ffe7bd" stroke-width="1" stroke-linejoin="round"/>
-      <circle cx="13" cy="13" r="2.2" fill="#ff3644"/>
-      <circle cx="35" cy="35" r="2" fill="#6ae0ff"/>
-    </svg>
     <div>
-      <span class="pausa-kicker">Sala d'attesa</span>
-      <h2 id="attesa-nome"></h2>
+      <span class="pausa-kicker">Modalità Brinati</span>
+      <h2 id="crea-titolo">Crea una stanza</h2>
     </div>
   </div>
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H135 L148 3 L162 11 L178 6 L194 9 L212 3 L228 10 L246 7 H400" stroke="url(#arco-g1)" stroke-width="1.4" fill="none" class="arco-linea"/>
   </svg>
-  <div class="stanze-blocco">
-    <div class="stanze-testa">
-      <span class="campo-etichetta">Squadra</span>
-      <span id="attesa-conteggio" class="stanze-conteggio">0 / 6</span>
-    </div>
-    <ul id="attesa-squadra" class="attesa-squadra"></ul>
-  </div>
-  <p id="attesa-nota" class="attesa-nota"></p>
-  <button id="avvia-partita" type="button" hidden>Avvia partita</button>
+  <label>Nome della stanza <input id="nome-stanza" maxlength="24" autocomplete="off" placeholder="Opzionale (es. Pausa pranzo)"></label>
+  <p class="crea-suggerimento">Se lasciato vuoto verrà assegnato un nome automatico.</p>
+  <p id="crea-messaggio" class="avviso-errore" role="status"></p>
   <div class="azioni-secondarie">
+    <button id="annulla-crea-stanza" class="btn-secondario" type="button">Esci</button>
+    <button id="conferma-crea-stanza" type="submit">Conferma</button>
+  </div>
+</form>
+
+<div id="sala-attesa" class="scheda" hidden>
+  <div class="stanza-testa">
+    <div class="pausa-testa">
+      <svg class="emblema-fv" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#091522" stroke="#477396" stroke-width="1.5"/>
+        <circle class="emblema-anello" cx="24" cy="24" r="19" fill="none" stroke="#ff2838" stroke-width="1.6" stroke-dasharray="10 6"/>
+        <path d="M12 18 H36 M12 30 H36 M18 12 V36 M30 12 V36" stroke="#2c5372" stroke-width="1"/>
+        <path d="M27 7 L15 26 H24 L21 41 L33 22 H24 Z" fill="#ffb454" stroke="#ffe7bd" stroke-width="1" stroke-linejoin="round"/>
+        <circle cx="13" cy="13" r="2.2" fill="#ff3644"/>
+        <circle cx="35" cy="35" r="2" fill="#6ae0ff"/>
+      </svg>
+      <div>
+        <span id="attesa-kicker" class="pausa-kicker">Sala d'attesa</span>
+        <h2 id="attesa-nome"></h2>
+      </div>
+    </div>
+    <span id="attesa-conteggio" class="stanze-conteggio">0 / 6</span>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.5" fill="none" class="arco-linea"/>
+  </svg>
+  <div class="stanza-griglia">
+    <div class="profilo-colonna">
+      <span class="campo-etichetta">Il tuo profilo</span>
+      <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off" placeholder="Es. Marco"></label>
+      <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
+      <div id="campo-skin"><span class="campo-etichetta">Personaggio</span><div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Personaggio"></div></div>
+    </div>
+    <div class="squadra-colonna">
+      <div class="stanze-blocco">
+        <div class="stanze-testa">
+          <span class="campo-etichetta">Squadra</span>
+          <span id="squadra-stato" class="stanze-conteggio"></span>
+        </div>
+        <ul id="attesa-squadra" class="attesa-squadra"></ul>
+        <p id="attesa-nota" class="attesa-nota"></p>
+      </div>
+    </div>
+  </div>
+  <p id="attesa-messaggio" class="avviso-errore" role="status"></p>
+  <div class="stanza-azioni">
     <button id="esci-attesa" class="btn-secondario" type="button">Torna al menu</button>
-    <button id="attesa-comandi" class="btn-secondario" type="button">Comandi e mira</button>
+    <button id="avvia-partita" type="button" hidden>Avvia partita</button>
+    <button id="entra-partita" type="button" hidden>Entra in partita</button>
   </div>
 </div>
 
-<div id="comandi-modale" class="scheda" hidden>
-  <div class="pausa-testa">
-    <div>
-      <span class="pausa-kicker">Personalizzazione</span>
-      <h2>Comandi e mira</h2>
+<form id="visita-scheda" class="scheda" hidden>
+  <div class="banner" aria-hidden="true">
+    <div class="stato-riga">
+      <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
+      <span class="stato-v">Riserva 230V</span>
     </div>
   </div>
-  <label class="riga toggle-riga">Mira a toggle <input id="mira-toggle-lobby" type="checkbox"><output id="mira-toggle-lobby-stato"></output></label>
-  <div id="comandi-modale-corpo"></div>
-  <button id="chiudi-comandi" type="button">Fatto</button>
-</div>
+  <div class="titolo-box">
+    <h1>REGALO-GRIDO</h1>
+    <div class="sottotitolo-azienda">Sede Regalgrid &middot; Visita della sede</div>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
+  </svg>
+  <p>Tutte le porte sono aperte e non c'è nessun nemico: serve a riconoscere le stanze.</p>
+  <button id="entra-visita" type="submit">Inizia la visita</button>
+  <p class="link-visita"><a href="/">Torna al menu principale</a></p>
+</form>
 
 <div id="pausa" class="scheda" hidden>
   <div class="pausa-testa">

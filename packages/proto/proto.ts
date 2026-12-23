@@ -57,6 +57,7 @@ export type ServerJson =
 
 export type ClientJson =
   | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string }
+  | { t: 'profilo'; nome: string; ruolo: string; skin?: string }
   | { t: 'avvia' }
   | { t: 'esci' }
   | { t: 'rigioca' }

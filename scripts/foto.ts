@@ -236,11 +236,14 @@ try {
   } else {
     await page.load(url('nome=Foto&ruolo=trigenera&trasporto=ws'));
     await sleep(300);
-    await shot('menu');
-    await page.js('document.querySelector("#crea-stanza").click()');
+    await shot('sidebar');
+    await page.js('document.querySelector("#voce-brinati").click()');
+    await sleep(300);
+    await shot('brinati');
+    await page.js('document.querySelector("#apri-crea-stanza").click()');
     await sleep(200);
-    await shot('ingresso');
-    await page.js('document.querySelector("#entra").click()');
+    await shot('crea');
+    await page.js('document.querySelector("#conferma-crea-stanza").click()');
     await sleep(400);
     await shot('attesa');
     await page.js('document.querySelector("#avvia-partita").click()');

@@ -117,6 +117,11 @@ try {
   assert.equal(list.length, 1);
   assert.deepEqual([list[0]!.nome, list[0]!.giocatori, list[0]!.fase], ['Sala Nord', 2, 'attesa']);
 
+  // Aggiornamento profilo in tempo reale dentro la sala d'attesa (nome, reparto e skin).
+  b.say({ t: 'profilo', nome: 'Bruno', ruolo: 'support', skin: 'steve' });
+  await until('il profilo aggiornato arriva a tutti in sala d\'attesa', () =>
+    firstHost.roster.some((g) => g.id === b.id && g.nome === 'Bruno' && g.ruolo === 'support' && g.skin === 'steve'));
+
   // Bruno non è host: il suo `avvia` va ignorato.
   b.say({ t: 'avvia' });
   await sleep(100);
@@ -129,7 +134,11 @@ try {
   assert.equal(a.host, b.id);
   b.say({ t: 'avvia' });
   await until('la partita si avvia per tutti', () => a.starts === 1 && b.starts === 1 && sim.match[M.phase] === PHASE.PAUSE);
-  ok('sala d\'attesa, solo host avvia, passaggio host all\'uscita e avvio partita');
+  // A partita iniziata il cambio profilo non deve più avere effetto.
+  b.say({ t: 'profilo', nome: 'Finto', ruolo: 'it', skin: 'jinx' });
+  await sleep(80);
+  assert.equal(a.roster.find((g) => g.id === b.id)?.nome, 'Bruno', 'in partita il profilo non deve cambiare');
+  ok('sala d\'attesa, profilo in diretta, solo host avvia, passaggio host all\'uscita e avvio partita');
 
   // Chi si unisce a partita già avviata salta la sala d'attesa.
   const [c, d, e, f] = await Promise.all(['Carla', 'Dario', 'Elena', 'Franco'].map((n, i) => new Mate().join(n, { stanza: room1, skin: skins[i + 2] }))) as [Mate, Mate, Mate, Mate];
