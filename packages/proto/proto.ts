@@ -12,7 +12,7 @@ export const PLAYER_BYTES = PLAYER_WORDS * 4;
 const OTHER_BYTES = 17;
 const ENEMY_BYTES = 10;
 const GRENADE_BYTES = 8;
-const SITE_BYTES = 72;
+const SITE_BYTES = 80;
 export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES;
 
 // Posizioni in 1/512 di metro (2 mm), da -20 a 108 m: copre la sede e la tormenta intorno.
@@ -121,7 +121,8 @@ export type ClientJson =
 
 /** Campi della sede che stanno in un byte, con quante unità per secondo (0: valore intero). */
 const SITE8 = [
-  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.inverter, S.doublePts].map((w) => [w, 0] as const), [S.giftT, 20] as const, [S.instaT, 4] as const,
+  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.inverter, S.doublePts, S.snocState, S.snocBy, S.snocW, S.snocSlot].map((w) => [w, 0] as const),
+  [S.giftT, 20] as const, [S.instaT, 4] as const, [S.snocT, 16] as const,
   ...[0, 1, 2].flatMap((k) => [[S.trapT + k, 4], [S.trapWait + k, 2]] as const), ...[0, 1, 2, 3, 4, 5, 6].map((k) => [S.switchT + k, 4] as const),
 ];
 
@@ -200,7 +201,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     const life = u[b + P.alive]!;
     v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
       | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0));
-    v.setUint8(o + 9, u[b + P.weapon + slot]!);
+    v.setUint8(o + 9, (u[b + P.weapon + slot]! & 0x7f) | (u[b + P.upgraded + slot]! ? 0x80 : 0));
     v.setUint8(o + 10, Math.min(255, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!))); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
     v.setUint16(o + 13, q(f[b + P.y]!), true);

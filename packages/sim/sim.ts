@@ -26,13 +26,18 @@ export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
   OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, SKY: 27, REFUSE: 28, CHANT: 29,
-  THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35, RESPAWN: 36,
+  THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35,
+  SNOC_START: 36, SNOC_READY: 37, SNOC_TAKE: 38, OVERHEAT: 39, RESPAWN: 40,
 } as const;
 export const MAX_DROPS = 4;
 export const DROP = { NONE: 0, INSTA: 1, AMMO: 2, DOUBLE: 3 } as const;
 /** Cosa si può usare: `what` in site.rs. */
-export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11 } as const;
-export const REFUSED = ['', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge', 'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala Prodotto)'] as const;
+export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11, SNOC: 12, SNOC_TAKE: 13 } as const;
+export const REFUSED = [
+  '', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge',
+  'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala Prodotto)',
+  'SNOCUTRICE occupata', 'Arma già potenziata', 'Nessuna arma in mano',
+] as const;
 /** Oltre questa differenza di quota si è su due piani diversi. */
 export const SAME_FLOOR = 1.5;
 
@@ -43,7 +48,7 @@ const FIELDS = [
   'panels', 'match', 'shots', 'shotN', 'events', 'eventN', 'mats', 'colors', 'parts', 'lightMats', 'lightColors', 'lights',
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
   'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
-  'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags',
+  'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags', 'weaponsUp',
   'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
@@ -55,16 +60,17 @@ export const P = {
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
   y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50,
-  slow: 51, respawn: 52, score: 53,
+  upgraded: 51, heat: 53, overheated: 54, slow: 55, respawn: 56, score: 57,
 } as const;
-export const PLAYER_WORDS = 54;
+export const PLAYER_WORDS = 58;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
   trapT: 13, trapWait: 16, switchT: 19, litAt: 27, inverter: 35,
   instaT: 36, doublePts: 37, dropsWave: 38, drops: 39,
+  snocState: 59, snocT: 60, snocBy: 61, snocW: 62, snocSlot: 63,
 } as const;
-export const SITE_WORDS = 59;
+export const SITE_WORDS = 64;
 export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12, mode: 13 } as const;
 export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi', 'ultimaUccisione'] as const;
 export const EVENT_WORDS = 6;
@@ -79,7 +85,7 @@ const CFG = {
   cooperativa: ['tempoATerra', 'tempoRialzo', 'vitaRialzo', 'protezione', 'rialziDaSolo', 'attesaDaSolo', 'compenso'],
   sede: ['rata', 'scalaPerGiocatore', 'pacco', 'tempoPacco', 'attesaPacco', 'zoneAccese', 'zoneInTempesta', 'attesaQuadro', 'ogniTempesta', 'ritardoTempesta',
     'richiamoLuce', 'camminoMassimo', 'trappola', 'attesaTrappola', 'durataLuminarie', 'durataAlbero', 'durataTapparella', 'velocitaRallentato',
-    'badgeSicurezza', 'badgeStraordinari', 'badgeManutentore', 'badgeContatori', 'rialzoRapido', 'ricaricaRapida', 'montaggioRapido', 'pannelloDuro'],
+    'badgeSicurezza', 'badgeStraordinari', 'badgeSalute', 'rialzoRapido', 'ricaricaRapida', 'snocutrice', 'tempoSnocutrice', 'attesaSnocutrice'],
   granate: ['iniziali', 'massime', 'perOndata', 'costo', 'miccia', 'velocita', 'raggio', 'danno', 'raggioGiocatore', 'dannoGiocatore', 'tempoLancio'],
   deathmatch: ['durata', 'respawn', 'kColpo', 'kUccisione', 'kTesta', 'dannoTorcia', 'dannoGranata', 'raggioGranata', 'dannoTrappola', 'rallentamentoTrappola'],
 } as const;
@@ -88,9 +94,10 @@ const CFG_AT = Object.entries(CFG).flatMap(([part, keys]) => keys.map((k) => `${
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
   'ricarica', 'automatica', 'gittata', 'spinta', 'costo', 'costoMunizioni', 'rinculo',
   'raffica', 'tempoRaffica', 'perfora', 'inchioda', 'cono', 'rallenta', 'solare', 'pacco',
-  'esplosione', 'razzo', 'catena', 'dannoPvp', 'testaPvp'] as const;
+  'esplosione', 'razzo', 'catena', 'raggioCatena', 'surriscalda', 'raffredda', 'frena', 'dannoPvp', 'testaPvp'] as const;
 
-export type WeaponCfg = { id: string; nome: string } & Record<(typeof WEAPON)[number], number>;
+export type WeaponStats = { id: string; nome: string } & Record<(typeof WEAPON)[number], number>;
+export type WeaponCfg = WeaponStats & { potenziata?: Partial<Omit<WeaponStats, 'id'>> & { nome: string } };
 export type GameCfg = { [S in keyof typeof CFG]: Record<(typeof CFG)[S][number], number> };
 export interface Config { gioco: GameCfg; armi: WeaponCfg[]; mappa: MapJson }
 
@@ -123,6 +130,7 @@ interface Exports {
 export class Sim {
   readonly map: GameMap;
   readonly weapons: WeaponCfg[];
+  readonly weaponsUp: WeaponStats[];
   readonly rata: number;
   /** Numero dell'arma di ogni rastrelliera. */
   readonly weaponIds: number[];
@@ -130,6 +138,7 @@ export class Sim {
   readonly #cfg: Config;
   readonly #values: Float32Array;
   readonly #arms: Float32Array;
+  readonly #armsUp: Float32Array;
   readonly #base: number;
   readonly #off: Record<Field, number>;
 
@@ -185,7 +194,15 @@ export class Sim {
     this.#values = f('cfg', values.length);
     this.#values.set(values);
     const weapons = this.#arms = f('weapons', WEAPON.length * 16);
-    cfg.armi.forEach((a, i) => WEAPON.forEach((k, j) => { weapons[(i + 1) * WEAPON.length + j] = number(a[k], `${a.id}.${k}`); }));
+    const weaponsUp = this.#armsUp = f('weaponsUp', WEAPON.length * 16);
+    this.weaponsUp = cfg.armi.map((a) => ({ ...a, ...(a.potenziata ?? {}) }));
+    cfg.armi.forEach((a, i) => {
+      const up = this.weaponsUp[i]!;
+      WEAPON.forEach((k, j) => {
+        weapons[(i + 1) * WEAPON.length + j] = number(a[k], `${a.id}.${k}`);
+        weaponsUp[(i + 1) * WEAPON.length + j] = number(up[k], `${a.id}.potenziata.${k}`);
+      });
+    });
 
     // Mappa.
     const map = this.map = buildMap(cfg.mappa), lived = map.rooms.filter((r) => r.over < 0);
@@ -267,11 +284,25 @@ export class Sim {
     const from = (arm >= 0 ? this.weapons[arm] : where === 'gioco' ? this.#cfg.gioco[part as keyof GameCfg] : undefined) as Record<string, number> | undefined;
     if (typeof from?.[key] !== 'number') throw new Error(`valore sconosciuto: ${id}`);
     if (v !== undefined) {
+      const old = from[key];
       from[key] = v;
-      if (arm >= 0) this.#arms[(arm + 1) * WEAPON.length + WEAPON.indexOf(key as (typeof WEAPON)[number])] = v;
-      else this.#values[CFG_AT.indexOf(`${part}.${key}`)] = v;
+      if (arm >= 0) {
+        const j = WEAPON.indexOf(key as (typeof WEAPON)[number]);
+        this.#arms[(arm + 1) * WEAPON.length + j] = v;
+        if ((key === 'danno' || key === 'dannoPvp') && old > 0) {
+          const up = this.weaponsUp[arm]!;
+          up[key] = Math.round(up[key] * (v / old));
+          this.#armsUp[(arm + 1) * WEAPON.length + j] = up[key];
+        }
+      } else this.#values[CFG_AT.indexOf(`${part}.${key}`)] = v;
     }
     return from[key];
+  }
+
+  /** Caratteristiche dell'arma `id` (1..N), normale o potenziata dalla SNOCUTRICE. */
+  weaponCfg(id: number, upgraded: number): WeaponStats | undefined {
+    if (id < 1 || id > this.weapons.length) return undefined;
+    return upgraded ? this.weaponsUp[id - 1] : this.weapons[id - 1];
   }
 
   /** Scrive un comando. `yaw` e `pitch` sono già interi, `view` è l'istante mostrato (tick × 16). */

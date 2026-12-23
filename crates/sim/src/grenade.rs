@@ -248,12 +248,12 @@ pub fn tick(w: &mut World) {
 pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
     let c = w.cfg;
     let (radius, dmg) = if w.m.mode == mode::DEATHMATCH { (c.dm_grenade_radius, c.dm_grenade_dmg) } else { (c.grenade_radius, c.grenade_dmg) };
-    detonate_at(w, owner, x, y, z, radius, dmg, c.grenade_self_radius, c.grenade_self_dmg, 15);
+    detonate_at(w, owner, x, y, z, radius, dmg, c.grenade_self_radius, c.grenade_self_dmg, 21);
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: f32, base_dmg: f32, self_radius: f32, self_dmg: f32, source: u32) {
-    w.event(ev::BOOM, owner as u32, 0, x, y, z);
+    w.event(ev::BOOM, owner as u32, (radius * 10.0) as u32, x, y, z);
     let o = [x, y + 0.15, z];
     let r = radius.max(0.1);
     let c = w.cfg;

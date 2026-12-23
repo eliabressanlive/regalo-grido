@@ -1265,10 +1265,27 @@
   #granate i.cuoce { animation: corto .35s linear infinite; }
   #miccia { position: absolute; left: 50%; top: calc(50% + 28px); width: 72px; height: 4px; margin-left: -36px; background: #0009; border-radius: 2px; overflow: hidden; }
   #miccia i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff3b30, #ffb454); transform-origin: left; transform: scaleX(var(--miccia, 1)); }
+  #calore { position: absolute; left: 50%; top: calc(50% + 34px); width: 118px; margin-left: -59px; text-align: center; }
+  #calore-testo { display: block; font: 700 0.68rem/1.1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: #ffd9a8; margin-bottom: 3px; }
+  #calore b { display: block; width: 100%; height: 5px; background: #000a; border: 1px solid #ffffff26; border-radius: 3px; overflow: hidden; }
+  #calore i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ffd468 0%, #ff8228 65%, #ff2b3a 100%); transform-origin: left; transform: scaleX(var(--calore, 0)); }
+  #calore.caldo b { border-color: #ff8228aa; box-shadow: 0 0 8px #ff5c2880; }
+  #calore.blocco #calore-testo { color: #ff6a60; animation: corto .4s linear infinite; }
+  #calore.blocco b { border-color: #ff3b30cc; box-shadow: 0 0 10px #ff2b3a99; }
+  #calore.blocco i { background: #ff3338; }
   #kwh { font-size: 1.35rem; font-weight: 600; color: #ffd79a; }
   #guadagni { position: absolute; right: 9rem; bottom: 6.4rem; margin: 0; padding: 0; list-style: none; text-align: right; color: #ffd79a; font-weight: 600; }
   #guadagni li { animation: sale .8s ease-out forwards; } @keyframes sale { to { transform: translateY(-1.6rem); opacity: 0; } }
-  #badge { font-size: .85rem; color: #bfe3c9; } #badge:empty { display: none; }
+  #badge { display: flex; justify-content: flex-end; gap: .35rem; flex-wrap: wrap; margin-bottom: .22rem; font-size: .78rem; } #badge:empty { display: none; }
+  .badge-chip {
+    display: inline-flex; align-items: center; gap: .32rem;
+    padding: .12rem .48rem; border-radius: 3px; font-weight: 700; letter-spacing: .03em;
+    color: #f6fbff; background: #0c1824cc; border: 1px solid var(--bc, #bfe3c9);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--bc, #bfe3c9) 40%, transparent);
+    text-shadow: 0 1px 3px #000;
+  }
+  .badge-chip::before { content: ""; width: .48rem; height: .48rem; border-radius: 50%; background: var(--bc, #bfe3c9); box-shadow: 0 0 6px var(--bc, #bfe3c9); }
+  #nome-arma.potenziata { color: #ffe57a; text-shadow: 0 0 12px #38e8ffcc, 0 1px 4px #000; font-weight: 700; letter-spacing: .04em; }
   #batteria { position: absolute; left: 1.5rem; bottom: 9.4rem; padding: .1rem .5rem; font-size: .9rem; color: #0f1a12; background: #8fdba6; border-radius: 3px; text-shadow: none; } #batteria.tempesta { background: var(--ambra); }
   #fiato { position: absolute; right: 1.5rem; bottom: 1rem; width: 8rem; height: 3px; background: #ffffff26; } #fiato i { display: block; height: 100%; width: 100%; background: #cfe6f7; transform-origin: right; transform: scaleX(var(--fiato, 1)); }
   #centro { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: var(--mirino, 1); }
@@ -1707,6 +1724,7 @@
   <div id="centro"><b></b><b></b><b></b><b></b></div>
   <svg id="segno" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 2l6 6M24 2l-6 6M2 24l6-6M24 24l-6-6"/></svg>
   <div id="miccia" hidden><i></i></div>
+  <div id="calore" hidden><span id="calore-testo"></span><b><i></i></b></div>
   <div id="direzione" hidden></div>
   <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
   <div id="annuncio" role="status" hidden></div>

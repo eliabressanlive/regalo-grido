@@ -242,9 +242,27 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     if (q.kind === POINT.timbratrice) {
       const s = new Stage(q.room);
       s.at(q.x - q.nx * 0.02, q.floor * FLOOR_H, q.z - q.nz * 0.02, Math.atan2(q.nx, q.nz), () => {
-        const c = ['#2a5278', '#7a4028', '#3f6a3c', '#5c4076'][q.arg - 1]!;
-        s.box(0.6, 1.45, 0.28, 0, 0, 0.15, 'vernice', c, { r: 0.05 }).box(0.44, 0.34, 0.03, 0, 0.98, 0.295, 'lucido', '#10161a', { r: 0.012 }).card('cruscotto', 0.36, 0.28, 0, 1.15, 0.314, { k: K.acceso, e: 1.2 }).box(0.3, 0.05, 0.05, 0, 0.78, 0.3, 'acciaio', STEEL, { r: 0.012 }).box(0.24, 0.012, 0.03, 0, 0.8, 0.325, 'liscio', '#040506', { r: 0 }).card('targhetta', 0.4, 0.1, 0, 0.6, 0.294);
-        s.at(0.36, 1.5, 0.16, 0.3, () => s.card('fiocco2', 0.2, 0.2, 0, 0, 0));
+        // Stesso modello per tutti i timbratori, colori vividi e fasce luminose che identificano ciascun badge (Blu, Verde, Rosso).
+        const body = ['#1668d4', '#179444', '#cc1f26'][q.arg - 1]!;
+        const glow = ['#38b8ff', '#34ff7a', '#ff4248'][q.arg - 1]!;
+        const dark = ['#0b2548', '#0a331a', '#420b0f'][q.arg - 1]!;
+        s.box(0.68, 0.08, 0.34, 0, 0, 0.17, 'acciaio', '#3d464d', { r: 0.012 })
+          .box(0.64, 1.44, 0.28, 0, 0.08, 0.15, 'vernice', body, { r: 0.05 })
+          .box(0.56, 0.38, 0.032, 0, 1.0, 0.292, 'vernice', dark, { r: 0.014 })
+          .box(0.46, 0.32, 0.024, 0, 1.03, 0.304, 'lucido', '#0d1318', { r: 0.01 })
+          .card('cruscotto', 0.38, 0.26, 0, 1.19, 0.32, { k: K.acceso, e: 1.35 })
+          .box(0.36, 0.06, 0.06, 0, 0.8, 0.305, 'acciaio', STEEL, { r: 0.012 })
+          .box(0.28, 0.014, 0.032, 0, 0.825, 0.332, 'liscio', '#040506', { r: 0 })
+          .box(0.48, 0.14, 0.02, 0, 0.56, 0.292, 'vernice', dark, { r: 0.006 })
+          .card('targhetta', 0.42, 0.1, 0, 0.63, 0.306);
+        for (const k of [-1, 1]) {
+          s.box(0.032, 1.32, 0.04, k * 0.315, 0.14, 0.275, 'liscio', glow, { r: 0.008, k: K.acceso, e: 2.0 });
+        }
+        s.box(0.54, 0.035, 0.03, 0, 0.94, 0.295, 'liscio', glow, { r: 0.008, k: K.acceso, e: 1.9 });
+        s.box(0.6, 0.18, 0.26, 0, 1.52, 0.15, 'vernice', dark, { r: 0.025 })
+          .box(0.5, 0.11, 0.04, 0, 1.555, 0.275, 'liscio', glow, { r: 0.016, k: K.acceso, e: 2.3 })
+          .add(cyl(0.075, 0.09, 0.12, 14), 'liscio', glow, 0, 1.76, 0.16, { k: K.acceso, e: 2.4 });
+        s.at(0.36, 1.66, 0.18, 0.3, () => s.card('fiocco2', 0.22, 0.22, 0, 0, 0));
       });
       shadeStage(s, q.floor * FLOOR_H);
       badges.push({ s, room: q.room });
@@ -253,6 +271,43 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     wall(q, (s) => {
     if (q.kind === POINT.generale) { s.box(1.66, 2.1, 0.3, 0, 0.05, 0.15, 'vernice', '#4a575f', { r: 0.02 }); for (const k of [-1, 1]) { s.box(0.74, 1.86, 0.03, k * 0.39, 0.16, 0.31, 'vernice', '#56646d', { r: 0.012 }); for (const m of range(5)) s.box(0.5, 0.012, 0.02, k * 0.39, 0.3 + m * 0.045, 0.325, 'vernice', '#39444b', { r: 0.004, o: 0 }); s.box(0.03, 0.18, 0.04, k * 0.1, 1.0, 0.335, 'acciaio', STEEL, { r: 0.008 }); } s.card('pericolo', 0.34, 0.34, -0.42, 1.62, 0.33).card('cruscotto', 0.4, 0.42, 0.42, 1.55, 0.33, { k: K.acceso, e: 1.1 }).box(0.16, 0.34, 0.1, 0, 0.98, 0.36, 'vernice', '#a2241a', { r: 0.02 }).box(0.05, 0.3, 0.05, 0, 1.12, 0.43, 'acciaio', STEEL, { r: 0.015, rx: 0.5 }); for (const k of range(4)) s.add(cyl(0.035, 0.035, 1.9, 9, true), 'acciaio', GREY, -0.6 + k * 0.4, 3.1, 0.12); }
     else if (q.kind === POINT.quadro) { s.box(0.48, 0.65, 0.1, 0, 1, 0.05, 'vernice', '#8a949a', { r: 0.016 }).box(0.34, 0.3, 0.02, 0, 1.2, 0.105, 'lucido', '#141c22', { r: 0.006 }); for (const k of range(4)) s.box(0.05, 0.11, 0.03, -0.12 + k * 0.08, 1.26, 0.12, 'vernice', '#c8ced1', { r: 0.006 }); s.add(cyl(0.045, 0.05, 0.05, 14), 'vernice', '#c79a35', 0, 1.09, 0.12, { rx: Math.PI / 2 }).add(cyl(0.02, 0.02, 2.2, 8, true), 'acciaio', GREY, 0.12, 2.75, 0.05); }
+    else if (q.kind === POINT.snocutrice) {
+      // SNOCUTRICE: forgia elettro-fotovoltaica in stile Pack-a-Punch al fondo del corridoio del primo piano.
+      s.box(1.34, 0.12, 0.36, 0, 0, 0.18, 'acciaio', '#3c454e', { r: 0.016 })
+        .box(1.28, 0.84, 0.33, 0, 0.12, 0.175, 'vernice', '#1d243b', { r: 0.025 })
+        .box(1.18, 0.54, 0.03, 0, 0.24, 0.34, 'vernice', '#273152', { r: 0.012 })
+        .card('striscia', 1.14, 0.11, 0, 0.2, 0.36, {})
+        .card('pericolo', 0.26, 0.26, -0.4, 0.54, 0.36)
+        .card('cruscotto', 0.38, 0.28, 0.34, 0.55, 0.36, { k: K.acceso, e: 1.4 });
+      // Colonne laterali corazzate con barre energetiche oro/ciano/viola.
+      for (const k of [-1, 1]) {
+        s.box(0.22, 0.96, 0.32, k * 0.53, 0.96, 0.17, 'vernice', '#232c48', { r: 0.02 })
+          .box(0.25, 0.05, 0.35, k * 0.53, 0.96, 0.18, 'metallo', GOLD, { r: 0.01 })
+          .box(0.25, 0.05, 0.35, k * 0.53, 1.56, 0.18, 'metallo', GOLD, { r: 0.01 })
+          .box(0.045, 0.84, 0.045, k * 0.62, 1.02, 0.31, 'liscio', k < 0 ? '#30e8ff' : '#c858ff', { r: 0.01, k: K.acceso, e: 2.3 })
+          .add(cyl(0.03, 0.03, 0.82, 10), 'liscio', '#ffd04a', k * 0.45, 1.44, 0.3, { k: K.acceso, e: 2.1 });
+      }
+      // Camera di forgiatura / fessura inserimento arma al centro (y = 0.96..1.58).
+      s.box(0.86, 0.62, 0.1, 0, 0.96, 0.06, 'liscio', '#070a14', { r: 0 })
+        .box(0.76, 0.46, 0.025, 0, 1.04, 0.115, 'liscio', '#2ae8ff', { r: 0.008, k: K.acceso, e: 1.7 })
+        .box(0.88, 0.06, 0.32, 0, 0.96, 0.19, 'acciaio', STEEL, { r: 0.012 });
+      for (const z of [0.16, 0.24, 0.32]) s.add(cyl(0.016, 0.016, 0.78, 8), 'metallo', GOLD, 0, 1.03, z, { rz: Math.PI / 2 });
+      // Calotta superiore, insegna luminosa e bobine di Tesla con tubi fino al soffitto.
+      s.box(1.36, 0.44, 0.35, 0, 1.6, 0.185, 'vernice', '#1b2038', { r: 0.03 })
+        .box(1.24, 0.055, 0.37, 0, 1.58, 0.195, 'metallo', GOLD, { r: 0.012 })
+        .box(1.24, 0.055, 0.37, 0, 2.02, 0.195, 'metallo', GOLD, { r: 0.012 })
+        .box(0.92, 0.22, 0.04, 0, 1.72, 0.355, 'liscio', '#ffd24c', { r: 0.015, k: K.acceso, e: 2.2 })
+        .box(0.84, 0.14, 0.03, 0, 1.76, 0.37, 'liscio', '#221436', { r: 0.008 })
+        .card('insegna', 0.8, 0.12, 0, 1.83, 0.388, { k: K.acceso, e: 1.8 });
+      for (const k of [-1, 1]) {
+        const X = k * 0.42;
+        s.add(cyl(0.06, 0.08, 0.44, 12), 'acciaio', '#5c6672', X, 2.28, 0.18);
+        for (const y of [2.16, 2.26, 2.36]) s.add(ring(0.11, 0.02, 16, 6), 'metallo', GOLD, X, y, 0.18, { rx: Math.PI / 2 });
+        s.add(ball(0.085, 12), 'liscio', k < 0 ? '#38f0ff' : '#cc66ff', X, 2.54, 0.18, { k: K.acceso, e: 2.7 });
+        s.add(cyl(0.028, 0.028, 1.38, 8, true), 'acciaio', GREY, X, 3.25, 0.05);
+      }
+      s.garland(droop([-0.68, 2.08, 0.37], [0.68, 2.08, 0.37], 0.12), { hues: PARTY, h: 0.16, every: 0.22 });
+    }
     else if (q.kind === POINT.trappola) { s.box(0.42, 0.5, 0.1, 0, 1.03, 0.05, 'vernice', '#b8923c', { r: 0.02 }).card('striscia', 0.4, 0.07, 0, 1.47, 0.103).card('pericolo', 0.16, 0.16, 0, 1.12, 0.103).box(0.12, 0.05, 0.05, 0, 1.24, 0.12, 'acciaio', GREY, { r: 0.01 }).box(0.035, 0.2, 0.035, 0, 1.24, 0.17, 'vernice', '#a2241a', { r: 0.012, rx: 0.35 }).add(ball(0.035, 10), 'lucido', '#a2241a', 0, 1.42, 0.21); cable(s, [[0.1, 1.5, 0.05], [0.14, 2.3, 0.04], [0.1, 3.7, 0.05]], DARK, 0.014); }
     else if (q.kind === POINT.granate) {
       s.box(0.96, 0.68, 0.04, 0, 1.14, 0.02, 'vernice', '#23483a', { r: 0.012 });
@@ -389,7 +444,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       }
     });
   });
-  for (const [q, half, y1, y2, what] of [...map.racks.map((q) => [q, 0.8, 0.9, 1.8, 'rastrelliera'] as const), ...map.points.map((q) => [q, q.kind === POINT.generale ? 0.83 : q.kind === POINT.granate ? 0.5 : q.kind === POINT.inverter ? 0.48 : q.kind === POINT.timbratrice ? 0.3 : 0.21, 0.7, 1.7, 'dispositivo'] as const), ...map.extinguishers.map((q) => [q, 0.21, 0.7, 1.7, 'estintore'] as const)]) {
+  for (const [q, half, y1, y2, what] of [...map.racks.map((q) => [q, 0.8, 0.9, 1.8, 'rastrelliera'] as const), ...map.points.map((q) => [q, q.kind === POINT.generale ? 0.83 : q.kind === POINT.snocutrice ? 0.68 : q.kind === POINT.granate ? 0.5 : q.kind === POINT.inverter ? 0.48 : q.kind === POINT.timbratrice ? 0.34 : 0.21, 0.7, 1.7, 'dispositivo'] as const), ...map.extinguishers.map((q) => [q, 0.21, 0.7, 1.7, 'estintore'] as const)]) {
     const r = map.rooms[q.room]!, v = q.nx !== 0, m = v ? q.z : q.x, [full, hidden] = backing(v, v ? (q.nx > 0 ? r.x1 : r.x2) : q.nz > 0 ? r.z1 : r.z2, m - half, m + half, r.y + y1, r.y + y2); if (full < 0.95 || hidden) report.push(`${r.id}: ${what} ${hidden ? 'dentro un pilastro' : 'senza parete'} a ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`);
   }
 

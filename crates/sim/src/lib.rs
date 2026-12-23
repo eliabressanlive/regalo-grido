@@ -146,7 +146,11 @@ pub mod ev {
     pub const INVERTER: u32 = 33; // a giocatore: inverter FV attivato (Ala ovest)
     pub const DROP_SPAWN: u32 = 34; // a tipo drop (1..3)
     pub const DROP_TAKE: u32 = 35; // a giocatore, b tipo drop (1..3)
-    pub const RESPAWN: u32 = 36; // a giocatore: rinascita in Deathmatch
+    pub const SNOC_START: u32 = 36; // a giocatore, b arma: inserita nella SNOCUTRICE
+    pub const SNOC_READY: u32 = 37; // a giocatore, b arma: pronta per il ritiro
+    pub const SNOC_TAKE: u32 = 38; // a giocatore, b arma: ritirata o restituita potenziata
+    pub const OVERHEAT: u32 = 39; // a giocatore, b arma
+    pub const RESPAWN: u32 = 40; // a giocatore: rinascita in Deathmatch
 }
 
 #[repr(C)]
@@ -231,11 +235,12 @@ pub struct Cfg {
     pub trap_secs: [f32; 3],
     /// Quanta velocità resta a chi è rallentato da un'arma.
     pub slowed: f32,
-    pub k_badge: [f32; 4],
+    pub k_badge: [f32; 3],
     pub aid_fast: f32,
     pub reload_fast: f32,
-    pub fix_fast: f32,
-    pub tough: f32,
+    pub k_snoc: f32,
+    pub snoc_secs: f32,
+    pub snoc_wait: f32,
     // granate
     pub grenade_start: f32,
     pub grenade_max: f32,
@@ -301,6 +306,14 @@ pub struct Weapon {
     pub rocket: f32,
     /// Numero di salti di arco elettrico verso nemici vicini (0 = nessuno).
     pub chain: f32,
+    /// Raggio in metri di ciascun salto di arco elettrico (0 = predefinito 4,5 m).
+    pub chain_range: f32,
+    /// Secondi di uso continuo prima del surriscaldamento (0 = non si surriscalda).
+    pub overheat: f32,
+    /// Secondi di blocco dopo il surriscaldamento.
+    pub cool_lock: f32,
+    /// Moltiplicatore di velocità mentre l'arma è attiva (0 = nessun rallentamento).
+    pub heavy: f32,
     /// Danno base e moltiplicatore testa ribilanciati per il Deathmatch (PvP).
     pub pvp_damage: f32,
     pub pvp_head: f32,
@@ -518,6 +531,11 @@ pub struct Player {
     pub throw_t: f32,
     /// Tick da cui vale l'ultima caduta o l'ultimo rialzo: vedi `player::on_foot`.
     pub life_at: u32,
+    /// 1 se l'arma nello slot è stata potenziata dalla SNOCUTRICE.
+    pub upgraded: [u32; 2],
+    /// Calore accumulato (0..1) e secondi di blocco per surriscaldamento.
+    pub heat: f32,
+    pub overheated: f32,
     /// Secondi di rallentamento (trappole o armi rallentanti in Deathmatch).
     pub slow: f32,
     /// Secondi rimasti al respawn in Deathmatch.
@@ -564,6 +582,12 @@ pub struct Site {
     pub drops_wave: u32,
     /// Drop a terra: [x, y, z, secondi rimasti, tipo (1..3)].
     pub drops: [[f32; 5]; MAX_DROPS],
+    /// SNOCUTRICE: 0 libera, 1 elabora, 2 pronta da ritirare.
+    pub snoc_state: u32,
+    pub snoc_t: f32,
+    pub snoc_by: u32,
+    pub snoc_w: u32,
+    pub snoc_slot: u32,
 }
 
 #[repr(C)]
@@ -718,6 +742,7 @@ pub struct Grenade {
 pub struct World {
     pub cfg: Cfg,
     pub weapons: [Weapon; MAX_WEAPONS],
+    pub weapons_up: [Weapon; MAX_WEAPONS],
     pub map: Map,
     pub cmd: [Cmd; MAX_PLAYERS],
     pub players: [Player; MAX_PLAYERS],
@@ -727,8 +752,6 @@ pub struct World {
     pub view: View,
     pub hist: [View; HISTORY],
     pub panels: [u32; MAX_OPENINGS],
-    /// Pannelli montati da un Manutentore, più duri da strappare.
-    pub tough: [u32; MAX_OPENINGS],
     pub site: Site,
     pub m: Match,
     pub shots: [Shot; MAX_SHOTS],
@@ -748,6 +771,10 @@ pub struct World {
 }
 
 impl World {
+    pub fn weapon_cfg(&self, id: u32, upgraded: u32) -> Weapon {
+        if upgraded != 0 { self.weapons_up[id as usize] } else { self.weapons[id as usize] }
+    }
+
     pub fn event(&mut self, kind: u32, a: u32, b: u32, x: f32, y: f32, z: f32) {
         let n = self.event_n as usize;
         if self.m.authority != 0 && n < MAX_EVENTS {
@@ -787,7 +814,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 75] = [
+    const O: [usize; 76] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -857,6 +884,7 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, anim.pbone_mats),
         offset_of!(World, anim.pweapon),
         offset_of!(World, anim.pflags),
+        offset_of!(World, weapons_up),
         offset_of!(World, pview.x),
         offset_of!(World, pview.y),
         offset_of!(World, pview.z),
@@ -980,7 +1008,7 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits()].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.upgraded[0], p.upgraded[1], p.heat.to_bits(), p.overheated.to_bits()].iter().for_each(|v| mix(*v));
     }
     for g in &w.grenades {
         if g.fuse > 0.0 {
@@ -995,7 +1023,7 @@ pub extern "C" fn state_hash() -> u32 {
         mix(w.en.kind[e]);
     }
     mix(w.m.wave);
-    [w.site.zones, w.site.lit, w.site.gates, w.site.gift, w.site.insta_t.to_bits(), w.site.double_pts].iter().for_each(|v| mix(*v));
+    [w.site.zones, w.site.lit, w.site.gates, w.site.gift, w.site.insta_t.to_bits(), w.site.double_pts, w.site.snoc_state, w.site.snoc_w].iter().for_each(|v| mix(*v));
     for d in &w.site.drops {
         if d[3] > 0.0 {
             d.iter().for_each(|v| mix(v.to_bits()));
@@ -1023,8 +1051,8 @@ pub(crate) mod tests {
             down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
             instalment: 250.0, per_head: 500.0, k_gift: 900.0, gift_open: 1.5, gift_wait: 10.0, lit_max: 3.0, lit_storm: 2.0, switch_wait: 20.0,
             storm_every: 4.0, storm_late: 8.0, lit_pull: 2.0, far: 30.0, k_trap: 800.0, trap_wait: 45.0, trap_secs: [15.0, 6.0, 20.0],
-            slowed: 0.5, k_badge: [2000.0, 1800.0, 1500.0, 1500.0],
-            aid_fast: 0.5, reload_fast: 0.6, fix_fast: 0.5, tough: 2.0,
+            slowed: 0.5, k_badge: [1500.0, 2000.0, 2500.0],
+            aid_fast: 0.5, reload_fast: 0.6, k_snoc: 5000.0, snoc_secs: 3.5, snoc_wait: 12.0,
             grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
             grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,
             dm_duration: 300.0, dm_respawn: 3.0, dm_k_hit: 20.0, dm_k_kill: 300.0, dm_k_head: 400.0,
@@ -1034,11 +1062,13 @@ pub(crate) mod tests {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
             reload: 1.3, auto: 0.0, range: 60.0, knock: 0.0, cost: 0.0, ammo_cost: 150.0, kick: 0.0,
             burst: 1.0, burst_gap: 0.0, pierce: 1.0, pin: 0.0, cone: 0.0, slow: 0.0, solar: 0.0, gift: 1.0,
-            splash: 0.0, rocket: 0.0, chain: 0.0, pvp_damage: 20.0, pvp_head: 2.0,
+            splash: 0.0, rocket: 0.0, chain: 0.0, chain_range: 0.0, overheat: 0.0, cool_lock: 0.0, heavy: 0.0, pvp_damage: 20.0, pvp_head: 2.0,
         };
         w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, pvp_damage: 11.0, pvp_head: 1.4, ..w.weapons[1] };
         w.weapons[3] = Weapon { cost: 700.0, damage: 85.0, head: 3.2, mag: 8.0, reserve: 72.0, pvp_damage: 36.0, pvp_head: 1.9, ..w.weapons[1] };
         w.weapons[4] = Weapon { cost: 900.0, damage: 26.0, head: 2.0, mag: 32.0, reserve: 192.0, auto: 1.0, gap: 0.078, pvp_damage: 14.0, pvp_head: 1.7, ..w.weapons[1] };
+        w.weapons_up[1] = Weapon { damage: 95.0, mag: 18.0, reserve: 162.0, ammo_cost: 2000.0, splash: 2.2, chain: 1.0, chain_range: 3.5, pvp_damage: 32.0, ..w.weapons[1] };
+        w.weapons_up[2] = Weapon { damage: 62.0, mag: 4.0, reserve: 96.0, pellets: 12.0, ammo_cost: 2500.0, pvp_damage: 15.0, ..w.weapons[2] };
         let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET, full: MOVE | BULLET, tag: 0 };
         let boxes = [
             solid(9.9, 9.9, 13.9, 10.1, 4.0),

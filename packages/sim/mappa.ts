@@ -31,11 +31,11 @@ export const DOOR_H = 2.35;
 export const SILL_H = 0.95;
 
 /** Tipi di punto, nell'ordine di `kind` in site.rs. */
-export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, granate: 6, inverter: 7 } as const;
-export const BADGES = ['sicurezza', 'straordinari', 'manutentore', 'contatori'] as const;
+export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, granate: 6, inverter: 7, snocutrice: 8 } as const;
+export const BADGES = ['sicurezza', 'straordinari', 'salute'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
-export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco';
+export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice';
 export interface Box { x1: number; z1: number; x2: number; z2: number; y1: number; y2: number; flags: number; kind: Kind; rooms: number[]; tag: number;
   /** Quale arredo è, per chi lo disegna. */
   che?: string }

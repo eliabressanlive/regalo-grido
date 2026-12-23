@@ -155,6 +155,16 @@ export const STYLES: Record<string, Style> = {
       cues: [[0.12, 'incastro', 0.7, 0.78], [0.56, 'incastro', 0.85, 0.72], [0.8, 'leva', 0.8, 0.85]], drop: 0.8,
     },
   },
+  tagliabete: {
+    hip: [0.195, -0.125, -0.35], aim: -0.075, low: 0.092, tip: [-0.75, -0.062], right: [0.026, -0.135, 0.095, -0.14, 0.06, -Math.PI / 2], left: [-0.086, -0.03, -0.1, 0.12, -0.45, 1.55], grip: 0.9,
+    kick: [0.35, 0.9, 1.2, 0.9], spring: [380, 22], flash: { color: '#ff9640', size: 0, jets: 0, smoke: 1 }, pivot: { 2: [-0.03, -0.114, 0.006] },
+    reload: {
+      gun: [[0, 0, 0, 0, 0, 0, 0], [0.14, 0.02, 0.02, 0.02, 0.16, -0.34, 0.34], [0.54, 0.025, 0.015, 0.02, 0.14, -0.36, 0.36], [0.68, 0.012, 0.02, 0.02, 0.12, -0.18, 0.2], [0.8, 0.005, 0.03, 0.03, 0.22, -0.06, 0.08], [1, 0, 0, 0, 0, 0, 0]],
+      left: [[0, -0.086, -0.03, -0.1, 0.12, -0.45, 1.55, 0.9], [0.14, -0.082, -0.12, 0.01, 0.2, -0.7, 1.5, 1], [0.28, ...POCKET], [0.42, -0.15, -0.17, 0.03, 0.2, -0.75, 1.5, 1], [0.56, -0.08, -0.12, 0.01, 0.2, -0.7, 1.5, 1], [0.68, -0.075, -0.07, -0.018, 0.18, -0.58, 1.5, 1], [0.78, -0.125, -0.045, 0.025, 0.22, -0.48, 1.5, 1], [0.9, -0.086, -0.03, -0.1, 0.12, -0.45, 1.55, 0.9], [1, -0.086, -0.03, -0.1, 0.12, -0.45, 1.55, 0.9]],
+      parts: { 2: [[0, 0, 0, 0, 0, 0, 0], [0.14, 0, 0, 0, 0, 0, 0], [0.28, -0.14, -0.28, 0.08, 0.8, 0.2, 0], [0.281, ...DOWN], [0.4, ...DOWN], [0.42, -0.09, -0.08, 0.04, 0.2, 0, 0], [0.56, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]] },
+      cues: [[0.12, 'incastro', 0.6, 0.82], [0.54, 'incastro', 0.82, 0.96], [0.75, 'tagliabete', 0.65, 0.9]], drop: 0.78,
+    },
+  },
 };
 
 /** Valori della traccia all'istante `t`. */
@@ -243,7 +253,7 @@ export class Hands {
   // Stato delle molle: rinculo (z, su, lato, rollio), inerzia dello sguardo, appoggio a terra.
   readonly #back = new Spring(); readonly #up = new Spring(); readonly #side = new Spring(); readonly #tilt = new Spring();
   readonly #swayX = new Spring(); readonly #swayY = new Spring(); readonly #drop = new Spring(); readonly #lean = new Spring();
-  #since = 9; #flashT = 0; #step = 0; #run = 0; #idle = 0; #heat = 0; #open = 0; #spin = 0; #spinV = 0;
+  #since = 9; #flashT = 0; #step = 0; #run = 0; #idle = 0; #heat = 0; #open = 0; #spin = 0; #spinV = 0; #steamT = 0;
   #reloadT = 0; #reloadMax = 1; #lastId = -1; #air = false; #ejected = true; #pull = 0; #seen = 0; #cookVis = 0;
   readonly #t = new Float32Array(8);
   readonly #m = new Matrix4(); readonly #n = new Matrix4(); readonly #e = new Euler(0, 0, 0, 'YXZ'); readonly #q = new Quaternion(); readonly #p = new Vector3(); readonly #s = new Vector3(1, 1, 1);
@@ -289,15 +299,16 @@ export class Hands {
   }
 
   /** Nello stesso frame del clic. */
-  fired(id: number, aim: number): void {
+  fired(id: number, aim: number, upgraded = false): void {
     const s = this.#styles[id]!, k = (1 - 0.5 * aim) * (0.35 + 0.65 * this.#still), r = Math.random() - 0.5;
     this.#back.v += s.kick[0] * k; this.#up.v += s.kick[1] * k * (0.9 + Math.random() * 0.2); this.#side.v += s.kick[2] * k * r * 2; this.#tilt.v += s.kick[3] * k * (r > 0 ? 1 : -1) * (0.6 + Math.random() * 0.4);
     this.roll += r * s.kick[0] * 0.006 * this.#still;
     this.punch = Math.min(3, this.punch + s.kick[0] * 0.5 * this.#still);
     this.#since = 0; this.#pull = 1; this.#heat = Math.min(1, this.#heat + 0.12 + s.kick[0] * 0.05); this.#ejected = false;
-    this.#flashT = 0.05;
-    this.#u.uFlashC.value.set(s.flash.color);
-    this.#throwFlash(s);
+    this.#flashT = 0.055;
+    const flashColor = upgraded ? (Math.random() < 0.5 ? '#55f0ff' : '#d866ff') : s.flash.color;
+    this.#u.uFlashC.value.set(flashColor);
+    this.#throwFlash(s, upgraded ? flashColor : undefined, upgraded ? 1.28 : 1);
     this.#root.updateMatrix();
     for (let i = 0; i < s.flash.smoke; i++) {
       const o = (this.#pn++ % PUFFS) * 8, p = this.#p.set((Math.random() - 0.5) * 0.02, s.tip[1] + 0.005, s.tip[0] - 0.02 - i * 0.03).applyMatrix4(this.#root.matrix);
@@ -305,11 +316,12 @@ export class Hands {
     }
   }
 
-  #throwFlash(s: Style): void {
-    const { size, jets, color } = s.flash, c = this.#tint.set(color), [z, y] = s.tip;
+  #throwFlash(s: Style, overrideColor?: string, mult = 1): void {
+    const { size, jets, color } = s.flash, c = this.#tint.set(overrideColor ?? color), [z, y] = s.tip;
+    const sz = size * mult;
     for (let i = 0; i < 6; i++) {
-      if (size === 0 || (i > 1 && i - 2 >= jets)) { this.#flash.set(i, this.#m.makeScale(0, 0, 0), 0, 0, 0, 0, 0); continue; }
-      const w = size * (0.8 + Math.random() * 0.45);
+      if (sz === 0 || (i > 1 && i - 2 >= jets)) { this.#flash.set(i, this.#m.makeScale(0, 0, 0), 0, 0, 0, 0, 0); continue; }
+      const w = sz * (0.8 + Math.random() * 0.45);
       if (i < 2) { // cuore, di fronte a chi guarda
         this.#e.set(0, 0, Math.random() * 6.28);
         this.#m.compose(this.#p.set(0, y, z - 0.012 - i * 0.01), this.#q.setFromEuler(this.#e), this.#s.setScalar(i ? w * 1.5 : w * 1.9));
@@ -337,12 +349,16 @@ export class Hands {
   }
 
   /** `f`/`u`: la memoria dei giocatori; `b`: dove comincia il mio. `world`: rotazione della visuale. */
-  update(dt: number, f: Float32Array, u: Uint32Array, b: number, w: { ricarica: number; caricatore: number; cadenza: number }, meleeSecs: number, turnX: number, turnY: number, light: Light, world: Matrix4): void {
-    const aim = ease(f[b + P.aim]!), slot = u[b + P.slot]!, id = u[b + P.weapon + slot]! - 1, s = this.#styles[id] ?? this.#styles[0]!;
+  update(dt: number, f: Float32Array, u: Uint32Array, b: number, w: { ricarica: number; caricatore: number; cadenza: number } | undefined, meleeSecs: number, turnX: number, turnY: number, light: Light, world: Matrix4): void {
+    const aim = ease(f[b + P.aim]!), slot = u[b + P.slot]!, wid = u[b + P.weapon + slot]!, id = wid - 1, hasGun = id >= 0, s = this.#styles[id] ?? this.#styles[0]!;
+    const upgraded = hasGun && u[b + P.upgraded + slot]! > 0;
+    const wc = w ?? { ricarica: 1, caricatore: 1, cadenza: 0.5 };
     const mag = u[b + P.mag + slot]!, vx = f[b + P.vx]!, vz = f[b + P.vz]!, speed = Math.hypot(vx, vz), air = u[b + P.air]! > 0, still = this.#still, free = 1 - aim, t = this.#t;
     for (let i = 0; i < this.#guns.length; i++) this.#guns[i]!.visible = i === id;
-    if (id !== this.#lastId) { this.#lastId = id; this.#since = 9; this.#open = 0; this.#ejected = true; }
+    if (id !== this.#lastId) { this.#lastId = id; this.#since = 9; this.#open = 0; this.#spinV = 0; this.#ejected = true; }
     this.#since += dt; this.#seen += dt;
+    this.#u.uUpgraded.value = upgraded ? 1 : 0;
+    this.#u.uTime.value = this.#seen;
 
     // ---- Molle ----
     const [k, d] = s.spring;
@@ -384,20 +400,32 @@ export class Hands {
     const cookDip = this.#cookVis * (1 - aim * 0.5);
     const m = f[b + P.melee]! > 0 ? 1 - f[b + P.melee]! / meleeSecs : 1, jab = m < 1 ? Math.sin(Math.PI * Math.min(1, m / 0.55)) : 0;
     const kick = 1 - aim * 0.35;
+    const isSaw = id >= 0 && s === STYLES.tagliabete;
+    const sawHeat = isSaw ? f[b + P.heat]! : 0, sawHot = isSaw ? f[b + P.overheated]! : 0;
+    const sawActive = isSaw && this.#since < 0.14 && mag > 0 && sawHot <= 0 && !on;
+    const sawVib = sawActive ? (0.0028 + sawHeat * 0.0025) * still : (isSaw && mag > 0 && sawHot <= 0 && !on ? 0.00045 * still : 0);
+    const vibX = sawVib ? Math.sin(this.#seen * 175) * sawVib : 0;
+    const vibY = sawVib ? Math.cos(this.#seen * 215) * sawVib * 0.85 : 0;
+    const hotDrop = isSaw && sawHot > 0 ? Math.min(1, sawHot * 1.4) : 0;
+    // La motosega si tiene leggermente inclinata verso il centro per esporre barra e denti in movimento.
+    const sawShiftX = isSaw ? 0.085 * aim * (1 - lift) : 0;
+    const sawPitch = isSaw ? (0.04 + 0.06 * aim + (sawActive ? 0.04 : 0)) * (1 - lift) : 0;
+    const sawYaw = isSaw ? (0.14 + 0.06 * aim) * (1 - lift) : 0;
+    const sawRoll = isSaw ? (0.14 + 0.2 * aim) * (1 - lift) : 0;
     this.#root.position.set(
-      s.hip[0] * free - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05 + cookDip * 0.04,
-      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06 - cookDip * 0.12,
-      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run + cookDip * 0.03,
+      s.hip[0] * free + sawShiftX - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05 + cookDip * 0.04 + vibX,
+      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06 - cookDip * 0.12 + vibY - hotDrop * 0.04,
+      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run + cookDip * 0.03 - (sawActive ? 0.03 : 0),
     );
     this.#root.rotation.set(
-      this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob - 0.9 * dip - 0.3 * run + this.#drop.x * 1.4 + t[3]! - cookDip * 0.35,
-      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25 - cookDip * 0.18,
-      this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob + 0.16 * run + 0.5 * dip + t[5]!,
+      this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob - 0.9 * dip - 0.3 * run + this.#drop.x * 1.4 + t[3]! - cookDip * 0.35 - hotDrop * 0.18 + sawPitch + vibY * 6,
+      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25 - cookDip * 0.18 + sawYaw,
+      this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob + 0.16 * run + 0.5 * dip + t[5]! + hotDrop * 0.26 + sawRoll + vibX * 7,
     );
 
     // ---- Parti mobili ----
     const parts = this.#u.uPart.value;
-    for (let i = 1; i < 4; i++) parts[i]!.identity();
+    for (let i = 1; i < 5; i++) parts[i]!.identity();
     if (s.cycle) {
       const c = this.#since / s.cycle.time, back = c < 0.3 ? c / 0.3 : c < 1 ? 1 - (c - 0.3) / 0.7 : 0;
       this.#place(1, s, 0, 0, s.cycle.travel * (s.cycle.lock && mag === 0 && c > 0.3 && !(on && rt > 0.75) ? 1 : ease(Math.max(0, back))), 0, 0, 0);
@@ -405,7 +433,7 @@ export class Hands {
     }
     if (id >= 0 && s === STYLES.puntale) {
       // La corda scatta in avanti e, se ci sono altri dardi, si riarma da sola.
-      const c = this.#since / w.cadenza, cocked = on ? Math.min(1, Math.max(0, (rt - 0.14) / 0.2)) : mag > 0 ? Math.min(1, Math.max(0, (c - 0.35) / 0.4)) : 0, wob = c < 0.3 ? Math.sin(this.#since * 170) * 0.06 * (1 - c / 0.3) : 0;
+      const c = this.#since / wc.cadenza, cocked = on ? Math.min(1, Math.max(0, (rt - 0.14) / 0.2)) : mag > 0 ? Math.min(1, Math.max(0, (c - 0.35) / 0.4)) : 0, wob = c < 0.3 ? Math.sin(this.#since * 170) * 0.06 * (1 - c / 0.3) : 0;
       parts[1]!.makeTranslation(0, -0.034, -0.328).multiply(this.#m.makeScale(1, 1, Math.max(0.05, ease(cocked)) + wob)).multiply(this.#m.makeTranslation(0, 0.034, 0.328));
       if (!on && (mag === 0 || c < 0.72)) this.#place(2, s, ...DOWN); else if (!on && c < 1) this.#place(2, s, 0, 0.05 * (1 - (c - 0.72) / 0.28), 0, 0, 0, 0);
     }
@@ -422,6 +450,26 @@ export class Hands {
     }
     if (id >= 0 && s === STYLES.eliolancia && !on && mag === 0) {
       this.#place(2, s, ...DOWN);
+    }
+    if (isSaw) {
+      // Catena della motosega: parte 1 (denti superiori) corre in avanti, parte 4 (inferiori) torna indietro.
+      const wantV = sawActive ? 28 : mag > 0 && sawHot <= 0 && !on ? 2.2 : 0;
+      this.#spinV += (wantV - this.#spinV) * Math.min(1, dt * (sawActive ? 18 : 5));
+      this.#spin = (this.#spin + this.#spinV * dt) % 1;
+      const stepZ = this.#spin * 0.032, chatter = sawActive ? Math.sin(this.#seen * 260) * 0.0012 * still : 0;
+      this.#place(1, s, 0, chatter, -stepZ, 0, 0, 0);
+      this.#place(4, s, 0, -chatter, stepZ, 0, 0, 0);
+      // Vapore e fumo dal motore quando la lama è molto calda o surriscaldata.
+      if (sawHot > 0 || sawHeat > 0.65) {
+        this.#heat = Math.max(this.#heat, sawHot > 0 ? 1 : sawHeat);
+        if ((this.#steamT -= dt) <= 0) {
+          this.#steamT = sawHot > 0 ? 0.08 : 0.18;
+          this.#root.updateMatrix();
+          const o = (this.#pn++ % PUFFS) * 8;
+          const p = this.#p.set(0.04 + (Math.random() - 0.5) * 0.04, -0.04, -0.16 - Math.random() * 0.25).applyMatrix4(this.#root.matrix);
+          this.#pp.set([p.x, p.y, p.z, (Math.random() - 0.5) * 0.14, 0.22 + Math.random() * 0.16, -0.08 - Math.random() * 0.1, 0.55 + Math.random() * 0.3, Math.random() * 6.28], o);
+        }
+      }
     }
     if (on && rel.parts) for (const key in rel.parts) { const i = Number(key); sample(rel.parts[i]!, rt, t); if (i !== 1 || rt < 0.99) this.#place(i, s, t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!); }
     if (this.#pull > 0) parts[3]!.makeTranslation(0, 0, 0.006 * Math.min(1, this.#pull * 1.6));
@@ -448,6 +496,9 @@ export class Hands {
     this.#left.position.set(t[0]!, t[1]!, t[2]!);
     this.#left.rotation.set(t[3]!, t[4]!, t[5]!, 'YXZ');
     this.#lu.uGrip.value = t[6]!;
+    // Se l'unica arma è dentro la SNOCUTRICE, nasconde la mano destra e la sinistra (tranne colpo di torcia o granata).
+    this.#right.visible = hasGun;
+    this.#left.visible = hasGun || strike || cooking || throwing;
     this.#torch.visible = strike;
     if (strike) { this.#left.updateMatrix(); this.#torch.matrix.copy(this.#left.matrix).multiply(this.#m.makeRotationY(Math.PI / 2)); }
 
@@ -469,11 +520,17 @@ export class Hands {
     this.#root.updateMatrix();
     this.#p.set(0, s.tip[1] + 0.02, s.tip[0]).applyMatrix4(this.#root.matrix);
     U.uFlash.value.set(this.#p.x, this.#p.y, this.#p.z, this.#flashT > 0 && s.flash.size > 0 ? (this.#flashT / 0.05) * (0.5 + 1.1 * still) * 2.4 : 0);
-    U.uCharge.value = Math.min(1, mag / Math.max(1, w.caricatore));
-    // Il vetro pulsa piano, dà un guizzo a ogni colpo e sfarfalla quando resta poco.
-    const poor = mag > 0 && mag <= w.caricatore * 0.25 ? 0.75 + 0.25 * Math.sin(this.#seen * 23) * still : 1;
-    U.uGlow.value = (1 + Math.sin(this.#seen * 2.1) * 0.05 + Math.exp(-this.#since * 16) * 1.3 * still) * poor;
-    this.#flash.mesh.visible = this.#flashT > 0;
+    U.uCharge.value = isSaw ? sawHeat : Math.min(1, mag / Math.max(1, wc.caricatore));
+    // Il vetro pulsa piano, dà un guizzo a ogni colpo e sfarfalla quando resta poco. Per la motosega indica il calore della lama.
+    if (isSaw) {
+      U.uGlow.value = sawHot > 0
+        ? (1.7 + 0.75 * Math.sin(this.#seen * 18) * still) * (0.45 + 0.55 * sawHeat)
+        : 0.05 + sawHeat * sawHeat * 2.35;
+    } else {
+      const poor = mag > 0 && mag <= wc.caricatore * 0.25 ? 0.75 + 0.25 * Math.sin(this.#seen * 23) * still : 1;
+      U.uGlow.value = (1 + Math.sin(this.#seen * 2.1) * 0.05 + Math.exp(-this.#since * 16) * 1.3 * still) * poor;
+    }
+    this.#flash.mesh.visible = hasGun && this.#flashT > 0;
     this.#flash.look.needsUpdate = false;
 
     this.#updatePuffs(dt, light.level);
@@ -527,6 +584,7 @@ export class Hands {
   /** Tutto visibile una volta: gli shader si preparano prima di giocare. */
   warm(all: boolean): void {
     for (const m of this.#guns) m.visible = all;
+    this.#right.visible = this.#left.visible = true;
     this.#torch.visible = this.#held.visible = this.#grenade.visible = this.#flash.mesh.visible = this.#puffs.mesh.visible = all;
     for (const m of this.#shells.values()) m.count = all ? 1 : 0;
   }

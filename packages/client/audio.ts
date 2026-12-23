@@ -35,6 +35,9 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     eliostato: [0.58, (t, r) => o(r()) * env(t, 0, 0.04) * 1.3 + Math.sin(TAU * (110 * t + 28 * (1 - Math.exp(-t * 50)))) * env(t, 0, 0.12) * 1.0 + ring(t, 0.005, 1850, 0.09) * 0.3],
     arco: [0.24, (t, r) => saw(t * 340) * env(t, 0, 0.045) * 0.65 + q(r()) * env(t, 0, 0.05) * 0.9 + ring(t, 0, 2400, 0.03) * 0.4],
     accumulatore: [0.18, (t, r) => o(r()) * env(t, 0, 0.025) * 1.0 + Math.sin(TAU * (165 * t + 12 * (1 - Math.exp(-t * 60)))) * env(t, 0, 0.035) * 0.85 + ring(t, 0.004, 1420, 0.025) * 0.25],
+    tagliabete: [0.18, (t, r) => (saw(t * 72) * 0.48 + saw(t * 144.5) * 0.28 + Math.sin(TAU * 216 * t) * 0.16 + o(r()) * 0.55 + q(r()) * 0.28) * Math.sin(Math.PI * Math.min(1, t / 0.18))],
+    surriscalda: [0.85, (t, r) => x(r()) * Math.min(1, t * 40) * env(t, 0.02, 0.34) * 1.15 + Math.sin(TAU * (115 * t - 42 * t * t)) * env(t, 0, 0.26) * 0.55 + ring(t, 0, 620, 0.04) * 0.45],
+    motore_pronto: [0.24, (t, r) => ring(t, 0, 980, 0.035) * 0.45 + ring(t, 0.06, 1320, 0.07) * 0.35 + j(r()) * env(t, 0, 0.01) * 0.5],
     carillon: [6.2, (t) => tune.reduce((m, [at, n]) => { const hz = 880 * 2 ** ((n - 12) / 12); return m + ring(t, at, hz, 0.5) * 0.16 + ring(t, at, hz * 3.01, 0.12) * 0.05; }, 0)],
     cede: [1.6, (t, r) => w(r()) * (env(t, 0, 0.18) + env(t, 0.28, 0.12) * 0.8 + env(t, 0.55, 0.25)) * 3.4 + ring(t, 0, 96, 0.12) * 0.6 + ring(t, 0.3, 74, 0.16) * 0.6 + q(r()) * env(t, 0.55, 0.12) * 0.25],
     vetro: [1.1, (t, r) => shards.reduce((m, [at, hz, dc]) => m + ring(t, at, hz, dc) * 0.13, 0) + q(r()) * env(t, 0, 0.05) * 0.8 + w(r()) * env(t, 0, 0.08) * 2],
@@ -69,6 +72,18 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     drop_morte: [1.1, (t, r) => Math.sin(TAU * (78 * t + 14 * (1 - Math.exp(-t * 28)))) * env(t, 0, 0.28) * 0.9 + ring(t, 0.02, 220, 0.52) * 0.45 + ring(t, 0.02, 311, 0.46) * 0.35 + ring(t, 0.05, 110, 0.6) * 0.5 + q(r()) * env(t, 0, 0.08) * 0.45],
     drop_munizioni: [0.95, (t, r) => h(r()) * env(t, 0, 0.035) * 1.5 + ring(t, 0.03, 392, 0.22) * 0.35 + ring(t, 0.12, 523, 0.26) * 0.38 + ring(t, 0.22, 659, 0.34) * 0.38 + ring(t, 0.32, 1046, 0.42) * 0.28],
     drop_doppi: [1.0, (t) => ring(t, 0, 523, 0.28) * 0.32 + ring(t, 0.08, 659, 0.3) * 0.34 + ring(t, 0.16, 784, 0.36) * 0.36 + ring(t, 0.24, 1046, 0.48) * 0.4 + ring(t, 0.3, 1568, 0.38) * 0.22],
+    // SNOCUTRICE: ingranaggi + archi elettrici crescenti (3,5 s), campana pronta, ritiro e armonica laser degli spari potenziati.
+    snocutrice_lavora: [3.5, (t, r) => {
+      const ramp = Math.min(1, t / 3.2), fade = Math.min(1, t * 8) * Math.min(1, (3.5 - t) * 6);
+      const gear = (((t * (11 + ramp * 16)) % 1) < 0.28 ? 1 : 0.2) * v(r()) * 0.45;
+      const hum = (Math.sin(TAU * (110 + ramp * 220) * t) * 0.26 + saw((55 + ramp * 110) * t) * 0.22);
+      const zap = (Math.sin(TAU * (9 + ramp * 14) * t) > 0.65 ? q(r()) * 0.65 + Math.sin(TAU * (1200 + ramp * 1600) * t) * 0.22 : 0);
+      const clank = ring(t, 0.05, 220, 0.08) * 0.55 + ring(t, 1.1, 310, 0.07) * 0.35 + ring(t, 2.2, 420, 0.07) * 0.4 + ring(t, 3.05, 580, 0.1) * 0.45;
+      return (gear + hum + zap + clank) * fade;
+    }],
+    snocutrice_pronta: [1.1, (t, r) => x(r()) * env(t, 0, 0.14) * 0.55 + ring(t, 0.04, 587, 0.36) * 0.3 + ring(t, 0.14, 880, 0.42) * 0.34 + ring(t, 0.24, 1175, 0.48) * 0.36 + ring(t, 0.34, 1760, 0.45) * 0.26],
+    snocutrice_ritira: [0.85, (t, r) => j(r()) * env(t, 0, 0.02) * 0.55 + ring(t, 0.02, 440, 0.2) * 0.3 + ring(t, 0.1, 659, 0.26) * 0.32 + ring(t, 0.19, 880, 0.34) * 0.34 + ring(t, 0.28, 1319, 0.36) * 0.24],
+    sparo_potenziato: [0.22, (t, r) => Math.sin(TAU * (1420 * Math.exp(-t * 14) * t + 320 * t)) * env(t, 0, 0.065) * 0.58 + ring(t, 0, 1980, 0.032) * 0.28 + q(r()) * env(t, 0, 0.02) * 0.35],
   };
 }
 

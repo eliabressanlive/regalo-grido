@@ -403,6 +403,103 @@ const DESIGN: Record<string, (f: Forge) => void> = {
       .add('vetro', '#ffc84a', { p: 2, g: 1.0 }, box(0.042, 0.016, 0.11, -0.056, -0.068, -0.14, { r: 0.003 }))
       .add('vetro', '#ffd468', { g: 1.1 }, ball(0.0024, 0, 0.002, -0.34));
   },
+  // Motosega natalizia da potatura/cantiere: carter rosso compatto a destra, lunga barra d'acciaio a sinistra con catena animata (p1/p4), serbatoio (p2), nucleo termico incandescente.
+  tagliabete(f) {
+    // Carter motore principale (rosso festivo, profilo compatto spostato a +X per lasciare la lama bene in vista).
+    f.add('vernice', '#b8241c', {},
+      side([[-0.17, -0.042], [-0.18, -0.072], [-0.174, -0.132], [-0.145, -0.145], [0.025, -0.145], [0.048, -0.122], [0.05, -0.06], [0.02, -0.042]], 0.098, { x: 0.028, b: 0.011 }),
+      box(0.066, 0.018, 0.145, 0.028, -0.036, -0.065, { r: 0.005 }),
+    )
+      // Fascia verde abete sul carter motore.
+      .add('vernice', '#245a38', {},
+        box(0.102, 0.022, 0.155, 0.028, -0.09, -0.068, { r: 0.004 }),
+        box(0.052, 0.01, 0.115, 0.028, -0.025, -0.068, { r: 0.003 }),
+      )
+      .add('nero', DARK, {},
+        box(0.104, 0.02, 0.2, 0.028, -0.143, -0.062, { r: 0.005 }),
+        // Feritoie di raffreddamento laterali.
+        ...[-0.132, -0.108, -0.084, -0.06].map((z) => box(0.106, 0.03, 0.007, 0.028, -0.062, z, { r: 0.0015 })),
+        // Scudo freno catena anteriore (compatto, non copre la lama).
+        box(0.094, 0.042, 0.011, 0.005, -0.008, -0.156, { rx: 0.34, r: 0.003 }),
+        // Carter volano/avviamento a strappo sul lato sinistro del motore.
+        place(turn([[-0.012, 0], [-0.012, 0.038], [0.01, 0.038], [0.012, 0.034], [0.012, 0]], 0, 0, { n: 20 }), -0.024, -0.092, -0.068, { ry: Math.PI / 2 }),
+      )
+      // Maniglia a T della cordicella di avviamento a strappo (sinistra).
+      .add('nero', IVORY, {},
+        box(0.014, 0.03, 0.011, -0.042, -0.068, -0.018, { rx: 0.25, r: 0.003 }),
+        box(0.014, 0.008, 0.008, -0.032, -0.074, -0.028, { r: 0.002 }),
+      )
+      // Marmitta/scarico sul lato destro + feritoie incandescenti col calore.
+      .add('acciaio', '#6c737a', {}, box(0.03, 0.048, 0.072, 0.082, -0.09, -0.132, { r: 0.005 }))
+      .add('rame', COPPER, {}, ...[-0.154, -0.138, -0.122].map((z) => box(0.034, 0.006, 0.007, 0.084, -0.08, z, { r: 0.0015 })))
+      .add('vetro', '#ff4818', { g: 1.5 },
+        box(0.01, 0.032, 0.056, 0.095, -0.09, -0.132, { r: 0.002 }),
+        // Indicatore termico superiore rivolto verso il giocatore.
+        box(0.044, 0.008, 0.02, 0.028, -0.02, -0.014, { r: 0.002 }),
+        // Solco termico lungo entrambi i lati della barra: si arroventa col calore!
+        box(0.0175, 0.016, 0.48, -0.032, -0.062, -0.445, { r: 0.002 }),
+      )
+      // Impugnatura posteriore a D + guardia inferiore + sicura arancione.
+      .add('nero', DARK, { w: 0.4 },
+        side([[0.038, -0.062], [0.122, -0.066], [0.145, -0.082], [0.158, -0.148], [0.146, -0.168], [0.022, -0.162], [0.022, -0.144], [0.12, -0.146], [0.114, -0.088], [0.038, -0.084]], 0.032, { x: 0.024, b: 0.006 }),
+      )
+      .add('vernice', '#e07a1c', {}, box(0.022, 0.011, 0.052, 0.024, -0.063, 0.078, { r: 0.003 }))
+      // Archetto tubolare anteriore per la mano sinistra (avvolge il lato sinistro e passa sopra il carter).
+      .add('acciaio', '#8f98a0', {},
+        wire([
+          [-0.02, -0.138, -0.092],
+          [-0.076, -0.112, -0.096],
+          [-0.082, -0.035, -0.102],
+          [-0.056, 0.006, -0.105],
+          [0.028, 0.012, -0.108],
+          [0.078, -0.006, -0.108],
+          [0.082, -0.082, -0.104],
+        ], 0.01, 10),
+      )
+      // Rivestimento gommato nero sulla presa della mano sinistra.
+      .add('cuoio', '#1f2327', { w: 0 },
+        wire([
+          [-0.082, -0.052, -0.101],
+          [-0.076, -0.012, -0.104],
+          [-0.036, 0.009, -0.106],
+          [0.036, 0.012, -0.108],
+        ], 0.0124, 10),
+      )
+      // Rostri d'acciaio (denti d'appoggio sul muso attorno alla lama).
+      .add('acciaio', STEEL, {},
+        ...[-0.052, -0.012].flatMap((x) => [-0.034, -0.062, -0.09].map((y) => box(0.006, 0.013, 0.038, x, y, -0.188, { rx: 0.35, r: 0.001 }))),
+      )
+      // Barra guida lunga e ben visibile sul lato sinistro-interno (-X) con punta arrotondata e pignone in ottone.
+      .add('acciaio', '#a6b0b8', {},
+        side([[-0.16, -0.022], [-0.725, -0.028], [-0.752, -0.042], [-0.76, -0.062], [-0.752, -0.082], [-0.725, -0.096], [-0.16, -0.102]], 0.014, { x: -0.032, b: 0.002 }),
+      )
+      // Fascia rossa natalizia e rivetti sulla barra guida.
+      .add('vernice', '#b8241c', {}, box(0.016, 0.03, 0.16, -0.032, -0.062, -0.275, { r: 0.0015 }))
+      .add('acciaio', BRASS, {},
+        place(rod(0.022, -0.009, 0.009, 0, 0, 14, 0.001), -0.032, -0.062, -0.726, { ry: Math.PI / 2 }),
+        ball(0.008, 0.072, -0.044, -0.012),
+      )
+      // Catena superiore + punta arrotondata (parte 1: denti d'acciaio che scorrono velocemente in avanti verso -Z).
+      .add('acciaio', '#dfe6ec', { p: 1 },
+        ...Array.from({ length: 18 }, (_, k) => box(0.016, 0.016, 0.017, -0.032, -0.017 - (k === 17 ? 0.004 : 0), -0.185 - k * 0.032, { rx: -0.4, r: 0.0015 })),
+        ...[0, 1, 2, 3, 4].map((k) => {
+          const a = -1.15 + k * 0.575;
+          return box(0.016, 0.016, 0.017, -0.032, -0.062 + Math.sin(a) * 0.037, -0.726 - Math.cos(a) * 0.038, { rx: a, r: 0.0015 });
+        }),
+      )
+      // Catena inferiore (parte 4: ritorna indietro verso +Z).
+      .add('acciaio', '#dfe6ec', { p: 4 },
+        ...Array.from({ length: 18 }, (_, k) => box(0.016, 0.016, 0.017, -0.032, -0.107 + (k === 17 ? 0.004 : 0), -0.185 - k * 0.032, { rx: 0.4, r: 0.0015 })),
+      )
+      // Serbatoio carburante estraibile sul fianco sinistro posteriore (parte 2: si cambia in ricarica).
+      .add('vernice', '#d6821c', { p: 2 },
+        place(turn([[-0.036, 0], [-0.036, 0.023], [-0.032, 0.026], [0.032, 0.026], [0.036, 0.023], [0.036, 0]], 0, 0, { n: 18 }), -0.03, -0.114, 0.006, { rx: Math.PI / 2 }),
+      )
+      .add('acciaio', BRASS, { p: 2 },
+        place(turn([[0.034, 0.012], [0.046, 0.014], [0.05, 0.01], [0.05, 0]], 0, 0, { n: 14 }), -0.03, -0.114, 0.006, { rx: Math.PI / 2 }),
+      );
+    trigger(f, -0.088, 0.066, COPPER);
+  },
 };
 const TAU = Math.PI * 2;
 
