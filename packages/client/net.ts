@@ -64,10 +64,10 @@ export class Net {
 
   get kind(): 'WebRTC' | 'WebSocket' { return this.#dc?.readyState === 'open' ? 'WebRTC' : 'WebSocket'; }
 
-  hello(nome: string, ruolo: string, wantRtc: boolean, chiave?: string): void {
+  hello(nome: string, ruolo: string, skin: string, wantRtc: boolean, chiave?: string): void {
     const rtc = wantRtc && 'RTCPeerConnection' in window;
     if (!rtc) this.rtcNote = wantRtc ? 'non supportato dal browser' : 'disattivato';
-    const go = () => this.json({ t: 'ciao', nome, ruolo, rtc, chiave });
+    const go = () => this.json({ t: 'ciao', nome, ruolo, skin, rtc, chiave });
     if (this.#ws.readyState === WebSocket.OPEN) go();
     else this.#ws.addEventListener('open', go, { once: true });
     if (rtc) setTimeout(() => { if (this.kind !== 'WebRTC') this.#dropRtc('non aperto entro 15 s'); }, RTC_TIMEOUT_MS);

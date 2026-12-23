@@ -35,12 +35,12 @@ class Mate {
   u = new Uint32Array(this.own.buffer);
   ws!: WebSocket;
   #timer!: NodeJS.Timeout;
-  async join(nome: string, chiave?: string, autoPong = true): Promise<this> {
+  async join(nome: string, chiave?: string, autoPong = true, skin = 'sandro'): Promise<this> {
     this.sim = await Sim.load(wasm, cfg);
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { autoPong } as object);
     this.ws.on('error', () => {});
     this.ws.on('close', (code) => { this.closed = code; clearInterval(this.#timer); });
-    this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome, ruolo: 'it', rtc: false, chiave })));
+    this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome, ruolo: 'it', skin, rtc: false, chiave })));
     this.ws.on('message', (d, bin) => {
       const b = d as Buffer;
       if (bin) { if (b[0] === MSG.SNAP) { this.snaps++; this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, this.sim); } return; }
@@ -75,12 +75,15 @@ const F = (i: number, k: number) => i * PLAYER_WORDS + k;
 let failed = false;
 const ok = (s: string) => console.log('OK  ', s);
 try {
-  const [a, b, c, d, e, f] = await Promise.all(['Ada', 'Bruno', 'Carla', 'Dario', 'Elena', 'Franco'].map((n) => new Mate().join(n))) as [Mate, Mate, Mate, Mate, Mate, Mate];
+  const skins = ['sandro', 'steve', 'michael', 'masterchief', 'mario', 'jinx'];
+  const [a, b, c, d, e, f] = await Promise.all(['Ada', 'Bruno', 'Carla', 'Dario', 'Elena', 'Franco'].map((n, i) => new Mate().join(n, undefined, true, skins[i]))) as [Mate, Mate, Mate, Mate, Mate, Mate];
   assert.equal(new Set([a, b, c, d, e, f].map((x) => x.id)).size, 6);
   const seventh = await new Mate().join('Settimo');
   assert.ok(seventh.full, 'il settimo deve trovare la squadra al completo');
   await until('tutti vedono gli altri cinque', () => [a, b, c, d, e, f].every((x) => x.ring.mates.flags.filter((fl) => fl & MATE.HERE).length === 5));
-  ok('sei giocatori, il settimo resta fuori');
+  assert.equal(a.roster.find((g) => g.id === c.id)?.skin, 'michael', 'la skin scelta deve propagarsi in roster');
+  assert.equal(f.roster.find((g) => g.id === b.id)?.skin, 'steve', 'Steve deve propagarsi in roster');
+  ok('sei giocatori con skin distinte, il settimo resta fuori');
 
   sim.x.jump_to_wave(2);
   // Ada cade accanto a Bruno, che tiene premuto F.
@@ -134,12 +137,13 @@ try {
   assert.equal(sim.playersU[F(c.id, P.alive)], LIFE.DEAD, 'mentre è via i Brinati non la trovano');
   const thief = await new Mate().join('Intruso', 'f'.repeat(32));
   assert.ok(thief.full, 'il posto riservato non si dà ad altri, nemmeno con una chiave inventata');
-  const c2 = await new Mate().join('Nome diverso', c.chiave);
+  const c2 = await new Mate().join('Nome diverso', c.chiave, true, 'jinx');
   await until('Carla riceve il suo stato', () => c2.u[P.kwh] === 1234);
   assert.deepEqual([c2.id, c2.u[P.mag], c2.f[P.x], c2.f[P.z]], [c.id, 4, ...place]);
   assert.ok(Math.abs(c2.yaw! - (look / 65536) * Math.PI * 2) < 1e-6);
   assert.equal(a.roster.find((g) => g.id === c.id)?.nome, 'Carla');
-  ok('chi rientra ritrova posto, posizione, kWh e colpi');
+  assert.equal(a.roster.find((g) => g.id === c.id)?.skin, 'michael', 'la skin si conserva al rientro');
+  ok('chi rientra ritrova posto, posizione, skin, kWh e colpi');
 
   // Stessa chiave con il vecchio collegamento ancora aperto: lo sostituisce.
   const c3 = await new Mate().join('Carla', c.chiave);

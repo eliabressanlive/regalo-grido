@@ -3,10 +3,10 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DynamicDrawUsage, FloatType,
   InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix3, Matrix4, Mesh, MeshBasicMaterial, NearestFilter, PerspectiveCamera,
-  PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, SRGBColorSpace, Vector3, Vector4, WebGLRenderer,
+  PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Room } from '../sim/mappa.ts';
-import { CLOUDS, EYE, MAX_ENEMIES, MAX_GRENADES, PANELS, S, ST, type Config, type Sim } from '../sim/sim.ts';
+import { CLOUDS, EYE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, PANELS, S, ST, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
 import { ROOM, roomMaterial, siteMesh, type Site } from './stanze.ts';
@@ -151,6 +151,8 @@ export interface BrinatiArt {
   uvScale: number;
 }
 
+function drop(this: BufferAttribute): void { this.array = null as never; }
+
 export async function loadBrinati(): Promise<BrinatiArt> {
   const bin = await fetch('/brinati.bin').then((r) => r.arrayBuffer());
   const head = new DataView(bin).getUint32(0, true);
@@ -163,15 +165,124 @@ export async function loadBrinati(): Promise<BrinatiArt> {
   const skip = (bytes: number) => { const from = at; at += bytes + ((4 - (bytes % 4)) % 4); return from; };
   const geometries = info.modelli.map((m) => {
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Int16Array(bin, skip(m.v * 8), m.v * 4), 4, true));
-    g.setAttribute('nor', new BufferAttribute(new Int8Array(bin, skip(m.v * 4), m.v * 4), 4, true));
-    g.setAttribute('tint', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, true));
-    g.setAttribute('skin', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, false));
-    g.setAttribute('uv2', new BufferAttribute(new Int16Array(bin, skip(m.v * 4), m.v * 2), 2, false));
-    g.setIndex(new BufferAttribute(new Uint16Array(bin, skip(m.t * 2), m.t), 1));
+    g.setAttribute('position', new BufferAttribute(new Int16Array(bin, skip(m.v * 8), m.v * 4), 4, true).onUpload(drop));
+    g.setAttribute('nor', new BufferAttribute(new Int8Array(bin, skip(m.v * 4), m.v * 4), 4, true).onUpload(drop));
+    g.setAttribute('tint', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, true).onUpload(drop));
+    g.setAttribute('skin', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, false).onUpload(drop));
+    g.setAttribute('uv2', new BufferAttribute(new Int16Array(bin, skip(m.v * 4), m.v * 2), 2, false).onUpload(drop));
+    g.setIndex(new BufferAttribute(new Uint16Array(bin, skip(m.t * 2), m.t), 1).onUpload(drop));
+    g.boundingSphere = new Sphere(new Vector3(), 2);
     return g;
   });
   return { geometries, posScale: info.posScale, uvScale: 1 / info.uvScale };
+}
+
+const SKIN_V = /* glsl */ `
+precision highp sampler2D;
+attribute vec4 nor, tint, skin, aInst;
+attribute vec2 uv2;
+uniform sampler2D tPBones;
+uniform vec4 uLamps[${LAMPS}];
+uniform float uSkinPosScale;
+varying vec3 vP, vN, vLit, vTint, vRole;
+varying vec2 vU;
+varying float vAO, vFlag;
+${LIGHT}
+void main() {
+  int slot = int(aInst.x + .5);
+  int b0 = int(skin.x + .5), b1 = int(skin.y + .5);
+  float w0 = skin.z / 255., w1 = 1. - w0;
+  vec3 p0 = position * uSkinPosScale;
+  vec3 n0 = nor.xyz;
+  vec4 p4 = vec4(p0, 1.);
+  vec4 r0a = texelFetch(tPBones, ivec2(b0 * 3, slot), 0);
+  vec4 r1a = texelFetch(tPBones, ivec2(b0 * 3 + 1, slot), 0);
+  vec4 r2a = texelFetch(tPBones, ivec2(b0 * 3 + 2, slot), 0);
+  vec3 wp = w0 * vec3(dot(r0a, p4), dot(r1a, p4), dot(r2a, p4));
+  vec3 wn = w0 * vec3(dot(r0a.xyz, n0), dot(r1a.xyz, n0), dot(r2a.xyz, n0));
+  if (w1 > .004) {
+    vec4 r0b = texelFetch(tPBones, ivec2(b1 * 3, slot), 0);
+    vec4 r1b = texelFetch(tPBones, ivec2(b1 * 3 + 1, slot), 0);
+    vec4 r2b = texelFetch(tPBones, ivec2(b1 * 3 + 2, slot), 0);
+    wp += w1 * vec3(dot(r0b, p4), dot(r1b, p4), dot(r2b, p4));
+    wn += w1 * vec3(dot(r0b.xyz, n0), dot(r1b.xyz, n0), dot(r2b.xyz, n0));
+  }
+  vec3 n = normalize(wn + vec3(0., 1e-5, 0.));
+  vec3 lit = common_light(wp, n);
+  for (int i = 0; i < ${LAMPS}; i++) lit += lamp(wp, n, uLamps[i]);
+  vP = wp; vN = n; vLit = lit;
+  vTint = tint.rgb * tint.rgb; vAO = tint.a;
+  vRole = aInst.gba;
+  vFlag = skin.w;
+  vU = uv2;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
+}`;
+
+const SKIN_F = /* glsl */ `
+uniform sampler2D tSkin;
+varying vec3 vP, vN, vLit, vTint, vRole;
+varying vec2 vU;
+varying float vAO, vFlag;
+${LIGHT}
+void main() {
+  int flag = int(vFlag + .5);
+  bool useTex = (flag & 4) != 0;
+  bool useRole = (flag & 1) != 0;
+  bool shiny = (flag & 2) != 0;
+  vec3 base = useTex ? texture2D(tSkin, vU).rgb : vTint;
+  if (useRole) base *= vRole * 1.15;
+  vec3 n = normalize(vN);
+  vec3 c = base * (vLit + vec3(.08, .09, .11)) * vAO;
+  vec3 vd = normalize(uCam - vP);
+  float fres = 1. - abs(dot(vd, n));
+  if (shiny) {
+    vec3 h = normalize(vd + normalize(vec3(.25, .85, .35)));
+    c += vec3(1., .92, .72) * pow(max(dot(n, h), 0.), 26.) * .65;
+  }
+  c += mix(COLD, vRole, useRole ? .6 : .15) * fres * fres * .65;
+  gl_FragColor = vec4(finish(c, vP), 1.);
+  #include <colorspace_fragment>
+}`;
+
+export interface SkinArt { geometries: BufferGeometry[]; texture: Texture; posScale: number; ids: string[] }
+
+export async function loadSkins(): Promise<SkinArt> {
+  const [bin, bmp] = await Promise.all([
+    fetch('/skin.bin').then((r) => r.arrayBuffer()),
+    createImageBitmap(await (await fetch('/skin.webp')).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }),
+  ]);
+  const head = new DataView(bin).getUint32(0, true);
+  const info = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, head))) as {
+    modelli: { nome: string; v: number; t: number }[];
+    posScale: number;
+  };
+  let at = 4 + head;
+  const skip = (bytes: number) => { const from = at; at += bytes + ((4 - (bytes % 4)) % 4); return from; };
+  const geometries = info.modelli.map((m) => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Int16Array(bin, skip(m.v * 8), m.v * 4), 4, true).onUpload(drop));
+    g.setAttribute('nor', new BufferAttribute(new Int8Array(bin, skip(m.v * 4), m.v * 4), 4, true).onUpload(drop));
+    g.setAttribute('tint', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, true).onUpload(drop));
+    g.setAttribute('skin', new BufferAttribute(new Uint8Array(bin, skip(m.v * 4), m.v * 4), 4, false).onUpload(drop));
+    g.setAttribute('uv2', new BufferAttribute(new Int16Array(bin, skip(m.v * 4), m.v * 2), 2, true).onUpload(drop));
+    g.setIndex(new BufferAttribute(new Uint16Array(bin, skip(m.t * 2), m.t), 1).onUpload(drop));
+    g.boundingSphere = new Sphere(new Vector3(), 2);
+    return g;
+  });
+  const g2d = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d', { willReadFrequently: true })!;
+  g2d.drawImage(bmp, 0, 0);
+  const pixels = g2d.getImageData(0, 0, bmp.width, bmp.height).data;
+  const w = bmp.width, h = bmp.height;
+  bmp.close();
+  const texture = new DataTexture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), w, h, RGBAFormat);
+  texture.colorSpace = SRGBColorSpace;
+  texture.flipY = false;
+  texture.minFilter = LinearFilter;
+  texture.magFilter = NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  texture.onUpdate = () => { texture.image.data = null as never; };
+  return { geometries, texture, posScale: info.posScale, ids: info.modelli.map((m) => m.nome) };
 }
 const BODY_F = /* glsl */ `
 varying vec3 vC, vP, vN, vS; varying vec2 vU;
@@ -313,10 +424,17 @@ export class View {
   reading = false;
   readonly #calm: boolean;
   readonly #trapRooms: Room[];
-  readonly #bodies: InstancedMesh;
+  readonly #mates: InstancedMesh[] = [];
+  readonly #mateAttr: InstancedBufferAttribute[] = [];
+  readonly #mateData: Float32Array[] = [];
+  readonly #mateSkin = new Uint8Array(MAX_PLAYERS);
+  readonly #mCounts = new Int32Array(6);
+  readonly #skinIds: string[];
+  readonly #tPBones: DataTexture;
   readonly #foes: InstancedMesh[] = [];
   readonly #foeAttr: InstancedBufferAttribute[] = [];
   readonly #foeData: Float32Array[] = [];
+  readonly #fCounts = new Int32Array(3);
   readonly #tBones: DataTexture;
   readonly #bulbs: InstancedMesh;
   readonly #planks: InstancedMesh;
@@ -332,7 +450,7 @@ export class View {
   readonly #view: Sightlines;
   readonly #seen: Uint8Array;
 
-  constructor(canvas: HTMLCanvasElement, sim: Sim, cfg: Config, calm: boolean, art: Art, site: Site, brinati: BrinatiArt) {
+  constructor(canvas: HTMLCanvasElement, sim: Sim, cfg: Config, calm: boolean, art: Art, site: Site, brinati: BrinatiArt, skins: SkinArt) {
     this.#sim = sim;
     this.#calm = calm;
     this.#trapRooms = [0, 1].map((a) => sim.map.rooms[sim.map.points.find((p) => p.kind === POINT.trappola && p.arg === a)!.room]!);
@@ -381,7 +499,35 @@ export class View {
     };
     const cube = new BoxGeometry(1, 1, 1), quad = new PlaneGeometry(1, 1);
     const body = mat(BODY_V, BODY_F);
-    this.#bodies = instanced(cube, body, a.mats, a.colors); // compagni
+    // Le 6 skin dei giocatori con skinning GPU a 11 ossa da `tPBones` (33 texel × 6 giocatori).
+    this.#skinIds = skins.ids;
+    this.#tPBones = new DataTexture(a.pboneMats, BONES * 3, MAX_PLAYERS, RGBAFormat, FloatType);
+    this.#tPBones.minFilter = this.#tPBones.magFilter = NearestFilter;
+    this.#tPBones.generateMipmaps = false;
+    const mateMat = new ShaderMaterial({
+      vertexShader: SKIN_V,
+      fragmentShader: SKIN_F,
+      uniforms: {
+        ...this.#u,
+        tPBones: { value: this.#tPBones },
+        tSkin: { value: skins.texture },
+        uSkinPosScale: { value: skins.posScale },
+      },
+    });
+    for (let k = 0; k < skins.geometries.length; k++) {
+      const geo = skins.geometries[k]!;
+      const data = new Float32Array(MAX_PLAYERS * 4);
+      const attr = new InstancedBufferAttribute(data, 4).setUsage(DynamicDrawUsage);
+      geo.setAttribute('aInst', attr);
+      const mesh = new InstancedMesh(geo, mateMat, MAX_PLAYERS);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.#mates.push(mesh);
+      this.#mateAttr.push(attr);
+      this.#mateData.push(data);
+    }
     // I 3 modelli ibridi dei Brinati con skinning GPU a 11 ossa da `tBones` (33 texel × 32 nemici).
     this.#tBones = new DataTexture(a.boneMats, BONES * 3, MAX_ENEMIES, RGBAFormat, FloatType);
     this.#tBones.minFilter = this.#tBones.magFilter = NearestFilter;
@@ -611,6 +757,10 @@ export class View {
     if (this.#gCount > 0) this.#gData.set(data.subarray(0, this.#gCount * 8));
   }
   color(i: number, css: string): void { this.#sim.anim.pcolor.set(lin(css), i * 3); }
+  skin(i: number, id: string): void {
+    const idx = this.#skinIds.indexOf(id);
+    this.#mateSkin[i] = idx < 0 ? 0 : idx;
+  }
 
   resize(w: number, h: number, ratio: number): void {
     this.renderer.setPixelRatio(ratio);
@@ -783,7 +933,7 @@ export class View {
       const leaf = this.#cuts[i];
       if (leaf) leaf.visible = on;
       if (!on) continue;
-      const q = map.rooms[i]!, away = Math.hypot(Math.max(q.x1 - x, 0, x - q.x2), Math.max(q.z1 - z, 0, z - q.z2)), far = away > 11 ? 2 : away > 6 ? 0 : -1; // da lontano i dettagli minuti non si vedono: non si disegnano
+      const q = map.rooms[i]!, away = Math.hypot(Math.max(q.x1 - x, 0, x - q.x2), Math.max(q.z1 - z, 0, z - q.z2)), far = away > 8.5 ? 2 : away > 4.0 ? 0 : -1; // da lontano i dettagli minuti non si vedono: non si disegnano
       this.#rooms[i]!.renderOrder = away - 1000; // prima le vicine: coprono le lontane e la scheda grafica non le colora per niente
       this.#rooms[i]!.geometry.setDrawRange(0, far < 0 ? Infinity : this.#coarse[i * 4 + far]!);
       if (leaf) leaf.geometry.setDrawRange(0, far < 0 ? Infinity : this.#coarse[i * 4 + far + 1]!);
@@ -814,12 +964,33 @@ export class View {
       only(m.instanceMatrix, n * 16);
       only(m.instanceColor!, n * 3);
     };
-    send(this.#bodies, a.parts[0]!);
     send(this.#bulbs, a.lights[0]!);
+    // Raggruppa i compagni visibili nelle 6 skin e aggiorna `tPBones`.
+    const mCounts = this.#mCounts;
+    mCounts.fill(0);
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      if (!a.pshow[i]) continue;
+      const sk = this.#mateSkin[i]!;
+      const at = mCounts[sk]!++ * 4;
+      const md = this.#mateData[sk]!;
+      md[at] = i;
+      md[at + 1] = a.pcolor[i * 3]!;
+      md[at + 2] = a.pcolor[i * 3 + 1]!;
+      md[at + 3] = a.pcolor[i * 3 + 2]!;
+    }
+    let anyMate = false;
+    for (let k = 0; k < this.#mates.length; k++) {
+      const c = mCounts[k]!, m = this.#mates[k]!;
+      m.count = c;
+      m.visible = c > 0;
+      if (c > 0) { anyMate = true; only(this.#mateAttr[k]!, c * 4); }
+    }
+    if (anyMate) this.#tPBones.needsUpdate = true;
     // Raggruppa i Brinati vivi nei 3 InstancedMesh per categoria e aggiorna `tBones`.
     const v = this.#sim.view;
     const dir = u.uDir.value;
-    const counts = [0, 0, 0];
+    const counts = this.#fCounts;
+    counts.fill(0);
     for (let e = 0; e < MAX_ENEMIES; e++) {
       if (v.state[e] === ST.FREE) continue;
       // Culling rapido dietro la camera / oltre la nebbia senza tagliare nulla di visibile.
@@ -899,9 +1070,11 @@ export class View {
   warm(weapon: { scene: Scene; camera: PerspectiveCamera; warm(all: boolean): void }): void {
     weapon.warm(true);
     const [tx, tz] = this.#map.tree;
-    this.#bodies.count = this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = this.#rocketMesh.count = 1;
+    this.#bulbs.count = this.#bits.count = this.#signals.count = this.#meter.count = this.#grenadeMesh.count = this.#rocketMesh.count = 1;
     for (const m of this.#foes) { m.count = 1; m.visible = true; }
+    for (const m of this.#mates) { m.count = 1; m.visible = true; }
     this.#tBones.needsUpdate = true;
+    this.#tPBones.needsUpdate = true;
     for (const o of this.scene.children) o.visible = true;
     this.burst(tx, 1, tz, 1, 0, 0.001, 0, 0, 0, 0.1);
     this.renderer.compile(this.scene, this.camera);

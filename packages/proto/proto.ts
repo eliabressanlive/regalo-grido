@@ -21,7 +21,7 @@ const uq = (v: number) => v / 512 - 20;
 const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 
 /** `via`: ha perso la rete, il posto resta suo per un po'. */
-export interface RosterEntry { id: number; nome: string; ruolo: string; via?: boolean }
+export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean }
 /** Chiusura del WebSocket: il posto è passato a un'altra scheda con la stessa chiave, non bisogna riprovare. */
 export const MOVED = 4001;
 /** Condizione di un compagno nello snapshot. */
@@ -39,7 +39,7 @@ export type ServerJson =
   | { t: 'ice'; c: string; mid: string };
 
 export type ClientJson =
-  | { t: 'ciao'; nome: string; ruolo: string; rtc: boolean; chiave?: string }
+  | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string }
   | { t: 'rigioca' }
   | { t: 'sdp'; sdp: string; tipo: string }
   | { t: 'ice'; c: string; mid: string }

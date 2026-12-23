@@ -23,7 +23,7 @@ await build({
   bundle: true, minify: true, format: 'esm', target: 'es2023', legalComments: 'eof',
 });
 copyFileSync('packages/client/index.html', 'dist/index.html');
-for (const f of ['superfici.webp', 'effetti.webp', 'suoni.bin', 'brinati.bin', 'stanze-0.webp', 'stanze-1.webp', 'oggetti.webp', 'ritagli.webp', 'menu-testata.webp', 'menu-brina.webp', 'menu-fine.webp']) copyFileSync(`assets/${f}`, `dist/${f}`);
+for (const f of ['superfici.webp', 'effetti.webp', 'suoni.bin', 'brinati.bin', 'skin.bin', 'skin.webp', 'stanze-0.webp', 'stanze-1.webp', 'oggetti.webp', 'ritagli.webp', 'menu-testata.webp', 'menu-brina.webp', 'menu-fine.webp']) copyFileSync(`assets/${f}`, `dist/${f}`);
 
 // Armi e mani in un file solo: intestazione JSON, poi per ognuna posizioni, normali, tinta e materiale.
 const raw = readFileSync('assets/mani.bin'), cut = (at: number, n: number) => new Int16Array(raw.buffer.slice(raw.byteOffset + at, raw.byteOffset + at + n * 2));

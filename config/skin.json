@@ -1,0 +1,44 @@
+[
+  {
+    "id": "sandro",
+    "nome": "Sandro",
+    "ruolo": "Base Regalgrid",
+    "nota": "Maglione tecnico, badge d'emergenza e sangue freddo.",
+    "colore": "#3e8aa8"
+  },
+  {
+    "id": "steve",
+    "nome": "Steve",
+    "ruolo": "Minecraft",
+    "nota": "Cubico, tunica turchese, pronto a piazzare pannelli.",
+    "colore": "#25b2bc"
+  },
+  {
+    "id": "michael",
+    "nome": "Michael Jackson",
+    "ruolo": "Re del Pop",
+    "nota": "Fedora, giacca di pelle rossa e guanto bianco brillante.",
+    "colore": "#d62839"
+  },
+  {
+    "id": "masterchief",
+    "nome": "Master Chief",
+    "ruolo": "Spartan-117",
+    "nota": "Corazza Mjolnir verde oliva e visiera dorata.",
+    "colore": "#688246"
+  },
+  {
+    "id": "mario",
+    "nome": "Mario",
+    "ruolo": "Super Idraulico",
+    "nota": "Cappello rosso con M, baffi e salopette blu.",
+    "colore": "#e03131"
+  },
+  {
+    "id": "jinx",
+    "nome": "Jinx",
+    "ruolo": "Arcane",
+    "nota": "Trecce ciano lunghissime, occhi fucsia e guai assicurati.",
+    "colore": "#2eb8f2"
+  }
+]

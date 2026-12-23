@@ -80,7 +80,7 @@ void main() {
 const FRAG = /* glsl */ `
 varying vec3 vP, vN, vO; varying vec4 vT; varying vec3 vK; varying vec2 vUv2; varying float vPart;
 uniform sampler2DArray tColor, tRelief;
-uniform mat3 uToWorld; uniform float uLit, uWarm, uCharge, uGlow; uniform vec3 uWarmDir, uTeam, uFlashC; uniform vec4 uFlash;
+uniform mat3 uToWorld; uniform float uLit, uWarm, uCharge, uGlow, uSkin; uniform vec3 uWarmDir, uTeam, uFlashC; uniform vec4 uFlash;
 const vec3 NEON = vec3(.74, .9, 1.), TREE = vec3(1., .5, .26);
 // La sede vista di riflesso: pavimento scuro, vetri lattiginosi con i montanti, neon a soffitto.
 vec3 room(vec3 d, float r) {
@@ -109,9 +109,27 @@ void main() {
     vec2 m = (r.xy * 2. - 1.) * (L == 6 ? 1.5 : L == 7 ? 1.6 : L == 3 ? 1.2 : .8);
     n = normalize(n + (t * m.x + b * m.y) * k);
     vec3 d = c.rgb * 2.; d *= d;
-    if (L == 7) { // maglione delle feste: righe e rombi bianchi sul colore della squadra
-      vec2 g = floor(vec2(vPart / 255. * 32., vK.y * 72.)); float w = mod(g.y, 16.);
-      base = mix(uTeam * .8, vec3(.78, .76, .7), (w < 1. || w == 10. || (w > 1. && w < 10. && abs(mod(g.x, 8.) - 4.) + abs(w - 5.5) < 3.)) ? 1. : 0.);
+    if (L == 6 && uSkin > 0.5) { // mani/guanti personalizzati per skin
+      if (uSkin > 1.5 && uSkin < 2.5) base = vec3(.9, .92, .96); // Michael Jackson: guanto bianco scintillante
+      else if (uSkin > 2.5 && uSkin < 3.5) base = vec3(.22, .27, .17); // Master Chief: guanto corazzato oliva
+      else if (uSkin > 3.5 && uSkin < 4.5) base = vec3(.94, .94, .96); // Mario: guanti bianchi
+      else if (uSkin > 4.5) base = vec3(.86, .78, .76); // Jinx: pelle chiara
+    }
+    if (L == 7) { // manica personalizzata per skin (Sandro: maglione natalizio del reparto)
+      if (uSkin < 0.5) {
+        vec2 g = floor(vec2(vPart / 255. * 32., vK.y * 72.)); float w = mod(g.y, 16.);
+        base = mix(uTeam * .8, vec3(.78, .76, .7), (w < 1. || w == 10. || (w > 1. && w < 10. && abs(mod(g.x, 8.) - 4.) + abs(w - 5.5) < 3.)) ? 1. : 0.);
+      } else if (uSkin < 1.5) {
+        base = vec3(.05, .64, .68); // Steve: tunica turchese
+      } else if (uSkin < 2.5) {
+        base = vec3(.74, .08, .12); // Michael Jackson: giacca Thriller rossa
+      } else if (uSkin < 3.5) {
+        base = vec3(.24, .32, .18); // Master Chief: corazza Mjolnir verde oliva
+      } else if (uSkin < 4.5) {
+        base = vec3(.84, .11, .09); // Mario: manica rossa
+      } else {
+        base = vec3(.14, .11, .18); // Jinx: manicotto punk scuro
+      }
     }
     base *= d;
     rough = r.z;
@@ -159,7 +177,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-export interface GunUniforms { uPart: { value: Matrix4[] }; uGrip: { value: number }; uToWorld: { value: Matrix3 }; uLit: { value: number }; uWarm: { value: number }; uCharge: { value: number }; uGlow: { value: number }; uWarmDir: { value: Vector3 }; uTeam: { value: Color }; uFlashC: { value: Color }; uFlash: { value: Vector4 } }
+export interface GunUniforms { uPart: { value: Matrix4[] }; uGrip: { value: number }; uToWorld: { value: Matrix3 }; uLit: { value: number }; uWarm: { value: number }; uCharge: { value: number }; uGlow: { value: number }; uSkin: { value: number }; uWarmDir: { value: Vector3 }; uTeam: { value: Color }; uFlashC: { value: Color }; uFlash: { value: Vector4 } }
 
 /** Un materiale per uso: stesso programma, valori propri. `defines`: MANO, ISTANZE. */
 export function gunMaterial(art: Art, defines: Record<string, number> = {}, shared: Partial<GunUniforms> = {}): ShaderMaterial & { uniforms: GunUniforms } {
@@ -167,7 +185,7 @@ export function gunMaterial(art: Art, defines: Record<string, number> = {}, shar
     vertexShader: VERT, fragmentShader: FRAG, defines,
     uniforms: {
       tColor: { value: art.color }, tRelief: { value: art.relief }, uPart: { value: Array.from({ length: 5 }, () => new Matrix4()) }, uGrip: { value: 0 }, uToWorld: { value: new Matrix3() },
-      uLit: { value: 0.7 }, uWarm: { value: 0 }, uCharge: { value: 1 }, uGlow: { value: 1 }, uWarmDir: { value: new Vector3(0, 1, 0) }, uTeam: { value: new Color('#b32a22') }, uFlashC: { value: new Color(1, 0.8, 0.5) }, uFlash: { value: new Vector4() }, ...shared,
+      uLit: { value: 0.7 }, uWarm: { value: 0 }, uCharge: { value: 1 }, uGlow: { value: 1 }, uSkin: { value: 0 }, uWarmDir: { value: new Vector3(0, 1, 0) }, uTeam: { value: new Color('#b32a22') }, uFlashC: { value: new Color(1, 0.8, 0.5) }, uFlash: { value: new Vector4() }, ...shared,
     },
   }) as unknown as ShaderMaterial & { uniforms: GunUniforms };
 }

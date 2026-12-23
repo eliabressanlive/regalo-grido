@@ -6,7 +6,7 @@ import { Sound } from './audio.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Net } from './net.ts';
-import { loadBrinati, View } from './scene.ts';
+import { loadBrinati, loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
 import { BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
 
@@ -22,20 +22,25 @@ const params = new URLSearchParams(location.search);
 const visita = params.has('visita');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const [wasm, config, art, clips, site, brinati] = await Promise.all([
-  fetch('/sim.wasm').then((r) => r.arrayBuffer()),
-  fetch('/config.json').then((r) => r.json()) as Promise<Config & { squadra: { id: string; nome: string; colore: string }[] }>,
-  loadArt(),
-  fetch('/suoni.bin').then((r) => r.arrayBuffer()),
-  loadSite(),
-  loadBrinati(),
+let [wasm, config, art, clips, site, brinati, skinsArt] = await Promise.all([
+  fetch('/sim.wasm').then((r) => r.arrayBuffer()) as Promise<ArrayBuffer | null>,
+  fetch('/config.json').then((r) => r.json()) as Promise<Config & {
+    squadra: { id: string; nome: string; colore: string }[];
+    skin: { id: string; nome: string; ruolo: string; nota: string; colore: string }[];
+  }>,
+  loadArt() as Promise<Awaited<ReturnType<typeof loadArt>> | null>,
+  fetch('/suoni.bin').then((r) => r.arrayBuffer()) as Promise<ArrayBuffer | null>,
+  loadSite() as Promise<Awaited<ReturnType<typeof loadSite>> | null>,
+  loadBrinati() as Promise<Awaited<ReturnType<typeof loadBrinati>> | null>,
+  loadSkins() as Promise<Awaited<ReturnType<typeof loadSkins>> | null>,
 ]);
-const sim = await Sim.load(wasm, config, visita);
+const sim = await Sim.load(wasm!, config, visita);
 const canvas = $<HTMLCanvasElement>('vista');
-const view = new View(canvas, sim, config, calm, art, site, brinati);
-const hands = new Hands(config.armi.map((a) => a.id), calm, art);
+const view = new View(canvas, sim, config, calm, art!, site!, brinati!, skinsArt!);
+const hands = new Hands(config.armi.map((a) => a.id), calm, art!);
 if (visita) sim.x.sync_site(sim.site[S.gates]!, 0xffffffff); // il pacco va trovato giocando
-const sound = new Sound(sim, clips);
+const sound = new Sound(sim, clips!);
+art = clips = site = brinati = skinsArt = null;
 hands.onCue = (name, vol, rate) => sound.flat(name, vol, rate);
 const hud = new Hud();
 
@@ -75,12 +80,33 @@ const syncRoleColor = () => {
   $('campo-ruolo').style.setProperty('--ruolo-colore', c);
 };
 role.addEventListener('change', syncRoleColor);
+let selectedSkin = params.get('skin') && config.skin.some((s) => s.id === params.get('skin')) ? params.get('skin')! : 'sandro';
+const skinGrid = $('skin-grid');
+const renderSkins = () => {
+  skinGrid.replaceChildren(...config.skin.map((sk) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'skin-card';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(sk.id === selectedSkin));
+    b.title = sk.nota;
+    b.style.setProperty('--skin-colore', sk.colore);
+    const title = document.createElement('strong');
+    title.textContent = sk.nome;
+    const sub = document.createElement('small');
+    sub.textContent = sk.ruolo;
+    b.append(title, sub);
+    b.addEventListener('click', () => { selectedSkin = sk.id; renderSkins(); });
+    return b;
+  }));
+};
+renderSkins();
 $<HTMLInputElement>('nome').value = params.get('nome') ?? '';
 if (params.has('ruolo')) role.value = params.get('ruolo')!;
 syncRoleColor();
 if (visita) {
   $('intro').textContent = 'Tutte le porte sono aperte e non c\'è nessun nemico: serve a riconoscere le stanze.';
-  for (const id of ['campo-nome', 'campo-ruolo', 'link-visita']) $(id).hidden = true;
+  for (const id of ['campo-nome', 'campo-ruolo', 'campo-skin', 'link-visita']) $(id).hidden = true;
   $('entra').textContent = 'Inizia la visita';
 }
 
@@ -89,10 +115,11 @@ const bad = params.has('ritardo') || params.has('perdita')
   ? { ritardo: Number(params.get('ritardo') ?? 0), jitter: Number(params.get('jitter') ?? 0), perdita: Number(params.get('perdita') ?? 0) / 100 } : null;
 /** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto. */
 const SEAT = 'regalo-grido-posto';
-let seat: { chiave: string; nome: string; ruolo: string } | null = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null');
+let seat: { chiave: string; nome: string; ruolo: string; skin?: string } | null = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null');
 if (seat && !visita) {
   $<HTMLInputElement>('nome').value ||= seat.nome;
   if (!params.has('ruolo')) role.value = seat.ruolo;
+  if (!params.has('skin') && seat.skin && config.skin.some((s) => s.id === seat!.skin)) { selectedSkin = seat.skin; renderSkins(); }
   syncRoleColor();
   $('entra').textContent = 'Rientra';
 }
@@ -102,6 +129,7 @@ let lostAt = 0; // quando è caduto il collegamento, 0 se c'è
 let me = -1;
 let base = 0; // dove comincia il mio giocatore nella memoria del core
 const names: string[] = [];
+const playerSkins: string[] = Array(MAX_PLAYERS).fill('sandro');
 const away: boolean[] = [];
 const mateName = (i: number) => names[i] ?? 'Un collega';
 
@@ -128,11 +156,11 @@ function start(id: number, look?: number): void {
 
 function connect(): void {
   const n = net = new Net(`ws://${location.host}`, bad);
-  const nome = seat?.nome || $<HTMLInputElement>('nome').value, ruolo = seat?.ruolo || role.value;
+  const nome = seat?.nome || $<HTMLInputElement>('nome').value, ruolo = seat?.ruolo || role.value, skin = seat?.skin || selectedSkin;
   n.onJson = (m) => {
     if (net !== n) return;
     if (m.t === 'benvenuto') {
-      seat = { chiave: m.chiave, nome, ruolo };
+      seat = { chiave: m.chiave, nome, ruolo, skin };
       sessionStorage.setItem(SEAT, JSON.stringify(seat));
       if (m.yaw === undefined) hud.show('fine', false); // posto nuovo: il riepilogo di prima non c'entra più
       start(m.id, m.yaw);
@@ -159,7 +187,7 @@ function connect(): void {
     if (code === MOVED) { document.exitPointerLock(); return; }
     setTimeout(connect, 1000);
   };
-  n.hello(nome, ruolo, params.get('trasporto') !== 'ws', seat?.chiave);
+  n.hello(nome, ruolo, skin, params.get('trasporto') !== 'ws', seat?.chiave);
 }
 
 $<HTMLFormElement>('ingresso').addEventListener('submit', (e) => {
@@ -169,7 +197,7 @@ $<HTMLFormElement>('ingresso').addEventListener('submit', (e) => {
   if (visita) { start(0); hud.show('ondata', false); hud.show('arma', false); return; }
   $('messaggio').textContent = 'Collegamento…';
   const typed = $<HTMLInputElement>('nome').value.trim();
-  if (seat && (typed !== seat.nome || role.value !== seat.ruolo)) seat = null; // nome o reparto cambiati: si entra come nuovi
+  if (seat && (typed !== seat.nome || role.value !== seat.ruolo || selectedSkin !== (seat.skin ?? 'sandro'))) seat = null; // nome, reparto o personaggio cambiati: si entra come nuovi
   connect();
 });
 $('rigioca').addEventListener('click', () => { net?.json({ t: 'rigioca' }); void lock(); });
@@ -177,16 +205,24 @@ $('rigioca').addEventListener('click', () => { net?.json({ t: 'rigioca' }); void
 function roster(list: RosterEntry[]): void {
   $('squadra').replaceChildren(...list.map((g) => {
     const r = config.squadra.find((s) => s.id === g.ruolo);
+    const sk = g.skin ?? 'sandro';
+    const skDef = config.skin.find((s) => s.id === sk);
     names[g.id] = g.nome;
+    playerSkins[g.id] = sk;
     view.color(g.id, r?.colore ?? '#ffffff');
-    if (g.id === me && r) hands.color(r.colore);
+    view.skin(g.id, sk);
+    if (g.id === me) {
+      if (r) hands.color(r.colore);
+      hands.skin(sk);
+    }
     const li = document.createElement('li');
     li.style.setProperty('--colore', r?.colore ?? '#fff');
     const stato = document.createElement('small');
     stato.id = `stato-${g.id}`;
     hud.forget(stato.id);
     away[g.id] = g.via === true;
-    li.append(`${g.nome} · ${r?.nome ?? ''}${g.id === me ? ' (tu)' : ''}`, stato); // testo, mai HTML
+    const tag = sk !== 'sandro' && skDef ? ` · ${skDef.nome}` : '';
+    li.append(`${g.nome}${tag} · ${r?.nome ?? ''}${g.id === me ? ' (tu)' : ''}`, stato); // testo, mai HTML
     return li;
   }));
 }
@@ -480,18 +516,22 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       else sound.at('uccisione', x, y, z, ek === 2 ? 0.75 : 0.6, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary);
       break;
     }
-    case EV.HURT:
-      if (mine) { sound.flat('ferita', 0.9); if ($('fine').hidden) hud.hurt(Math.atan2(-(x - pf[base + P.x]!), -(z - pf[base + P.z]!)) - yaw); if (!calm) kick += 0.03; }
-      else sound.at('ferita', x, y, z, 0.6);
+    case EV.HURT: {
+      const clip = `ferita_${playerSkins[a] ?? 'sandro'}`;
+      if (mine) { sound.flat(clip, 0.9); if ($('fine').hidden) hud.hurt(Math.atan2(-(x - pf[base + P.x]!), -(z - pf[base + P.z]!)) - yaw); if (!calm) kick += 0.03; }
+      else sound.at(clip, x, y, z, 0.72, vary);
       break;
+    }
     case EV.TORN: sound.at('strappo', x, y, z, 1, vary, true); view.burst(x, y, z, 9, 2.6, 0.05, 0.08, 0.14, 0.3, 1.2); break;
     case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); } else sound.at('monta', x, y, z, 0.7, vary); break;
     case EV.WAVE: sound.flat('ondata', 0.7); hud.note(`Ondata ${a}`); break;
     case EV.CLEAR: sound.flat('respiro', 0.6); hud.note('Ondata superata. Riparate, comprate, respirate.', 4); break;
-    case EV.DOWN:
-      if (mine) sound.flat('cade', 0.8); else sound.at('cade', x, y, z, 1, vary, true);
+    case EV.DOWN: {
+      const clip = `cade_${playerSkins[a] ?? 'sandro'}`;
+      if (mine) sound.flat(clip, 0.9); else sound.at(clip, x, y, z, 1, vary, true);
       if ($('fine').hidden && !mine) hud.note(`${mateName(a)} è a terra: serve una mano!`, 4);
       break;
+    }
     case EV.UP:
       if (mine) sound.flat('rialza', 0.7); else sound.at('rialza', x, y, z, 0.8, vary);
       view.burst(x, y - 0.4, z, b === 255 ? 40 : 18, b === 255 ? 6 : 3.5, 0.03, 1.6, 1.1, 0.4, 0.9);
@@ -976,6 +1016,6 @@ Object.assign(window, {
     vai: (x: number, z: number, floor = 0) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; pu[base + P.floor] = floor; pu[base + P.air] = 0; pf[base + P.vy] = 0; pf[base + P.y] = prevY = sim.x.ground(x, z, floor); },
     stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2, r.floor]; },
     azzera: () => { maxCalls = maxTris = 0; allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },
-    impronta: async (n: number) => replayHash(await Sim.load(wasm, config), n),
+    impronta: async (n: number) => replayHash(await Sim.load(wasm!, config), n),
   },
 });

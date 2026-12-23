@@ -41,6 +41,10 @@ const known = new Set([...Object.keys(recipes()), ...clips.keys()]);
 for (const [id, st] of Object.entries(STYLES)) { assert.ok(known.has(id), `manca lo sparo di ${id}`); for (const [, cue] of st.reload?.cues ?? []) assert.ok(known.has(cue), `${id}: suono ${cue} inesistente`); }
 for (const n of ['vuoto', 'bossolo', ...Object.keys(BLEND)]) assert.ok(known.has(n), n);
 for (const n of ['eliolancia', 'fotone', 'eliostato', 'arco', 'accumulatore']) assert.ok(clips.has(n), `manca registrazione arma cassa: ${n}`);
+for (const s of ['sandro', 'steve', 'michael', 'masterchief', 'mario', 'jinx']) {
+  assert.ok(clips.has(`ferita_${s}`), `manca suono ferita_${s}`);
+  assert.ok(clips.has(`cade_${s}`), `manca suono cade_${s}`);
+}
 for (const n of ['passo', 'gemito', 'avviso', 'strappo', 'uccisione', 'corpo', 'testa', 'scricchiolio', 'folata_verso', 'folata_balzo', 'zampogna_passo', 'zampogna_colpo', 'zampogna_canto']) assert.ok(clips.has(n), `manca registrazione open-source: ${n}`);
 
 // Gli spari come si sentono davvero: devono avere più corpo dei passi e dei gemiti che coprono.

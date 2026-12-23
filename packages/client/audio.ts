@@ -79,7 +79,7 @@ export const BLEND: Record<string, [recorded: number, own: number]> = {
 export function readClips(bin: ArrayBuffer): { hz: number; clips: Map<string, Float32Array[]> } {
   const n = new DataView(bin).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, n))) as { hz: number; clips: [string, number[]][] };
   let at = 4 + n;
-  return { hz: info.hz, clips: new Map(info.clips.map(([name, sizes]) => [name, sizes.map((k) => { const a = Float32Array.from(new Int16Array(bin.slice(at, at + k * 2)), (v) => v / 32768); at += k * 2; return a; })])) };
+  return { hz: info.hz, clips: new Map(info.clips.map(([name, sizes]) => [name, sizes.map((k) => { const view = (at & 1) === 0 ? new Int16Array(bin, at, k) : new Int16Array(bin.slice(at, at + k * 2)); const a = Float32Array.from(view, (v) => v / 32768); at += k * 2; return a; })])) };
 }
 
 /** Sparo: ripresa vera più il nostro suono, poi una saturazione morbida che dà corpo senza alzare il picco. `step`: campioni nostri per ogni campione della ripresa. */
@@ -106,7 +106,7 @@ export class Sound {
   #last = new Map<string, number>();
   /** Riverbero del capannone, solo per gli spari. */
   #hall!: ConvolverNode;
-  readonly #clips: ArrayBuffer;
+  #clips: ArrayBuffer | null;
   #placed: Voice[] = [];
   #plain: Voice[] = [];
   #x = 0;
@@ -140,7 +140,8 @@ export class Sound {
       render(gen, ctx.sampleRate, noise, b.getChannelData(0));
       this.#buf.set(name, [b]);
     }
-    const { hz, clips } = readClips(this.#clips);
+    const { hz, clips } = readClips(this.#clips!);
+    this.#clips = null;
     for (const [name, list] of clips) {
       const own = BLEND[name] && this.#buf.get(name)![0]!.getChannelData(0);
       this.#buf.set(name, list.map((clip) => {

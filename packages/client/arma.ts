@@ -255,7 +255,7 @@ export class Hands {
   constructor(ids: string[], calm: boolean, art: Art) {
     this.#styles = ids.map((id) => STYLES[id]!);
     this.#still = calm ? 0.35 : 1;
-    const mat = gunMaterial(art), { uToWorld, uLit, uWarm, uWarmDir, uFlash, uFlashC, uTeam } = mat.uniforms, light = { uToWorld, uLit, uWarm, uWarmDir, uFlash, uFlashC, uTeam };
+    const mat = gunMaterial(art), { uToWorld, uLit, uWarm, uWarmDir, uFlash, uFlashC, uTeam, uSkin } = mat.uniforms, light = { uToWorld, uLit, uWarm, uWarmDir, uFlash, uFlashC, uTeam, uSkin };
     this.#u = mat.uniforms;
     this.#guns = ids.map((id) => new Mesh(art.forms.get(id)!, mat));
     const rm = gunMaterial(art, { MANO: 1 }, light), lm = gunMaterial(art, { MANO: 1 }, light);
@@ -282,6 +282,11 @@ export class Hands {
 
   /** Il maglione è del colore del ruolo. */
   color(css: string): void { this.#u.uTeam.value.set(css); }
+  /** Maniche e guanti in prima persona seguono la skin scelta. */
+  skin(id: string): void {
+    const idx = ['sandro', 'steve', 'michael', 'masterchief', 'mario', 'jinx'].indexOf(id);
+    this.#u.uSkin.value = idx < 0 ? 0 : idx;
+  }
 
   /** Nello stesso frame del clic. */
   fired(id: number, aim: number): void {

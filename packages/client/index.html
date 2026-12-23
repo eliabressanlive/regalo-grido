@@ -399,6 +399,42 @@
     text-shadow: 0 1px 4px #000;
   }
 
+  .campo-etichetta {
+    font: 600 0.7rem/1 var(--mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #9dc2dc;
+  }
+  #campo-skin { display: grid; gap: 0.36rem; }
+  .skin-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.38rem;
+  }
+  .skin-card {
+    display: grid;
+    gap: 0.12rem;
+    padding: 0.42rem 0.48rem;
+    text-align: left;
+    border-radius: 4px;
+    border: 1px solid rgba(116, 174, 214, 0.28);
+    background: rgba(8, 18, 30, 0.76);
+    color: #dcebf6;
+    font: inherit;
+    cursor: pointer;
+    box-shadow: inset 0 2px 0 var(--skin-colore, #3e8aa8);
+    transition: border-color 140ms, background 140ms, box-shadow 140ms, transform 120ms;
+  }
+  .skin-card strong { font-size: 0.76rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .skin-card small { font: 500 0.61rem/1.1 var(--mono); color: #8cb2cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .skin-card:hover { border-color: rgba(154, 214, 255, 0.65); background: rgba(14, 28, 44, 0.9); }
+  .skin-card[aria-checked="true"] {
+    border-color: var(--skin-colore, #ffb454);
+    background: rgba(20, 38, 56, 0.94);
+    box-shadow: inset 0 2px 0 var(--skin-colore, #ffb454), 0 0 12px color-mix(in srgb, var(--skin-colore, #ffb454) 45%, transparent);
+    transform: translateY(-1px);
+  }
+
   /* Divisore ad arco voltaico SVG */
   .arco-divisore {
     display: block;
@@ -926,6 +962,7 @@
   <p id="intro">È la vigilia e la corrente c'è solo qui dentro. Difendete la sede dai Brinati, più a lungo che potete.</p>
   <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off" autofocus></label>
   <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
+  <div id="campo-skin"><span class="campo-etichetta">Personaggio</span><div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Personaggio"></div></div>
   <button id="entra">Entra</button>
   <p id="messaggio" role="status"></p>
   <p id="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>

@@ -44,6 +44,21 @@ const PIVOTS: [[[f32; 3]; BONES]; 3] = [
 
 const BODY_HEIGHT: [f32; 3] = [1.76, 1.60, 2.05];
 
+/// Pivot canonici per le 6 skin dei giocatori (devono coincidere con `scripts/skin.ts` / `assets/skin.bin`).
+const PIVOTS_PLAYER: [[f32; 3]; BONES] = [
+    [0.0, 0.88, 0.0],   // 0: torso
+    [0.0, 1.48, 0.0],   // 1: head
+    [-0.23, 1.38, 0.0], // 2: upper arm L
+    [-0.25, 1.09, 0.0], // 3: lower arm L
+    [0.23, 1.38, 0.0],  // 4: upper arm R
+    [0.25, 1.09, 0.0],  // 5: lower arm R
+    [-0.10, 0.86, 0.0], // 6: thigh L
+    [-0.10, 0.44, 0.0], // 7: shin L
+    [0.10, 0.86, 0.0],  // 8: thigh R
+    [0.10, 0.44, 0.0],  // 9: shin R
+    [0.0, 1.48, 0.0],   // 10: head accessory (cap / fedora / visor / braids)
+];
+
 #[repr(C)]
 pub struct Anim {
     pub mats: [[f32; 16]; (MAX_ENEMIES + MAX_PLAYERS) * PARTS],
@@ -54,6 +69,8 @@ pub struct Anim {
     pub lights: u32,
     /// Matrici skinning 3×4 row-major per osso: 11 ossa × 32 nemici.
     pub bone_mats: [[f32; 12]; MAX_ENEMIES * BONES],
+    /// Matrici skinning 3×4 row-major per osso: 11 ossa × 6 giocatori (skin).
+    pub pbone_mats: [[f32; 12]; MAX_PLAYERS * BONES],
     /// Corpi più vicini alla camera, per le sagome sul vetro: x, z, altezza, apertura delle braccia.
     pub sil: [[f32; 4]; SHADOWS],
     pub sil_n: u32,
@@ -488,6 +505,35 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
             rig.bone(elbow, a + fore, 0.32, 0.085, 0.09, true, ice);
         }
         n = rig.n;
+
+        // Matrici skinning GPU per le 6 skin dei giocatori (11 ossa, fronte verso -Z).
+        let (lean_x, twist_y, head_x, arm_lx, arm_rx, el_lx, el_rx, thigh_l, knee_l, thigh_r, knee_r, acc_x, acc_z) = if fallen {
+            let wave = (t * 5.0).sin() * 0.22;
+            (-0.28, 0.0, 0.18, 2.35 + wave, 1.05 + pp * 0.5, 0.25, 0.35, 1.42, -0.18, 1.38, -0.22, 0.04 * wave, 0.06 * wave)
+        } else {
+            let breath = (t * 2.2 + i as f32).sin() * 0.015;
+            let kl = -((an.stride[b] + 1.2).sin().max(0.0) * stride * 1.1).min(1.2);
+            let kr = -((-an.stride[b] + 1.2).sin().max(0.0) * stride * 1.1).min(1.2);
+            (-0.04 - breath - 0.05 * (pace / 5.0).min(1.0), swing * 0.06, pp * 0.65, 1.25 + pp + swing * 0.08, 1.28 + pp - swing * 0.08, 0.35, 0.22, swing * stride, kl, -swing * stride, kr, 0.06 + 0.08 * (pace / 5.0).min(1.0), swing * 0.06)
+        };
+        let p_root = m34_mul(
+            m34_trans(x, base + if fallen { -0.66 } else { bob }, z),
+            m34_rot_scale(0.0, yaw, 0.0, 1.0),
+        );
+        let ppv = &PIVOTS_PLAYER;
+        let pm_torso = m34_mul(p_root, local_pivot(ppv[0], [0.0, 0.0, 0.0], lean_x, twist_y, 0.0, 1.0));
+        let pm_head = m34_mul(pm_torso, local_pivot(ppv[1], [0.0, 0.0, 0.0], head_x, 0.0, 0.0, 1.0));
+        let pm_uarm_l = m34_mul(pm_torso, local_pivot(ppv[2], [0.0, 0.0, 0.0], arm_lx, 0.0, 0.08, 1.0));
+        let pm_larm_l = m34_mul(pm_uarm_l, local_pivot(ppv[3], [0.0, 0.0, 0.0], el_lx, 0.0, 0.0, 1.0));
+        let pm_uarm_r = m34_mul(pm_torso, local_pivot(ppv[4], [0.0, 0.0, 0.0], arm_rx, 0.0, -0.08, 1.0));
+        let pm_larm_r = m34_mul(pm_uarm_r, local_pivot(ppv[5], [0.0, 0.0, 0.0], el_rx, 0.0, 0.0, 1.0));
+        let pm_thigh_l = m34_mul(p_root, local_pivot(ppv[6], [0.0, 0.0, 0.0], thigh_l, 0.0, 0.0, 1.0));
+        let pm_shin_l = m34_mul(pm_thigh_l, local_pivot(ppv[7], [0.0, 0.0, 0.0], knee_l, 0.0, 0.0, 1.0));
+        let pm_thigh_r = m34_mul(p_root, local_pivot(ppv[8], [0.0, 0.0, 0.0], thigh_r, 0.0, 0.0, 1.0));
+        let pm_shin_r = m34_mul(pm_thigh_r, local_pivot(ppv[9], [0.0, 0.0, 0.0], knee_r, 0.0, 0.0, 1.0));
+        let pm_acc = m34_mul(pm_head, local_pivot(ppv[10], [0.0, 0.0, 0.0], acc_x, 0.0, acc_z, 1.0));
+        let po = i * BONES;
+        an.pbone_mats[po..po + BONES].copy_from_slice(&[pm_torso, pm_head, pm_uarm_l, pm_larm_l, pm_uarm_r, pm_larm_r, pm_thigh_l, pm_shin_l, pm_thigh_r, pm_shin_r, pm_acc]);
 
         let d = ((x - cam_x).powi(2) + (z - cam_z).powi(2) + (base - cam_y).powi(2) * 4.0) * 3.0;
         if d > 0.05 && d < near[SHADOWS - 1].0 {

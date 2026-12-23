@@ -23,7 +23,7 @@ const SEAT_MS = 60_000;
 const SILENCE_MS = 6000;
 
 /** Posto tenuto a chi ha perso la rete, con il suo stato di quel momento. */
-interface Seat { chiave: string; nome: string; ruolo: string; until: number; partita: number; bytes: Uint8Array; stats: Uint32Array }
+interface Seat { chiave: string; nome: string; ruolo: string; skin: string; until: number; partita: number; bytes: Uint8Array; stats: Uint32Array }
 
 interface Client {
   id: number;
@@ -32,6 +32,7 @@ interface Client {
   heard: number;
   nome: string;
   ruolo: string;
+  skin: string;
   ws: WebSocket;
   pc: PeerConnection | null;
   dc: DataChannel | null;
@@ -55,8 +56,9 @@ export interface ServerOptions { port: number; udpPort: number; bot?: number; pr
 
 export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_MS }: ServerOptions) {
   const cfg = loadConfig();
-  const { squadra } = cfg;
+  const { squadra, skin: skinList } = cfg;
   const ruoli = new Set(squadra.map((r) => r.id));
+  const skinIds = new Set(skinList.map((s) => s.id));
   const wasm = readFileSync(path(ROOT, 'dist', 'sim.wasm'));
   const sim = await Sim.load(wasm, cfg);
   sim.match[M.authority] = 1;
@@ -69,9 +71,9 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     ['/config.json', ['application/json', Buffer.from(JSON.stringify(cfg))]],
   ]);
   // Il resto si comprime una volta sola, all'avvio.
-  const packed = new Set(['/client.js', '/sim.wasm', '/armi.bin', '/suoni.bin', '/brinati.bin', '/stanze.bin']);
-  for (const f of ['superfici', 'effetti', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli', 'menu-testata', 'menu-brina', 'menu-fine']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
-  for (const f of ['armi.bin', 'suoni.bin', 'brinati.bin', 'stanze.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
+  const packed = new Set(['/client.js', '/sim.wasm', '/armi.bin', '/suoni.bin', '/brinati.bin', '/skin.bin', '/stanze.bin']);
+  for (const f of ['superfici', 'effetti', 'skin', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli', 'menu-testata', 'menu-brina', 'menu-fine']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
+  for (const f of ['armi.bin', 'suoni.bin', 'brinati.bin', 'skin.bin', 'stanze.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
   for (const f of packed) files.get(f)![1] = gzipSync(files.get(f)![1], { level: 6 });
 
   const clients: (Client | null)[] = Array(MAX_PLAYERS).fill(null);
@@ -118,9 +120,9 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     const giocatori: RosterEntry[] = [];
     for (let id = 0; id < MAX_PLAYERS; id++) {
       const c = clients[id];
-      if (c) giocatori.push({ id, nome: c.nome, ruolo: c.ruolo });
-      else if (seats[id]) giocatori.push({ id, nome: seats[id]!.nome, ruolo: seats[id]!.ruolo, via: true });
-      else if (bots[id]) giocatori.push({ id, nome: `Bot ${id}`, ruolo: squadra[id % squadra.length]!.id });
+      if (c) giocatori.push({ id, nome: c.nome, ruolo: c.ruolo, skin: c.skin });
+      else if (seats[id]) giocatori.push({ id, nome: seats[id]!.nome, ruolo: seats[id]!.ruolo, skin: seats[id]!.skin, via: true });
+      else if (bots[id]) giocatori.push({ id, nome: `Bot ${id}`, ruolo: squadra[id % squadra.length]!.id, skin: skinList[id % skinList.length]!.id });
     }
     for (const c of clients) if (c) sendJson(c.ws, { t: 'squadra', giocatori });
   };
@@ -193,7 +195,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     const phase = sim.match[M.phase];
     if (phase === PHASE.PAUSE || phase === PHASE.WAVE) {
       seats[c.id] = {
-        chiave: c.chiave, nome: c.nome, ruolo: c.ruolo, until: performance.now() + posto, partita,
+        chiave: c.chiave, nome: c.nome, ruolo: c.ruolo, skin: c.skin, until: performance.now() + posto, partita,
         bytes: sim.playerBytes[c.id]!.slice(), stats: sim.stats.slice(c.id * STATS.length, (c.id + 1) * STATS.length),
       };
       sim.x.away(c.id);
@@ -241,9 +243,10 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         if (id < 0) { sendJson(ws, { t: 'pieno' }); ws.close(); return; }
         const nome = seat?.nome ?? (String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16) || `Collega ${id + 1}`);
         const ruolo = seat?.ruolo ?? (ruoli.has(m.ruolo) ? m.ruolo : squadra[id % squadra.length]!.id);
+        const skin = seat?.skin ?? (m.skin && skinIds.has(m.skin) ? m.skin : 'sandro');
         const out = new Uint8Array(SNAP_MAX);
         me = clients[id] = {
-          id, nome, ruolo, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'), heard: performance.now(),
+          id, nome, ruolo, skin, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'), heard: performance.now(),
           seqs: new Uint32Array(QUEUE), buttons: new Uint16Array(QUEUE), yaws: new Uint16Array(QUEUE), pitches: new Int16Array(QUEUE), views: new Uint32Array(QUEUE),
           head: 0, len: 0, lastQueued: 0, ack: 0, budget: BURST, msgs: 0, out, outView: new DataView(out.buffer),
         };
