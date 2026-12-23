@@ -57,6 +57,7 @@ pub fn join(w: &mut World, i: usize) {
 pub fn leave(w: &mut World, i: usize) {
     w.joined[i] = 0;
     w.players[i].alive = 0;
+    site::left(w, i);
     if w.joined.iter().all(|j| *j == 0) {
         w.m.phase = phase::IDLE;
         w.en.state = [st::FREE; MAX_ENEMIES];

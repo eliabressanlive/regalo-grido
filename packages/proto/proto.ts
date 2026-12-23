@@ -47,7 +47,7 @@ export type ClientJson =
 
 /** Campi della sede che stanno in un byte, con quante unità per secondo (0: valore intero). */
 const SITE8 = [
-  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.giftW + 1, S.inverter, S.doublePts].map((w) => [w, 0] as const), [S.giftT, 20] as const, [S.instaT, 4] as const,
+  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.inverter, S.doublePts].map((w) => [w, 0] as const), [S.giftT, 20] as const, [S.instaT, 4] as const,
   ...[0, 1, 2].flatMap((k) => [[S.trapT + k, 4], [S.trapWait + k, 2]] as const), ...[0, 1, 2, 3, 4, 5, 6].map((k) => [S.switchT + k, 4] as const),
 ];
 

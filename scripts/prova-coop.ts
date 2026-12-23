@@ -127,6 +127,24 @@ try {
   sim.players[F(d.id, P.y)] = 0; sim.playersU[F(d.id, P.floor)] = 0; sim.players[F(d.id, P.x)] = sim.players[F(c.id, P.x)]!; sim.players[F(d.id, P.z)] = sim.players[F(c.id, P.z)]!;
   ok('scala pagata a rate in due, sede e quote uguali per tutti');
 
+  // Il pacco: una sola arma, e solo per chi ha pagato. Il collega preme «usa» lì davanti e non succede niente.
+  const box = sim.map.gifts[sim.site[S.gift]!]!, arms = (i: number) => [sim.playersU[F(i, P.weapon)]!, sim.playersU[F(i, P.weapon + 1)]!], had = arms(b.id);
+  for (const x of [a, b]) { front(x.id, box.x + box.nx * 1.1, box.z + box.nz * 1.1, 0); sim.playersU[F(x.id, P.floor)] = box.floor; sim.players[F(x.id, P.y)] = box.floor * 4; }
+  a.buttons = BTN.USE;
+  await until('il pacco si apre per tutti', () => [a, b, c].every((x) => x.sim.site[S.giftState] === 2));
+  a.buttons = 0;
+  const prize = sim.site[S.giftW]!, saved = sim.playersU[F(b.id, P.kwh)]!;
+  assert.ok(prize > 0 && [a, b, c].every((x) => x.sim.site[S.giftW] === prize && x.sim.site[S.giftBy] === a.id), 'tutti vedono la stessa arma e di chi è');
+  for (let n = 0; n < 10; n++) { b.buttons = b.buttons ? 0 : BTN.USE; await sleep(60); }
+  b.buttons = 0;
+  assert.deepEqual([arms(b.id), sim.playersU[F(b.id, P.kwh)], sim.site[S.giftState]], [had, saved, 2], 'chi non ha pagato non prende e non spende');
+  a.buttons = BTN.USE;
+  await until('Ada prende la sua arma', () => arms(a.id).includes(prize));
+  a.buttons = 0;
+  assert.deepEqual([sim.site[S.giftState], sim.site[S.giftW]], [0, 0], 'presa l\'arma, il pacco si richiude');
+  for (const x of [a, b]) { sim.playersU[F(x.id, P.floor)] = 0; sim.players[F(x.id, P.y)] = 0; front(x.id, sim.players[F(c.id, P.x)]!, sim.players[F(c.id, P.z)]!, 0); }
+  ok('il pacco dà una sola arma, e solo a chi ha pagato');
+
   // Carla perde la rete e rientra con la chiave.
   sim.playersU[F(c.id, P.kwh)] = 1234;
   sim.playersU[F(c.id, P.mag)] = 4;

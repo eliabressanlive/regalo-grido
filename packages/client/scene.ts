@@ -758,7 +758,7 @@ export class View {
       }
     }
 
-    // Il pacco: chiuso respira, pagato sobbalza, poi si apre su due armi.
+    // Il pacco: chiuso respira, pagato sobbalza, poi si apre sull'arma di chi ha pagato.
     for (const m of this.#giftGuns) m.visible = false;
     for (const m of this.#giftBox) m.visible = false;
     const spot = map.gifts[site[S.gift]!];
@@ -778,12 +778,11 @@ export class View {
           m.visible = true;
         }
         light(cx, y + 0.95, cz, 0.16, 0.5, 0.05, 0.03);
-        if (state >= 2) for (let k = 0; k < 2; k++) {
-          const id = site[S.giftW + k]!, m = this.#giftGuns[id - 1], side = k - 0.5;
-          if (!m) continue;
-          m.visible = true;
-          m.position.set(spot.x + spot.nx * 0.36 - spot.nz * side, y + 1.22 + (this.#calm ? 0 : Math.sin(t * 2 + k) * 0.03), spot.z + spot.nz * 0.36 + spot.nx * side);
-          m.rotation.y = Math.atan2(spot.nx, spot.nz) + Math.PI / 2;
+        const gun = state >= 2 ? this.#giftGuns[site[S.giftW]! - 1] : undefined;
+        if (gun) {
+          gun.visible = true;
+          gun.position.set(spot.x + spot.nx * 0.36, y + 1.22 + (this.#calm ? 0 : Math.sin(t * 2) * 0.03), spot.z + spot.nz * 0.36);
+          gun.rotation.y = Math.atan2(spot.nx, spot.nz) + Math.PI / 2;
         }
       }
     } else u.uGift.value.w = 0;

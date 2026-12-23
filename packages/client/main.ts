@@ -949,9 +949,8 @@ function useText(): string {
     case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `${uk}: Palline esplosive (${config.gioco.granate.massime}), ${config.gioco.granate.costo} kWh` : '';
     case USE.GIFT: return `${uk}: apri il pacco, ${SEDE.pacco} kWh`;
     case USE.TAKE: {
-      const by = site[S.giftBy] === me;
-      if (site[S.giftState] === 2) return by ? `${uk}: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}` : `${mateName(site[S.giftBy]!)} sta scegliendo`;
-      return by ? 'L\'altra arma è per un collega' : `${uk}: prendi ${config.armi[site[S.giftW + k]! - 1]!.nome}`;
+      const arma = config.armi[site[S.giftW]! - 1]!.nome;
+      return site[S.giftBy] === me ? `${uk}: prendi ${arma}` : `${arma}: è di ${mateName(site[S.giftBy]!)}`;
     }
   }
   return '';

@@ -22,7 +22,10 @@ Il portone non c'entra: è solo il posto dove si gioca nei primi 25 secondi. Cli
 | Server fermato apposta per 0,7 e 1 s | 10 correzioni, la peggiore di 297 cm; restano 31 comandi in coda | nessuna; 2 in coda |
 | Partite con cadute e rialzi continui, 40 s | 236 correzioni, la peggiore di 228 cm (12 cadute, 11 rialzi) | nessuna (10 cadute, 9 rialzi) |
 
-Finché nessuno cade, il motore dà partite identiche a prima: 216 partite, 2,8 milioni di confronti. Alla caduta cambia solo lo slancio di chi cade (147 casi).
+Finché nessuno cade, il motore dà partite identiche a prima: 216 partite, 2,8 milioni di confronti. Alla caduta cambia solo lo slancio di chi cade (147 casi): in rete locale, correndo, si avanza ancora di circa mezzo metro.
+Passano `npm run check`, `npm run build`, `test:sim`, `test:rete`, `test:predizione` (3 giri), `test:browser`, `test:latenza`, `test:coop`, `test:vista`, `test:suoni` e `npm run bench` (nove limiti su nove). In 72 partite simulate l'ondata mediana con 1, 2, 4 e 6 giocatori è 7, 7, 9 e 10 (prima 7, 6, 9 e 10).
+
+- **Resta una quarta causa, rara e piccola, che c'era già.** Quando muore un Brinato che tocca chi gioca, il client lo toglie subito, mentre il server per qualche passo lo considera ancora lì. Con 32 Brinati addosso: 2 correzioni in 75 s, di 2,2 e 3,3 cm, ammorbidite sullo schermo. Provocandola apposta arriva a 9 cm (11 con la versione di prima); senza morti, nessuna.
 - **Resta aperto:** la prima di sei esecuzioni di `test:browser` è fallita su un altro controllo, 35 snapshot in 1,5 s dopo il ripiego su WebSocket quando ne servono più di 35. Sembra un rallentamento del PC, ma non è dimostrato.
 
 ## Prove del core: quattro da aggiornare, nessun difetto nel gioco (23/12/2026)

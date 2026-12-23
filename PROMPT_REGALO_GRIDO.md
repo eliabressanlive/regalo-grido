@@ -216,7 +216,7 @@ All'inizio è alimentata solo la partenza. Attivando il **Quadro generale** in s
 - È una cassa regalo, e si trova in **una stanza casuale diversa a ogni partita**. Il server la sceglie all'avvio con il seme della partita, con probabilità uguale tra 20 stanze: T1–T7, T9–T11, T14–T16, T18, T21, T22, P2, P5, P6, P7. Resta lì per tutta la partita.
 - Ogni stanza candidata ha un punto fisso già verificato, dove la cassa non blocca passaggi.
 - L'interfaccia non indica la posizione. La si scopre dal carillon, udibile entro 12 m, e dal bagliore rosso attraverso il vetro. Funziona anche senza corrente.
-- **Regalo segreto**: si paga e il pacco mostra **due** armi. Chi ha pagato ne sceglie una, l'altra resta 10 s a disposizione di un collega.
+- **Regalo segreto**: si paga e il pacco mostra **una** sola arma. La può prendere solo chi ha pagato, entro 10 s: agli altri non passa mai.
 
 ### Armi (massimo due a testa)
 

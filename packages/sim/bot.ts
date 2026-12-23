@@ -172,9 +172,9 @@ export class Bot {
     }
     const quiet = threat > 7 || sim.match[M.phase] === PHASE.PAUSE;
     if (this.#t % 15 === 0 || !quiet) this.#plan = quiet && mate < 0 ? this.#shop(x, z, floor) : null;
-    if (sim.site[S.giftState]! >= 2 && threat > 4) {
-      const g = map.gifts[sim.site[S.gift]!]!, mine = sim.site[S.giftBy] === this.#i;
-      if (mine === (sim.site[S.giftState] === 2) && Math.hypot(g.x - x, g.z - z) < 4) this.#plan = { x: g.x + g.nx * 1.1, z: g.z + g.nz * 1.1, floor: g.floor, use: USE.TAKE };
+    if (sim.site[S.giftState] === 2 && sim.site[S.giftBy] === this.#i && threat > 4) {
+      const g = map.gifts[sim.site[S.gift]!]!;
+      if (Math.hypot(g.x - x, g.z - z) < 4) this.#plan = { x: g.x + g.nx * 1.1, z: g.z + g.nz * 1.1, floor: g.floor, use: USE.TAKE };
     }
     if (mate >= 0 && threat > (far < 1.6 ? 1.7 : 3)) {
       const m = mate * PLAYER_WORDS;

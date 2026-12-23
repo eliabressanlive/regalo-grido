@@ -515,12 +515,12 @@ pub struct Site {
     /// 0 no, 1 in arrivo, 2 in corso.
     pub storm: u32,
     pub storm_t: f32,
-    /// Posto del pacco; 0 chiuso, 1 si apre, 2 aperto per chi ha pagato, 3 avanza un'arma per gli altri.
+    /// Posto del pacco; 0 chiuso, 1 si apre, 2 aperto: l'arma è solo di chi ha pagato (`gift_by`).
     pub gift: u32,
     pub gift_state: u32,
     pub gift_t: f32,
     pub gift_by: u32,
-    pub gift_w: [u32; 2],
+    pub gift_w: u32,
     /// Secondi rimasti e attesa prima di poterle riusare.
     pub trap_t: [f32; 3],
     pub trap_wait: [f32; 3],

@@ -56,10 +56,10 @@ export const PLAYER_WORDS = 51;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
-  trapT: 14, trapWait: 17, switchT: 20, litAt: 28, inverter: 36,
-  instaT: 37, doublePts: 38, dropsWave: 39, drops: 40,
+  trapT: 13, trapWait: 16, switchT: 19, litAt: 27, inverter: 35,
+  instaT: 36, doublePts: 37, dropsWave: 38, drops: 39,
 } as const;
-export const SITE_WORDS = 60;
+export const SITE_WORDS = 59;
 export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12 } as const;
 export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi'] as const;
 export const EVENT_WORDS = 6;

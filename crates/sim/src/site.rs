@@ -22,7 +22,7 @@ pub mod what {
     pub const BADGE: u32 = 5;
     pub const TRAP: u32 = 6;
     pub const GIFT: u32 = 8;
-    /// L'arma di sinistra o di destra nel pacco aperto.
+    /// L'arma nel pacco aperto.
     pub const TAKE: u32 = 9;
     pub const GRENADE: u32 = 10;
     pub const INVERTER: u32 = 11;
@@ -325,14 +325,7 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
         match w.site.gift_state {
             0 => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::GIFT, 0),
             1 => {}
-            _ => {
-                for k in 0..2 {
-                    if w.site.gift_w[k] != 0 {
-                        let side = k as f32 - 0.5;
-                        offer(g.x + g.nx * 0.3 - g.nz * side, g.z + g.nz * 0.3 + g.nx * side, g.floor, what::TAKE, k);
-                    }
-                }
-            }
+            _ => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::TAKE, 0),
         }
     }
     (best.1, best.2)
@@ -455,17 +448,14 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
             }
         }
         what::TAKE => {
-            // Prima sceglie chi ha pagato, poi l'altra arma tocca agli altri.
-            let mine = w.site.gift_by == i as u32;
-            if mine != (w.site.gift_state == 2) {
+            // Una sola arma, e la prende solo chi ha pagato.
+            if w.site.gift_by != i as u32 {
                 return;
             }
-            let id = w.site.gift_w[k];
+            let id = w.site.gift_w;
             give(w, p, id);
-            w.site.gift_w[k] = 0;
             w.event(ev::TAKE, i as u32, id, p.x, p.y + 1.2, p.z);
-            w.site.gift_state = if w.site.gift_state == 2 { 3 } else { 0 };
-            w.site.gift_t = c.gift_wait;
+            close_gift(w);
         }
         _ => {}
     }
@@ -488,24 +478,31 @@ fn rack(w: &mut World, i: usize, p: &mut Player, k: usize) {
     w.event(ev::BUY, i as u32, id, p.x, p.y + 1.2, p.z);
 }
 
-/// Due armi diverse, mai una che chi paga ha già.
+/// Un'arma a caso, mai una che chi paga ha già.
 fn roll(w: &mut World, p: &Player) {
-    w.site.gift_w = [0; 2];
-    for k in 0..2 {
-        let first = w.site.gift_w[0];
-        let weight = |w: &World, id: usize| if p.weapon.contains(&(id as u32)) || id as u32 == first { 0.0 } else { w.weapons[id].gift };
-        let total: f32 = (1..MAX_WEAPONS).map(|id| weight(w, id)).sum();
-        let mut left = w.rand() * total;
-        for id in 1..MAX_WEAPONS {
-            let g = weight(w, id);
-            if g > 0.0 {
-                w.site.gift_w[k] = id as u32;
-                left -= g;
-                if left < 0.0 {
-                    break;
-                }
+    let weight = |w: &World, id: usize| if p.weapon.contains(&(id as u32)) { 0.0 } else { w.weapons[id].gift };
+    let total: f32 = (1..MAX_WEAPONS).map(|id| weight(w, id)).sum();
+    let mut left = w.rand() * total;
+    for id in 1..MAX_WEAPONS {
+        let g = weight(w, id);
+        if g > 0.0 {
+            w.site.gift_w = id as u32;
+            left -= g;
+            if left < 0.0 {
+                break;
             }
         }
+    }
+}
+
+fn close_gift(w: &mut World) {
+    (w.site.gift_state, w.site.gift_w) = (0, 0);
+}
+
+/// Chi ha pagato lascia la partita: chi prende il suo posto non trova un'arma già pronta.
+pub fn left(w: &mut World, i: usize) {
+    if w.site.gift_state != 0 && w.site.gift_by == i as u32 {
+        close_gift(w);
     }
 }
 
@@ -696,11 +693,11 @@ pub fn tick(w: &mut World) {
     if w.site.gift_state != 0 {
         w.site.gift_t -= DT;
         if w.site.gift_t <= 0.0 {
-            let done = w.site.gift_state != 1;
-            w.site.gift_state = if done { 0 } else { 2 };
-            w.site.gift_t = w.cfg.gift_wait;
-            if done {
-                w.site.gift_w = [0; 2];
+            if w.site.gift_state == 1 {
+                w.site.gift_state = 2;
+                w.site.gift_t = w.cfg.gift_wait;
+            } else {
+                close_gift(w);
             }
         }
     }
@@ -1017,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn the_gift_offers_two_weapons_and_the_other_goes_to_a_mate() {
+    fn the_gift_holds_one_weapon_and_only_for_who_paid() {
         let mut w = two_floors();
         for id in 2..6 {
             w.weapons[id] = Weapon { gift: 1.0, ..w.weapons[1] };
@@ -1026,20 +1023,33 @@ mod tests {
         enemy::join(&mut w, 1);
         w.players[0].kwh = 1000;
         press(&mut w, 18.6, 12.0, -TAU / 4.0);
-        let [a, b] = w.site.gift_w;
+        let id = w.site.gift_w;
         assert_eq!((w.players[0].kwh, w.site.gift_state), (100, 1));
-        assert!(a != b && a > 1 && b > 1, "due armi diverse, mai quella che si ha: {a} {b}");
-        wait(&mut w, 1.6);
-        assert_eq!(w.site.gift_state, 2);
-        press(&mut w, 18.6, 11.5, -TAU / 4.0);
-        assert_eq!((w.players[0].weapon[1] == a || w.players[0].weapon[1] == b, w.site.gift_state), (true, 3));
-        press(&mut w, 18.6, 12.5, -TAU / 4.0);
-        assert_eq!(w.players[0].weapon[0], 1, "la seconda non è per chi ha già scelto");
-        let left = w.site.gift_w[0] + w.site.gift_w[1];
+        assert!(id > 1, "mai l'arma che si ha già: {id}");
         let mut mate = w.players[1];
-        (mate.x, mate.z, mate.yaw) = (18.6, if w.site.gift_w[0] != 0 { 11.5 } else { 12.5 }, 49152);
+        (mate.x, mate.z, mate.yaw, mate.kwh) = (18.6, 12.0, 49152, 5000);
+        for _ in 0..2 {
+            activate(&mut w, 1, &mut mate); // mentre si apre, e poi a pacco aperto
+            assert_eq!((mate.weapon, mate.kwh), ([1, 0], 5000), "un collega non prende né paga");
+            wait(&mut w, 1.6);
+        }
+        assert_eq!((w.site.gift_state, w.site.gift_w), (2, id));
+        press(&mut w, 18.6, 12.0, -TAU / 4.0);
+        assert_eq!((w.players[0].weapon, w.site.gift_state, w.site.gift_w), ([1, id], 0, 0), "una sola arma, poi si richiude");
+        assert_eq!(seen(&mut w, ev::TAKE), 1);
+
+        // Nessuno la prende: dopo l'attesa si richiude senza passare agli altri.
+        w.players[0].kwh = 900;
+        press(&mut w, 18.6, 12.0, -TAU / 4.0);
+        assert!(w.site.gift_w != 0 && !w.players[0].weapon.contains(&w.site.gift_w));
+        wait(&mut w, 1.6 + 10.1);
+        assert_eq!((w.site.gift_state, w.site.gift_w), (0, 0));
+
+        // Chi ha pagato se ne va: l'arma non resta per chi occupa il suo posto.
         activate(&mut w, 1, &mut mate);
-        assert_eq!((mate.weapon[1], w.site.gift_state), (left, 0));
+        assert_eq!((w.site.gift_state, w.site.gift_by), (1, 1));
+        enemy::leave(&mut w, 1);
+        assert_eq!((w.site.gift_state, w.site.gift_w), (0, 0));
     }
 
     #[test]
