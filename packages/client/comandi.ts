@@ -33,7 +33,7 @@ export const ACTIONS: readonly ActionDef[] = [
 
 export type Bindings = Record<ActionId, string>;
 
-export const RESERVED_CODES = new Set(['Escape', 'F3']);
+export const RESERVED_CODES = new Set(['Escape', 'F2', 'F3']);
 export const AIM_CANCEL_BTNS = BTN.SPRINT | BTN.RELOAD | BTN.SWAP | BTN.MELEE | BTN.GRENADE;
 
 export function defaultBindings(): Bindings {

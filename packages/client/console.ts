@@ -1,0 +1,108 @@
+// Console degli amministratori: riavvio, espulsioni e valori di gioco. Chi può usarla lo decide il server: qui ci sono solo i pulsanti.
+import type { ClientJson, RosterEntry } from '../proto/proto.ts';
+import type { Config } from '../sim/sim.ts';
+import { gruppi } from '../sim/valori.ts';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** Resta nella scheda: chi ricarica la pagina o perde la rete non deve ridigitarlo. */
+const KEY = 'regalo-grido-admin';
+
+export class Console {
+  readonly #send: (m: ClientJson) => void;
+  readonly #fields = new Map<string, HTMLInputElement>();
+  /** Valori dei file di configurazione: servono a mostrare che cosa è cambiato. */
+  readonly #initial = new Map<string, number>();
+  #tried = '';
+
+  constructor(cfg: Config, read: (id: string) => number, send: (m: ClientJson) => void, onClose: () => void) {
+    this.#send = send;
+    $('admin-valori').append(...gruppi(cfg).map((g) => {
+      const box = document.createElement('details'), title = document.createElement('summary');
+      title.textContent = g.nome;
+      box.append(title, ...g.valori.map((v) => {
+        const row = document.createElement('label'), name = document.createElement('span'), field = document.createElement('input');
+        row.className = 'admin-valore';
+        this.#initial.set(v.id, read(v.id));
+        name.textContent = v.nome;
+        name.title = `All'inizio: ${read(v.id).toLocaleString('it')}`;
+        Object.assign(field, { type: 'number', min: String(v.min), max: String(v.max), step: 'any', value: String(read(v.id)) });
+        field.addEventListener('change', () => {
+          if (Number.isFinite(field.valueAsNumber)) send({ t: 'valori', valori: { [v.id]: field.valueAsNumber } });
+          else field.value = String(read(v.id));
+        });
+        this.#fields.set(v.id, field);
+        row.append(name, field);
+        return row;
+      }));
+      return box;
+    }));
+    $<HTMLFormElement>('admin-accesso').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.#try($<HTMLInputElement>('admin-codice').value);
+    });
+    this.#twice($<HTMLButtonElement>('admin-riavvia'), 'Riavvio per tutti?', () => { send({ t: 'riavvia' }); onClose(); });
+    $('admin-ripristina').addEventListener('click', () => send({ t: 'valori', valori: null }));
+    $('admin-chiudi').addEventListener('click', onClose);
+  }
+
+  #try(codice: string): void {
+    this.#tried = codice;
+    this.#send({ t: 'admin', codice });
+  }
+
+  /** Il collegamento è nuovo: chi era amministratore lo ridiventa da solo. */
+  welcome(): void {
+    this.#unlock(false);
+    const known = sessionStorage.getItem(KEY);
+    if (known) this.#try(known);
+  }
+
+  answer(ok: boolean): void {
+    if (ok) sessionStorage.setItem(KEY, this.#tried); else sessionStorage.removeItem(KEY);
+    $('admin-esito').textContent = ok ? '' : 'Codice sbagliato: è quello scritto nel terminale di chi ospita.';
+    this.#unlock(ok);
+  }
+
+  #unlock(on: boolean): void {
+    $('admin-accesso').hidden = on;
+    $('admin-comandi').hidden = !on;
+  }
+
+  /** I valori in vigore, appena arrivati dal server. */
+  values(now: Record<string, number>): void {
+    for (const [id, field] of this.#fields) {
+      field.value = String(+now[id]!.toFixed(3));
+      field.classList.toggle('cambiato', now[id] !== this.#initial.get(id));
+    }
+  }
+
+  roster(list: RosterEntry[], me: number): void {
+    const others = list.filter((g) => g.id !== me);
+    $('admin-squadra').replaceChildren(...others.map((g) => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn-secondario';
+      b.textContent = 'Caccia';
+      b.disabled = g.via === true; // è già fuori: il posto si libera da solo
+      this.#twice(b, `Cacciare ${g.nome}?`, () => this.#send({ t: 'caccia', id: g.id }));
+      li.append(g.via ? `${g.nome} (scollegato)` : g.nome, b);
+      return li;
+    }));
+    $('admin-soli').hidden = others.length > 0;
+  }
+
+  /** Cose che non si annullano: il primo clic chiede conferma, il secondo fa. */
+  #twice(b: HTMLButtonElement, ask: string, run: () => void): void {
+    const label = b.textContent;
+    let sure = false, timer = 0;
+    const calm = () => { sure = false; b.textContent = label; b.classList.remove('conferma'); };
+    b.addEventListener('click', () => {
+      clearTimeout(timer);
+      if (sure) { calm(); run(); return; }
+      sure = true;
+      b.textContent = ask;
+      b.classList.add('conferma');
+      timer = window.setTimeout(calm, 4000);
+    });
+  }
+}

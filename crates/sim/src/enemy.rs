@@ -44,6 +44,7 @@ fn spawn_player(w: &mut World, i: usize, fresh: bool) {
 }
 
 pub fn join(w: &mut World, i: usize) {
+    site::left(w, i); // il pacco aperto era di chi c'era prima in questo posto
     w.joined[i] = 1;
     // SAFETY: come sopra.
     w.stats[i] = unsafe { std::mem::zeroed() };
@@ -160,7 +161,11 @@ pub fn remember(w: &mut World) {
 }
 
 fn heal(w: &mut World) {
-    for p in w.players.iter_mut().filter(|p| p.alive == life::UP && p.hp < w.cfg.hp) {
+    for p in w.players.iter_mut().filter(|p| p.alive == life::UP) {
+        p.hp = p.hp.min(w.cfg.hp); // un amministratore può averla abbassata
+        if p.hp == w.cfg.hp {
+            continue;
+        }
         p.heal -= DT;
         if p.heal <= 0.0 {
             p.hp = (p.hp + w.cfg.heal_rate * DT).min(w.cfg.hp);
@@ -559,7 +564,7 @@ fn think(w: &mut World, e: usize) {
                             for p_idx in 0..MAX_PLAYERS {
                                 let p = w.players[p_idx];
                                 if p.alive == life::UP && (p.y - y).abs() < site::SAME && (p.x - x).hypot(p.z - z) < reach {
-                                    strike_dmg(w, p_idx, x, z, 55.0);
+                                    strike_dmg(w, p_idx, x, z, c.hit * 1.375);
                                 }
                             }
                             w.en.state[e] = st::RECOVER;
@@ -567,7 +572,7 @@ fn think(w: &mut World, e: usize) {
                         }
                         kind::FOLATA => {
                             if dx.hypot(dz) < c.reach * 0.9 && (w.players[i].y - y).abs() < site::SAME && w.players[i].alive == life::UP {
-                                strike_dmg(w, i, x, z, 28.0);
+                                strike_dmg(w, i, x, z, c.hit * 0.7);
                             }
                             w.en.state[e] = st::RECOVER;
                             w.en.timer[e] = 0.55;
@@ -592,7 +597,7 @@ fn think(w: &mut World, e: usize) {
             drive(w, e, -sy * spd, -cy * spd, 12.0);
             if w.en.lunge_hit[e] == 0 {
                 if let Some(p_idx) = near_player(w, w.en.x[e], y, w.en.z[e], 1.25) {
-                    strike_dmg(w, p_idx, w.en.x[e], w.en.z[e], 28.0);
+                    strike_dmg(w, p_idx, w.en.x[e], w.en.z[e], c.hit * 0.7);
                     w.en.lunge_hit[e] = 1;
                     w.en.state[e] = st::RECOVER;
                     w.en.timer[e] = 0.65;

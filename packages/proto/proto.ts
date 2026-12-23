@@ -24,6 +24,8 @@ const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean }
 /** Chiusura del WebSocket: il posto è passato a un'altra scheda con la stessa chiave, non bisogna riprovare. */
 export const MOVED = 4001;
+/** Chiusura del WebSocket: cacciato da un amministratore. */
+export const KICKED = 4002;
 /** Condizione di un compagno nello snapshot. */
 export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32 } as const;
 export interface Summary { ondata: number; righe: { id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number; pannelli: number; rialzi: number; spesi: number }[] }
@@ -34,13 +36,23 @@ export type ServerJson =
   | { t: 'squadra'; giocatori: RosterEntry[] }
   | { t: 'pieno' }
   | ({ t: 'fine' } & Summary)
-  | { t: 'via' }
+  /** Comincia una partita; `riavvio`: l'ha voluto un amministratore. */
+  | { t: 'via'; riavvio?: boolean }
+  | { t: 'admin'; ok: boolean }
+  /** Tutti i valori modificabili, con quello che vale adesso: vedi sim/valori.ts. */
+  | { t: 'valori'; valori: Record<string, number> }
   | { t: 'sdp'; sdp: string; tipo: string }
   | { t: 'ice'; c: string; mid: string };
 
 export type ClientJson =
   | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string }
   | { t: 'rigioca' }
+  | { t: 'admin'; codice: string }
+  /** Questi tre valgono solo per chi ha dato il codice giusto. */
+  | { t: 'riavvia' }
+  | { t: 'caccia'; id: number }
+  /** `null`: tutto come nei file di configurazione. */
+  | { t: 'valori'; valori: Record<string, number> | null }
   | { t: 'sdp'; sdp: string; tipo: string }
   | { t: 'ice'; c: string; mid: string }
   | { t: 'senza-rtc' };
@@ -127,7 +139,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
       | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0));
     v.setUint8(o + 9, u[b + P.weapon + slot]!);
-    v.setUint8(o + 10, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!)); // a terra: secondi rimasti
+    v.setUint8(o + 10, Math.min(255, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!))); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
     v.setUint16(o + 13, q(f[b + P.y]!), true);
     o += OTHER_BYTES;

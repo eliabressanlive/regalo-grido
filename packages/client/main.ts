@@ -1,6 +1,6 @@
 import { BTN, DROP, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
-import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import {
@@ -8,6 +8,7 @@ import {
   rebindAction, resolveButtons, sanitizeBindings, shortKeyLabel, wheelAction,
   type ActionId, type Bindings,
 } from './comandi.ts';
+import { Console } from './console.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Net } from './net.ts';
@@ -102,7 +103,7 @@ const renderSummary = () => {
     [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
     [shortKeyLabel(k.usa), 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
     [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
-    ['Esc, F3', 'pausa, misure'],
+    ['Esc, F2, F3', 'pausa, console amministratore, misure'],
   ];
   $('riepilogo-comandi').replaceChildren(...rows.flatMap(([key, desc]) => {
     const dt = document.createElement('dt'); dt.textContent = key;
@@ -133,7 +134,7 @@ const renderControlsList = () => {
 
 const applyRebind = (code: string) => {
   if (!listening) return;
-  if (code === 'F3') { $('comandi-nota').textContent = 'F3 è riservato alle misure'; return; }
+  if (code === 'F2' || code === 'F3') { $('comandi-nota').textContent = 'F2 e F3 sono riservati a console e misure'; return; }
   opt.keys = rebindAction(opt.keys, listening, code);
   codeMap = buildCodeMap(opt.keys);
   listening = null;
@@ -239,6 +240,18 @@ if (seat && !visita) {
 }
 
 let net: Net | null = null;
+const admin = new Console(config, (id) => sim.tune(id), (m) => net?.json(m), () => showConsole(false));
+/** Aperta sopra la partita, che non si ferma: chi la usa intanto è fermo. */
+function showConsole(on: boolean): void {
+  if (visita || (on && me < 0)) return;
+  $('console').hidden = !on;
+  if (on) {
+    document.exitPointerLock();
+    $('pausa').hidden = true;
+    ($('admin-accesso').hidden ? $('admin-chiudi') : $('admin-codice')).focus();
+  } else if ($('fine').hidden) { $('pausa').hidden = false; void lock(); }
+}
+$('apri-console').addEventListener('click', () => showConsole(true));
 let lostAt = 0; // quando è caduto il collegamento, 0 se c'è
 let me = -1;
 let base = 0; // dove comincia il mio giocatore nella memoria del core
@@ -267,7 +280,7 @@ function start(id: number, look?: number): void {
   hud.show('perso', false);
   $('ingresso').hidden = true;
   $('gioco').hidden = false;
-  if (document.pointerLockElement !== canvas && $('fine').hidden) $('pausa').hidden = false;
+  if (document.pointerLockElement !== canvas && $('fine').hidden && $('console').hidden) $('pausa').hidden = false;
 }
 
 function connect(): void {
@@ -280,10 +293,18 @@ function connect(): void {
       sessionStorage.setItem(SEAT, JSON.stringify(seat));
       if (m.yaw === undefined) hud.show('fine', false); // posto nuovo: il riepilogo di prima non c'entra più
       start(m.id, m.yaw);
+      admin.welcome();
       if (m.yaw !== undefined) hud.note('Di nuovo con la squadra');
-    } else if (m.t === 'squadra') roster(m.giocatori);
+    } else if (m.t === 'squadra') { roster(m.giocatori); admin.roster(m.giocatori, me); }
+    else if (m.t === 'admin') admin.answer(m.ok);
+    else if (m.t === 'valori') { for (const [id, v] of Object.entries(m.valori)) sim.tune(id, v); admin.values(m.valori); }
     else if (m.t === 'fine') { document.exitPointerLock(); hud.show('pausa', false); hud.summary(m, me); }
-    else if (m.t === 'via') { view.refresh(); hud.show('fine', false); $('pausa').hidden = document.pointerLockElement === canvas; }
+    else if (m.t === 'via') {
+      view.refresh();
+      hud.show('fine', false);
+      $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
+      if (m.riavvio) hud.note('Un amministratore ha riavviato la partita', 4);
+    }
     else if (m.t === 'pieno') {
       $('messaggio').textContent = 'La squadra è al completo: siete già in sei.';
       if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la squadra è al completo.');
@@ -297,10 +318,12 @@ function connect(): void {
     net = null;
     if (me < 0) { $('messaggio').textContent = 'Il server non risponde.'; return; }
     lostAt ||= performance.now();
+    $('console').hidden = true;
     buttons = 0;
-    hud.text('perso', code === MOVED ? 'Stai giocando in un\'altra scheda: questa si ferma qui.' : 'Collegamento perso. Provo a rientrare…');
+    hud.text('perso', code === MOVED ? 'Stai giocando in un\'altra scheda: questa si ferma qui.' : code === KICKED ? 'Un amministratore ti ha tolto dalla partita. Per rientrare ricarica la pagina.' : 'Collegamento perso. Provo a rientrare…');
     hud.show('perso', true);
-    if (code === MOVED) { document.exitPointerLock(); return; }
+    if (code === KICKED) { seat = null; sessionStorage.removeItem(SEAT); }
+    if (code === MOVED || code === KICKED) { document.exitPointerLock(); return; }
     setTimeout(connect, 1000);
   };
   n.hello(nome, ruolo, skin, params.get('trasporto') !== 'ws', seat?.chiave);
@@ -319,6 +342,7 @@ $<HTMLFormElement>('ingresso').addEventListener('submit', (e) => {
 $('rigioca').addEventListener('click', () => { net?.json({ t: 'rigioca' }); void lock(); });
 
 function roster(list: RosterEntry[]): void {
+  names.length = 0; // chi è uscito non ha più la sua riga
   $('squadra').replaceChildren(...list.map((g) => {
     const r = config.squadra.find((s) => s.id === g.ruolo);
     const sk = g.skin ?? 'sandro';
@@ -396,6 +420,8 @@ addEventListener('auxclick', (e) => {
 addEventListener('keydown', (e) => {
   if (listening) return;
   if (e.code === 'Escape' && !$('comandi-modale').hidden) { e.preventDefault(); closeLobbyControls(); return; }
+  if (e.code === 'F2') { e.preventDefault(); showConsole($('console').hidden === true); return; }
+  if (e.code === 'Escape' && !$('console').hidden) { e.preventDefault(); showConsole(false); return; }
   if (e.code === 'F3') { e.preventDefault(); $('misure').hidden = !$('misure').hidden; return; }
   const btn = codeMap.get(e.code);
   // In pausa la barra spaziatrice deve ancora premere i pulsanti.
@@ -451,7 +477,7 @@ canvas.addEventListener('click', () => void lock());
 $('riprendi').addEventListener('click', () => void lock());
 document.addEventListener('pointerlockchange', () => {
   if (!locked()) { buttons = 0; aimToggled = false; }
-  if (me >= 0 && $('fine').hidden) $('pausa').hidden = locked();
+  if (me >= 0 && $('fine').hidden) $('pausa').hidden = locked() || !$('console').hidden;
   $('pausa-titolo').textContent = 'In pausa';
   $('riprendi').textContent = 'Riprendi';
 });

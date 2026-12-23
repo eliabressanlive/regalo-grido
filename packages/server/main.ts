@@ -8,8 +8,9 @@ const udpPort = Number(process.env.UDP_PORT ?? 8081);
 // Chi ospita ha anche altri programmi aperti: così la simulazione non aspetta il suo turno.
 try { setPriority(constants.priority.PRIORITY_ABOVE_NORMAL); } catch { /* si gioca lo stesso */ }
 
+let codice: string;
 try {
-  await startServer({ port, udpPort });
+  ({ codice } = await startServer({ port, udpPort }));
 } catch (e) {
   const err = e as NodeJS.ErrnoException;
   console.error(err.code === 'EADDRINUSE'
@@ -29,5 +30,6 @@ console.log('\nREGALO-GRIDO: server acceso. Indirizzi da dare ai colleghi:\n');
 for (const a of found) {
   console.log(`  http://${a.address}:${port}   ${a.name}${virtual.test(a.name) ? '  (rete virtuale)' : ''}`);
 }
+console.log(`\nCodice amministratore: ${codice.slice(0, 4)}-${codice.slice(4)}   (in partita F2: riavvia, caccia, cambia i valori. Non darlo a tutti.)`);
 console.log(`\nPorte usate: TCP ${port}, UDP ${udpPort}. Ctrl+C per spegnere.\n`);
 if (found[0]) qrcode.generate(`http://${found[0].address}:${port}`, { small: true });

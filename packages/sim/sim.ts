@@ -77,6 +77,8 @@ const CFG = {
     'badgeSicurezza', 'badgeStraordinari', 'badgeManutentore', 'badgeContatori', 'rialzoRapido', 'ricaricaRapida', 'montaggioRapido', 'pannelloDuro'],
   granate: ['iniziali', 'massime', 'perOndata', 'costo', 'miccia', 'velocita', 'raggio', 'danno', 'raggioGiocatore', 'dannoGiocatore', 'tempoLancio'],
 } as const;
+/** Le stesse voci in fila, com'è fatta `Cfg` nel core. */
+const CFG_AT = Object.entries(CFG).flatMap(([part, keys]) => keys.map((k) => `${part}.${k}`));
 const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira', 'apertura', 'cadenza', 'caricatore', 'riserva',
   'ricarica', 'automatica', 'gittata', 'spinta', 'costo', 'costoMunizioni', 'rinculo',
   'raffica', 'tempoRaffica', 'perfora', 'inchioda', 'cono', 'rallenta', 'solare', 'pacco',
@@ -118,6 +120,9 @@ export class Sim {
   /** Numero dell'arma di ogni rastrelliera. */
   readonly weaponIds: number[];
   readonly x: Exports;
+  readonly #cfg: Config;
+  readonly #values: Float32Array;
+  readonly #arms: Float32Array;
   readonly #base: number;
   readonly #off: Record<Field, number>;
 
@@ -154,6 +159,7 @@ export class Sim {
 
   private constructor(x: Exports, cfg: Config, visita: boolean) {
     this.x = x;
+    this.#cfg = cfg;
     this.#base = x.world_ptr();
     this.#off = Object.fromEntries(FIELDS.map((f, i) => [f, x.offset(i)])) as Record<Field, number>;
     const o = this.#off;
@@ -167,8 +173,9 @@ export class Sim {
     // Configurazione.
     const values = (Object.keys(CFG) as (keyof typeof CFG)[]).flatMap((s) => CFG[s].map((k) => number((cfg.gioco[s] as Record<string, number>)[k], `${s}.${k}`)));
     if (values.length * 4 !== o.weapons - o.cfg) throw new Error('Cfg: sim.wasm e sim.ts non sono allineati');
-    f('cfg', values.length).set(values);
-    const weapons = f('weapons', WEAPON.length * 16);
+    this.#values = f('cfg', values.length);
+    this.#values.set(values);
+    const weapons = this.#arms = f('weapons', WEAPON.length * 16);
     cfg.armi.forEach((a, i) => WEAPON.forEach((k, j) => { weapons[(i + 1) * WEAPON.length + j] = number(a[k], `${a.id}.${k}`); }));
 
     // Mappa.
@@ -237,6 +244,23 @@ export class Sim {
   static async load(wasm: BufferSource, cfg: Config, visita = false): Promise<Sim> {
     const { instance } = await WebAssembly.instantiate(wasm, {});
     return new Sim(instance.exports as unknown as Exports, cfg, visita);
+  }
+
+  /**
+   * Un valore di gioco: `gioco.<parte>.<nome>` o `armi.<arma>.<nome>`. Con `v` lo cambia, nel core e nella configurazione.
+   * Server e client devono cambiarlo tutti e due, o la predizione sbaglia.
+   */
+  tune(id: string, v?: number): number {
+    const [where, part, key] = id.split('.') as [string, string, string];
+    const arm = where === 'armi' ? this.weapons.findIndex((w) => w.id === part) : -1;
+    const from = (arm >= 0 ? this.weapons[arm] : where === 'gioco' ? this.#cfg.gioco[part as keyof GameCfg] : undefined) as Record<string, number> | undefined;
+    if (typeof from?.[key] !== 'number') throw new Error(`valore sconosciuto: ${id}`);
+    if (v !== undefined) {
+      from[key] = v;
+      if (arm >= 0) this.#arms[(arm + 1) * WEAPON.length + WEAPON.indexOf(key as (typeof WEAPON)[number])] = v;
+      else this.#values[CFG_AT.indexOf(`${part}.${key}`)] = v;
+    }
+    return from[key];
   }
 
   /** Scrive un comando. `yaw` e `pitch` sono già interi, `view` è l'istante mostrato (tick × 16). */

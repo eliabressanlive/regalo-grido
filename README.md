@@ -22,13 +22,19 @@ Per cambiare porte: `$env:PORT=8090; $env:UDP_PORT=8091; npm start`.
 | Mouse sinistro, destro | Sparare, mirare |
 | F | Riparare o rialzare un collega (tenere premuto), comprare, aprire, accendere |
 | R, V, Q o rotella | Ricaricare, colpo di torcia, cambiare arma |
-| Esc, F3 | Pausa e opzioni, misure |
+| Esc, F2, F3 | Pausa e opzioni, console amministratore, misure |
 
 La partita parte quando entra il primo giocatore. Per girare tutta la sede senza nemici: `http://<indirizzo>:8080/?visita`.
 
 **Se un collega non riesce a entrare:** consenti Node.js nel firewall di Windows per il tipo di rete in uso, usa l'indirizzo della stessa rete del collega e prova con il cavo. Molte Wi-Fi aziendali, soprattutto quelle per ospiti, impediscono ai dispositivi di vedersi.
 
 **Se cade la rete:** il gioco riprova da solo e il posto resta riservato per 60 secondi. Ricaricando la pagina basta premere «Rientra».
+
+## Console amministratore
+
+All'avvio il server stampa nel terminale un codice, nuovo ogni volta. In partita si preme F2 (o il pulsante nel menu di pausa) e si inserisce il codice: da lì si riavvia la partita, si caccia un giocatore e si cambiano danno delle armi, salute e velocità dei Brinati, ondate, giocatori ed energia. Le modifiche valgono subito per tutti e finché il server resta acceso; «Rimetti i valori iniziali» torna a quelli dei file.
+
+Chi non ha il codice non può fare niente: lo controlla il server, a ogni comando. Chi viene cacciato può rientrare come nuovo giocatore ricaricando la pagina. L'elenco dei valori e i loro limiti stanno in `packages/sim/valori.ts`.
 
 ## Cambiare le regole
 
@@ -43,7 +49,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, kWh
 | `npm run sim` | Mappa chiusa, stanze raggiungibili, pacco, lucernari, sagome e partite con bot. Per eseguirne una parte: `node scripts/prova-partite.ts 20 mappa`, `pacco`, `pressione`, `1`, `2`, `4` o `6` |
 | `npm run bench` | 32 Brinati a 1080p. Fallisce se supera i budget. Da eseguire da solo |
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
-| `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita |
+| `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita, pacco, console amministratore |
 | `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |
 | `npm run test:browser` | Chrome ed Edge dall'IP locale, pagina ricaricata, ripiego su WebSocket |
 | `npm run test:predizione` | Chrome ed Edge nell'atrio mentre entrano i Brinati: nessuno scarto dal server oltre 2 cm. Da eseguire da solo; `-- 12` per 12 giri |

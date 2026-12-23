@@ -1,5 +1,5 @@
 // Server autoritativo: esegue lo stesso WASM del client e non si fida di ciò che riceve.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -8,7 +8,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
 import { M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TICK_HZ } from '../sim/sim.ts';
 import { Bot } from '../sim/bot.ts';
-import { CMD_BYTES, INPUT_HEAD, MOVED, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type RosterEntry, type ServerJson } from '../proto/proto.ts';
+import { gruppi } from '../sim/valori.ts';
+import { CMD_BYTES, INPUT_HEAD, KICKED, MOVED, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type RosterEntry, type ServerJson } from '../proto/proto.ts';
 import { loadConfig, ROOT } from './config.ts';
 
 const STEP_MS = 1000 / TICK_HZ;
@@ -44,6 +45,8 @@ interface Client {
   views: Uint32Array;
   head: number;
   len: number;
+  /** Ha dato il codice degli amministratori in questo collegamento. */
+  admin: boolean;
   lastQueued: number;
   ack: number;
   budget: number;
@@ -51,6 +54,9 @@ interface Client {
   out: Uint8Array;
   outView: DataView;
 }
+
+/** Senza lettere e cifre che si confondono a voce o a mano. */
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, due armi, nessun danno; `aperta`: tutta la sede, con tre zone accese. */
 export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number; aperta?: boolean; arma?: string }; posto?: number }
@@ -76,6 +82,11 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
   for (const f of ['superfici', 'effetti', 'brinati', 'skin', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli', 'menu-testata', 'menu-brina', 'menu-fine']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
   for (const f of ['armi.bin', 'suoni.bin', 'brinati.bin', 'skin.bin', 'stanze.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
   for (const f of packed) files.get(f)![1] = gzipSync(files.get(f)![1], { level: 6 });
+
+  // Il codice degli amministratori nasce qui e si legge solo nel terminale di chi ospita.
+  const codice = Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+  const knobs = gruppi(cfg).flatMap((g) => g.valori), initial = new Map(knobs.map((k) => [k.id, sim.tune(k.id)]));
+  const valori = (): ServerJson => ({ t: 'valori', valori: Object.fromEntries(knobs.map((k) => [k.id, sim.tune(k.id)])) });
 
   const clients: (Client | null)[] = Array(MAX_PLAYERS).fill(null);
   const bots: (Bot | null)[] = Array(MAX_PLAYERS).fill(null);
@@ -204,6 +215,24 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     roster();
   }
 
+  /** Cacciato: niente posto tenuto da parte, deve entrare di nuovo come chiunque altro. */
+  function kick(c: Client): void {
+    closeRtc(c);
+    c.ws.close(KICKED);
+    clients[c.id] = null;
+    vacate(c.id);
+    roster();
+  }
+
+  /** Cambia i valori di gioco per tutti. Nomi sconosciuti e cose che non sono numeri si ignorano, il resto sta nei limiti. */
+  function tune(wanted: Record<string, unknown> | null): void {
+    for (const k of knobs) {
+      const v = wanted === null ? initial.get(k.id)! : Object.hasOwn(wanted, k.id) ? wanted[k.id] : undefined;
+      if (typeof v === 'number' && Number.isFinite(v)) sim.tune(k.id, Math.max(k.min, Math.min(k.max, k.passo >= 1 ? Math.round(v) : v)));
+    }
+    for (const c of clients) if (c) sendJson(c.ws, valori());
+  }
+
   /** Il posto torna libero. Se non resta nessuno, nemmeno in attesa, la partita finisce qui. */
   function vacate(id: number): void {
     seats[id] = null;
@@ -249,10 +278,11 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         me = clients[id] = {
           id, nome, ruolo, skin, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'), heard: performance.now(),
           seqs: new Uint32Array(QUEUE), buttons: new Uint16Array(QUEUE), yaws: new Uint16Array(QUEUE), pitches: new Int16Array(QUEUE), views: new Uint32Array(QUEUE),
-          head: 0, len: 0, lastQueued: 0, ack: 0, budget: BURST, msgs: 0, out, outView: new DataView(out.buffer),
+          head: 0, len: 0, admin: false, lastQueued: 0, ack: 0, budget: BURST, msgs: 0, out, outView: new DataView(out.buffer),
         };
         if (seat) restore(id, seat);
         const yaw = seat ? (sim.playersU[id * PLAYER_WORDS + P.yaw]! / 65536) * TAU : undefined;
+        sendJson(ws, valori()); // prima di tutto: la predizione parte già con quelli giusti
         sendJson(ws, { t: 'benvenuto', id, chiave: me.chiave, yaw });
         if (!seat) enter(id);
         roster();
@@ -268,6 +298,16 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         begin();
       } else if (me && m.t === 'senza-rtc') {
         closeRtc(me);
+      } else if (me && m.t === 'admin') {
+        me.admin = String(m.codice).toUpperCase().replace(/[^A-Z0-9]/g, '') === codice;
+        sendJson(ws, { t: 'admin', ok: me.admin });
+      } else if (me?.admin && m.t === 'riavvia') {
+        begin(true);
+      } else if (me?.admin && m.t === 'caccia') {
+        const c = clients.find((k) => k?.id === m.id);
+        if (c && c !== me) kick(c);
+      } else if (me?.admin && m.t === 'valori' && (m.valori === null || typeof m.valori === 'object')) {
+        tune(m.valori);
       }
     });
     ws.on('close', () => {
@@ -276,7 +316,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     });
   });
 
-  function begin(): void {
+  function begin(riavvio = false): void {
     announced = false;
     partita++;
     sim.x.start_match((Math.random() * 0xffffffff) >>> 0);
@@ -286,7 +326,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       const id = prova.arma ? cfg.armi.findIndex((a) => a.id === prova.arma) + 1 : 2, { caricatore, riserva } = cfg.armi[id - 1]!;
       for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU.set([id, sim.playersU[i * PLAYER_WORDS + P.mag]!, caricatore, sim.playersU[i * PLAYER_WORDS + P.reserve]!, riserva], i * PLAYER_WORDS + P.weapon + 1);
     }
-    for (const c of clients) if (c) sendJson(c.ws, { t: 'via' });
+    for (const c of clients) if (c) sendJson(c.ws, { t: 'via', riavvio });
   }
 
   /** Il primo che entra fa partire la partita; gli altri si aggiungono. */
@@ -395,6 +435,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
 
   return {
     stats,
+    codice,
     /** Solo per le prove: lo stato vero della partita. */
     sim,
     close(): void {

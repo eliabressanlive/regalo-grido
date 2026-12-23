@@ -6,7 +6,7 @@ import ndc from 'node-datachannel';
 import { readFileSync } from 'node:fs';
 import { BTN, LIFE, M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
 import { loadConfig } from '../packages/server/config.ts';
-import { CMD_BYTES, INPUT_HEAD, MATE, MOVED, MSG, PLAYER_BYTES, SnapRing, type RosterEntry, type ServerJson, type Summary } from '../packages/proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, SnapRing, type ClientJson, type RosterEntry, type ServerJson, type Summary } from '../packages/proto/proto.ts';
 import { startServer } from '../packages/server/server.ts';
 
 setPriority(constants.priority.PRIORITY_ABOVE_NORMAL);
@@ -29,6 +29,8 @@ class Mate {
   snaps = 0;
   roster: RosterEntry[] = [];
   end: Summary | null = null;
+  admin: boolean | null = null;
+  restarts = 0;
   ring = new SnapRing();
   own = new Uint8Array(PLAYER_BYTES);
   f = new Float32Array(this.own.buffer);
@@ -36,7 +38,7 @@ class Mate {
   ws!: WebSocket;
   #timer!: NodeJS.Timeout;
   async join(nome: string, chiave?: string, autoPong = true, skin = 'sandro'): Promise<this> {
-    this.sim = await Sim.load(wasm, cfg);
+    this.sim = await Sim.load(wasm, loadConfig()); // ognuno il suo: un amministratore può cambiare i valori
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { autoPong } as object);
     this.ws.on('error', () => {});
     this.ws.on('close', (code) => { this.closed = code; clearInterval(this.#timer); });
@@ -49,6 +51,9 @@ class Mate {
       if (m.t === 'squadra') this.roster = m.giocatori;
       if (m.t === 'fine') this.end = m;
       if (m.t === 'pieno') this.full = true;
+      if (m.t === 'admin') this.admin = m.ok;
+      if (m.t === 'via' && m.riavvio) this.restarts++;
+      if (m.t === 'valori') for (const [id, v] of Object.entries(m.valori)) this.sim.tune(id, v);
     });
     await until(`${nome} entra`, () => this.id >= 0 || this.full);
     if (autoPong) this.#timer = setInterval(() => this.#input(), 16);
@@ -64,6 +69,7 @@ class Mate {
     b.writeUInt16LE(16_384, INPUT_HEAD + 2);
     this.ws.send(b);
   }
+  say(m: ClientJson): void { this.ws.send(JSON.stringify(m)); }
   /** La rete cade di colpo: nessun saluto. */
   cut(): void { this.ws.terminate(); }
 }
@@ -202,7 +208,39 @@ try {
   const last = await new Mate().join('Ultimo');
   await until('riepilogo anche per chi arriva dopo', () => last.end !== null);
   ok('fine partita con rialzi e kWh spesi');
-  for (const x of [a2, g, last]) x.cut();
+
+  // Console degli amministratori: il server ascolta solo chi ha dato il codice.
+  const DMG = 'armi.fusibile.danno', HP = 'gioco.giocatore.vita', all = [a2, g, last];
+  g.say({ t: 'riavvia' });
+  g.say({ t: 'valori', valori: { [DMG]: 999 } });
+  g.say({ t: 'caccia', id: a2.id });
+  g.say({ t: 'admin', codice: 'AAAA-AAAA' });
+  await until('il codice sbagliato viene rifiutato', () => g.admin === false);
+  assert.deepEqual([sim.match[M.phase], sim.tune(DMG), a2.closed, g.restarts], [PHASE.OVER, 30, 0, 0], 'senza codice non si comanda niente');
+  a2.say({ t: 'admin', codice: `${server.codice.slice(0, 4)}-${server.codice.slice(4)}`.toLowerCase() });
+  await until('il codice giusto viene accettato', () => a2.admin === true);
+  a2.say({ t: 'valori', valori: { [DMG]: 77, [HP]: 1e9, 'gioco.giocatore.raggio': 3, 'armi.abete.danno': 'tanto' as unknown as number, '__proto__.x.y': 1 } });
+  await until('tutti hanno il danno nuovo', () => all.every((x) => x.sim.tune(DMG) === 77));
+  assert.deepEqual([sim.tune(DMG), sim.tune(HP), sim.tune('gioco.giocatore.raggio'), sim.tune('armi.abete.danno')], [77, 1000, 0.35, 85], 'limiti rispettati, il resto non si tocca');
+  assert.ok(all.every((x) => x.sim.tune(HP) === 1000), 'server e client devono avere gli stessi valori');
+  a2.say({ t: 'riavvia' });
+  await until('la partita ricomincia per tutti', () => all.every((x) => x.restarts === 1));
+  await until('di nuovo in piedi, con la salute nuova', () => all.every((x) => x.u[P.alive] === LIFE.UP && x.f[P.hp] === 1000));
+  assert.deepEqual([sim.match[M.phase], sim.match[M.wave]], [PHASE.PAUSE, 0]);
+  const late = await new Mate().join('Tardi');
+  assert.deepEqual([late.sim.tune(DMG), late.sim.tune(HP)], [77, 1000], 'chi arriva dopo parte già con i valori giusti');
+  sim.playersU[F(g.id, P.kwh)] = 4321;
+  a2.say({ t: 'caccia', id: g.id });
+  await until('Giulia è fuori', () => g.closed > 0);
+  assert.equal(g.closed, KICKED, 'deve sapere perché, o proverebbe a rientrare da sola');
+  await until('sparisce dalla squadra', () => !a2.roster.some((x) => x.id === g.id));
+  const back = await new Mate().join('Giulia', g.chiave);
+  await until('Giulia rientra da capo', () => back.u[P.kwh] === cfg.gioco.economia.iniziale);
+  a2.say({ t: 'valori', valori: null });
+  await until('valori di nuovo come all\'inizio', () => [a2, last, late, back].every((x) => x.sim.tune(DMG) === 30 && x.sim.tune(HP) === 100));
+  await until('la salute rientra nel massimo', () => a2.f[P.hp] === 100);
+  ok('console: solo con il codice si riavvia, si caccia e si cambiano i valori, uguali per tutti');
+  for (const x of [a2, last, late, back]) x.cut();
   await until('tutto torna libero', () => sim.match[M.phase] === PHASE.IDLE);
   console.log('PROVA COOPERATIVA SUPERATA');
 } catch (err) {

@@ -37,7 +37,7 @@
     overflow: hidden;
     display: none;
   }
-  body:has(#ingresso:not([hidden]), #comandi-modale:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #perso:not([hidden])) #menu-scena {
+  body:has(#ingresso:not([hidden]), #comandi-modale:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #console:not([hidden]), #perso:not([hidden])) #menu-scena {
     display: block;
   }
 
@@ -782,6 +782,23 @@
     border-radius: 4px;
   }
 
+  /* ---- Console degli amministratori ---- */
+  #console { z-index: 21; width: min(34rem, calc(100vw - 2rem)); }
+  #console > div, #admin-accesso { display: grid; gap: 0.78rem; }
+  #console [hidden] { display: none; }
+  #admin-codice { text-transform: uppercase; letter-spacing: 0.2em; font-family: var(--mono); }
+  #admin-esito { color: #ffb8bc; } #admin-esito:empty { display: none; }
+  #admin-squadra { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+  #admin-squadra li { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+  #admin-squadra button { padding: 0.32rem 0.7rem; } button:disabled { opacity: 0.45; pointer-events: none; }
+  button.conferma { color: #fff; background: #a5232d; border-color: #ff7a84; }
+  #admin-valori { display: grid; gap: 0.4rem; }
+  #admin-valori details { padding: 0.45rem 0.7rem; background: rgba(4, 10, 17, 0.62); border: 1px solid rgba(92, 144, 180, 0.32); border-radius: 5px; }
+  #admin-valori summary { cursor: pointer; font: 700 0.78rem/1.4 var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: #a8cbe6; }
+  .admin-valore { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.2rem 0; font: 500 0.88rem/1.3 system-ui, "Segoe UI", sans-serif; letter-spacing: 0; text-transform: none; color: #bed1e1; }
+  .admin-valore input { width: 7.2rem; padding: 0.24rem 0.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+  .admin-valore input.cambiato { color: #ffd089; border-color: var(--ambra); }
+
   /* ---- Riepilogo Fine Partita ---- */
   #fine { width: min(44rem, calc(100vw - 2rem)); gap: 0.85rem; }
   #fine .titolo-box { margin-top: -2.9rem; }
@@ -1147,7 +1164,33 @@
       </div>
     </div>
   </details>
+  <button id="apri-console" class="btn-secondario" type="button">Console amministratore (F2)</button>
   <p class="avviso-pausa">La partita non si ferma mentre sei in pausa.</p>
+</div>
+
+<div id="console" class="scheda" role="dialog" aria-labelledby="console-titolo" hidden>
+  <div class="pausa-testa">
+    <div>
+      <span class="pausa-kicker">Solo amministratori</span>
+      <h2 id="console-titolo">Console</h2>
+    </div>
+  </div>
+  <form id="admin-accesso">
+    <label>Codice amministratore <input id="admin-codice" maxlength="12" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX"></label>
+    <p id="admin-esito" role="alert"></p>
+    <button>Entra</button>
+  </form>
+  <div id="admin-comandi" hidden>
+    <span class="campo-etichetta">Giocatori</span>
+    <ul id="admin-squadra"></ul>
+    <p id="admin-soli">Per ora in partita ci sei solo tu.</p>
+    <button id="admin-riavvia" class="btn-secondario" type="button">Riavvia la partita</button>
+    <span class="campo-etichetta">Valori di gioco</span>
+    <p>Valgono subito e per tutti, finché il server resta acceso. La salute dei Brinati cambia per quelli che devono ancora arrivare.</p>
+    <div id="admin-valori"></div>
+    <button id="admin-ripristina" class="btn-secondario" type="button">Rimetti i valori iniziali</button>
+  </div>
+  <button id="admin-chiudi" type="button">Torna al gioco</button>
 </div>
 
 <div id="fine" class="scheda" hidden>
