@@ -17,9 +17,9 @@ const serverGc: number[] = [];
 new PerformanceObserver((l) => { for (const e of l.getEntries()) serverGc.push(e.duration); }).observe({ entryTypes: ['gc'] });
 try {
   const t0 = performance.now();
-  await page.load(`http://${LAN_IP}:${PORT}/?nome=Bench&ruolo=it`);
+  await page.enter(`http://${LAN_IP}:${PORT}/?nome=Bench&ruolo=it`);
   const loaded = performance.now() - t0;
-  await page.js('document.querySelector("#entra").click(); document.querySelector("#pausa").hidden = true');
+  await page.js('document.querySelector("#pausa").hidden = true');
   console.log(await page.js('prova.ambiente()'));
   for (let i = 0; i < 60 && (await page.js('prova.stato().nemici')) < 32; i++) await sleep(250);
   await sleep(1500);

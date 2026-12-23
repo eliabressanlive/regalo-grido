@@ -1,6 +1,6 @@
 import { BTN, DROP, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
-import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RoomInfo, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import {
@@ -144,20 +144,25 @@ const applyRebind = (code: string) => {
   renderSummary();
 };
 
+let controlsBack: 'menu-principale' | 'ingresso' | 'sala-attesa' = 'menu-principale';
 const closeLobbyControls = () => {
   listening = null;
   $('comandi-box').append($('pannello-comandi'));
   $('comandi-modale').hidden = true;
-  if (me < 0) $('ingresso').hidden = false;
+  if (me < 0) $(controlsBack).hidden = false;
   $('comandi-nota').textContent = 'Clicca un comando per cambiarlo';
   renderControlsList();
 };
-$('apri-comandi').addEventListener('click', () => {
+const openLobbyControls = (from: 'menu-principale' | 'ingresso' | 'sala-attesa') => {
+  controlsBack = from;
   $('comandi-modale-corpo').append($('pannello-comandi'));
-  $('ingresso').hidden = true;
+  $(from).hidden = true;
   $('comandi-modale').hidden = false;
   renderControlsList();
-});
+};
+$('menu-comandi').addEventListener('click', () => openLobbyControls('menu-principale'));
+$('apri-comandi').addEventListener('click', () => openLobbyControls('ingresso'));
+$('attesa-comandi').addEventListener('click', () => openLobbyControls('sala-attesa'));
 $('chiudi-comandi').addEventListener('click', closeLobbyControls);
 $('ripristina-comandi').addEventListener('click', () => {
   listening = null;
@@ -186,7 +191,7 @@ addEventListener('resize', resize);
 resize();
 view.warm(hands);
 
-// ---- Ingresso ----
+// ---- Menu principale, profilo e sala d'attesa ----
 
 const role = $<HTMLSelectElement>('ruolo');
 for (const r of config.squadra) role.add(new Option(r.nome, r.id));
@@ -219,25 +224,39 @@ renderSkins();
 $<HTMLInputElement>('nome').value = params.get('nome') ?? '';
 if (params.has('ruolo') && config.squadra.some((s) => s.id === params.get('ruolo'))) role.value = params.get('ruolo')!;
 syncRoleColor();
-if (visita) {
-  $('intro').textContent = 'Tutte le porte sono aperte e non c\'è nessun nemico: serve a riconoscere le stanze.';
-  for (const id of ['campo-nome', 'campo-ruolo', 'campo-skin', 'link-visita']) $(id).hidden = true;
-  $('entra').textContent = 'Inizia la visita';
-}
 
 /** Rete peggiore del vero, per le prove: ?ritardo=80&jitter=10&perdita=3 (ms, ms, %). */
 const bad = params.has('ritardo') || params.has('perdita')
   ? { ritardo: Number(params.get('ritardo') ?? 0), jitter: Number(params.get('jitter') ?? 0), perdita: Number(params.get('perdita') ?? 0) / 100 } : null;
-/** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto. */
+/** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto nella stessa stanza. */
 const SEAT = 'regalo-grido-posto';
-let seat: { chiave: string; nome: string; ruolo: string; skin?: string } | null = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null');
+interface SavedSeat { chiave: string; stanza: string; nomeStanza: string; nome: string; ruolo: string; skin?: string }
+let seat: SavedSeat | null = (() => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null') as Partial<SavedSeat> | null;
+    return s && typeof s.chiave === 'string' && typeof s.stanza === 'string' && typeof s.nome === 'string' && typeof s.ruolo === 'string'
+      ? { chiave: s.chiave, stanza: s.stanza, nomeStanza: s.nomeStanza ?? 'Stanza', nome: s.nome, ruolo: s.ruolo, skin: s.skin } : null;
+  } catch { return null; }
+})();
 if (seat && !visita) {
   $<HTMLInputElement>('nome').value ||= seat.nome;
   if (!params.has('ruolo') && config.squadra.some((s) => s.id === seat!.ruolo)) role.value = seat.ruolo;
   if (!params.has('skin') && seat.skin && config.skin.some((s) => s.id === seat!.skin)) { selectedSkin = seat.skin; renderSkins(); }
   syncRoleColor();
-  $('entra').textContent = 'Rientra';
 }
+
+type PendingRoom = { crea: true; nomeStanza: string } | { crea: false; id: string; nome: string };
+let pendingRoom: PendingRoom | null = null;
+let roomId = '';
+let roomName = '';
+let roomHost = -1;
+let waitingId = -1;
+let inAttesa = false;
+let lastRoster: RosterEntry[] = [];
+let reconnectTimer = 0;
+let pollTimer = 0;
+let roomsCache = '';
+let roomsList: RoomInfo[] = [];
 
 let net: Net | null = null;
 const admin = new Console(config, (id) => sim.tune(id), (m) => net?.json(m), () => showConsole(false));
@@ -260,6 +279,130 @@ const playerSkins: string[] = Array(MAX_PLAYERS).fill('sandro');
 const away: boolean[] = [];
 const mateName = (i: number) => names[i] ?? 'Un collega';
 
+function stopPolling(): void {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
+}
+
+function syncSeatBanner(): void {
+  if (!seat) { $('rientro-box').hidden = true; return; }
+  if (roomsCache === '') return; // aspetta il primo elenco dal server prima di giudicare
+  const found = roomsList.find((r) => r.id === seat!.stanza);
+  if (!found) {
+    seat = null;
+    sessionStorage.removeItem(SEAT);
+    $('rientro-box').hidden = true;
+    return;
+  }
+  $('rientro-testo').textContent = `Posto riservato in «${found.nome}» come ${seat.nome}`;
+  $('rientro-box').hidden = false;
+}
+
+function renderRooms(): void {
+  $('stanze-conteggio').textContent = String(roomsList.length);
+  $('stanze-vuote').textContent = 'Nessuna stanza attiva. Creane una per iniziare.';
+  $('stanze-vuote').hidden = roomsList.length > 0;
+  $('stanze-lista').replaceChildren(...roomsList.map((r) => {
+    const li = document.createElement('li');
+    li.className = 'stanza-riga';
+    const info = document.createElement('div');
+    info.className = 'stanza-info';
+    const title = document.createElement('strong');
+    title.textContent = r.nome;
+    const meta = document.createElement('small');
+    meta.className = r.fase;
+    const status = r.fase === 'attesa' ? 'In attesa' : r.fase === 'fine' ? 'Fine partita' : r.ondata > 0 ? `Ondata ${r.ondata}` : 'In avvio';
+    meta.textContent = `${r.giocatori}/${r.massimo} · ${status}`;
+    info.append(title, meta);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-secondario';
+    btn.dataset.stanza = r.id;
+    const full = r.giocatori >= r.massimo;
+    btn.disabled = full;
+    btn.textContent = full ? 'Piena' : 'Unisciti';
+    if (!full) btn.addEventListener('click', () => openProfile({ crea: false, id: r.id, nome: r.nome }));
+    li.append(info, btn);
+    return li;
+  }));
+}
+
+async function refreshRooms(): Promise<void> {
+  if (visita || $('menu-principale').hidden) return;
+  try {
+    const res = await fetch('/stanze', { cache: 'no-store' });
+    if (!res.ok) return;
+    const text = await res.text();
+    if (text !== roomsCache) {
+      roomsCache = text;
+      roomsList = JSON.parse(text) as RoomInfo[];
+      renderRooms();
+    }
+    syncSeatBanner();
+  } catch { /* server temporaneamente non raggiungibile */ }
+}
+
+function showMainMenu(msg = ''): void {
+  if (visita) return;
+  for (const id of ['ingresso', 'sala-attesa', 'comandi-modale', 'pausa', 'fine', 'console', 'gioco']) $(id).hidden = true;
+  $('menu-principale').hidden = false;
+  $('menu-messaggio').textContent = msg;
+  $('messaggio').textContent = '';
+  roomsCache = '';
+  stopPolling();
+  void refreshRooms();
+  pollTimer = window.setInterval(() => void refreshRooms(), 2000);
+}
+
+function openProfile(target: PendingRoom): void {
+  pendingRoom = target;
+  stopPolling();
+  $('menu-principale').hidden = true;
+  $('menu-messaggio').textContent = '';
+  $('messaggio').textContent = '';
+  $('ingresso-kicker').textContent = target.crea ? (target.nomeStanza ? 'Nuova stanza' : 'Profilo giocatore') : 'Unisciti alla stanza';
+  $('ingresso-titolo').textContent = target.crea ? (target.nomeStanza || 'Nuova stanza') : target.nome;
+  $('entra').textContent = target.crea ? 'Crea stanza' : 'Entra';
+  $('ingresso').hidden = false;
+  $<HTMLInputElement>('nome').focus();
+}
+
+function renderWaitingRoom(): void {
+  $('attesa-nome').textContent = roomName;
+  $('attesa-conteggio').textContent = `${lastRoster.length} / ${MAX_PLAYERS}`;
+  $('attesa-squadra').replaceChildren(...lastRoster.map((g) => {
+    const r = config.squadra.find((s) => s.id === g.ruolo);
+    const sk = config.skin.find((s) => s.id === (g.skin ?? 'sandro'));
+    const li = document.createElement('li');
+    li.className = 'attesa-giocatore';
+    const left = document.createElement('div');
+    left.className = 'attesa-giocatore-sx';
+    const dot = document.createElement('span');
+    dot.className = 'attesa-dot';
+    dot.style.setProperty('--colore', r?.colore ?? '#ffb454');
+    const txt = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = `${g.nome}${g.id === waitingId ? ' (tu)' : ''}`;
+    const sub = document.createElement('small');
+    sub.textContent = `${sk?.nome ?? 'Sandro'} · ${r?.nome ?? ''}`;
+    txt.append(name, sub);
+    left.append(dot, txt);
+    li.append(left);
+    if (g.id === roomHost) {
+      const badge = document.createElement('span');
+      badge.className = 'host-pill';
+      badge.textContent = 'Host';
+      li.append(badge);
+    }
+    return li;
+  }));
+  const isHost = waitingId >= 0 && waitingId === roomHost;
+  $('avvia-partita').hidden = !isHost;
+  const hostEntry = lastRoster.find((g) => g.id === roomHost);
+  $('attesa-nota').textContent = isHost
+    ? 'Sei l\'host della stanza. Avvia la partita quando siete pronti.'
+    : hostEntry ? `In attesa che ${hostEntry.nome} avvii la partita…` : 'In attesa dell\'avvio della partita…';
+}
+
 function start(id: number, look?: number): void {
   me = id;
   base = me * PLAYER_WORDS;
@@ -276,47 +419,157 @@ function start(id: number, look?: number): void {
   if (look !== undefined) { yaw = look; pitch = 0; }
   lostAt = 0;
   aimToggled = false;
+  stopPolling();
   if (!$('comandi-modale').hidden) closeLobbyControls();
   hud.show('perso', false);
+  $('menu-principale').hidden = true;
   $('ingresso').hidden = true;
+  $('sala-attesa').hidden = true;
   $('gioco').hidden = false;
   if (document.pointerLockElement !== canvas && $('fine').hidden && $('console').hidden) $('pausa').hidden = false;
 }
 
-function connect(): void {
+function leaveRoom(msg = ''): void {
+  if (visita) { location.href = location.pathname; return; }
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
+  if (net) { net.close(true); net = null; }
+  seat = null;
+  sessionStorage.removeItem(SEAT);
+  document.exitPointerLock();
+  me = -1;
+  base = 0;
+  inAttesa = false;
+  waitingId = -1;
+  roomId = '';
+  roomName = '';
+  roomHost = -1;
+  lastRoster = [];
+  pendingRoom = null;
+  lostAt = 0;
+  buttons = tapped = 0;
+  aimToggled = false;
+  kick = turnX = turnY = landed = 0;
+  trigger = false;
+  seq = lastTick = clockOffset = ring.len = ring.ack = gap = 0;
+  delay = DELAY_TICKS;
+  easeX = easeZ = 0;
+  prevX = prevY = prevZ = 0;
+  yaw = Math.PI;
+  pitch = 0;
+  names.length = 0;
+  away.length = 0;
+  playerSkins.fill('sandro');
+  fallen.fill(-1);
+  roomNow = litNow = -1;
+  stormNow = false;
+  gShown = -1;
+  gCookShown = false;
+  bonusKey = '';
+  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; }
+  sim.x.start_match(1);
+  sim.x.leave(0);
+  sim.view.state.fill(ST.FREE);
+  sim.anim.pshow.fill(0);
+  view.setGrenades(0, gOut);
+  view.reading = false;
+  view.roll = 0;
+  view.camera.fov = opt.fov;
+  view.camera.updateProjectionMatrix();
+  view.refresh();
+  hud.reset();
+  if (!$('comandi-modale').hidden) closeLobbyControls();
+  $('pausa-titolo').textContent = 'Clicca per giocare';
+  $('riprendi').textContent = 'Gioca';
+  showMainMenu(msg);
+}
+
+interface ConnectProfile { nome: string; ruolo: string; skin: string; chiave?: string }
+function connect(target: PendingRoom, profile: ConnectProfile): void {
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
   const n = net = new Net(`ws://${location.host}`, bad);
-  const nome = seat?.nome || $<HTMLInputElement>('nome').value, ruolo = seat?.ruolo || role.value, skin = seat?.skin || selectedSkin;
   n.onJson = (m) => {
     if (net !== n) return;
     if (m.t === 'benvenuto') {
-      seat = { chiave: m.chiave, nome, ruolo, skin };
-      sessionStorage.setItem(SEAT, JSON.stringify(seat));
-      if (m.yaw === undefined) hud.show('fine', false); // posto nuovo: il riepilogo di prima non c'entra più
-      start(m.id, m.yaw);
-      admin.welcome();
-      if (m.yaw !== undefined) hud.note('Di nuovo con la squadra');
-    } else if (m.t === 'squadra') { roster(m.giocatori); admin.roster(m.giocatori, me); }
-    else if (m.t === 'admin') admin.answer(m.ok);
+      roomId = m.stanza;
+      roomName = m.nomeStanza;
+      roomHost = m.host;
+      seat = { chiave: m.chiave, stanza: m.stanza, nomeStanza: m.nomeStanza, nome: profile.nome, ruolo: profile.ruolo, skin: profile.skin };
+      $('messaggio').textContent = '';
+      $('menu-messaggio').textContent = '';
+      if (m.fase === PHASE.IDLE) {
+        inAttesa = true;
+        waitingId = m.id;
+        stopPolling();
+        if (!$('comandi-modale').hidden) closeLobbyControls();
+        $('menu-principale').hidden = true;
+        $('ingresso').hidden = true;
+        $('sala-attesa').hidden = false;
+        renderWaitingRoom();
+      } else {
+        inAttesa = false;
+        waitingId = -1;
+        sessionStorage.setItem(SEAT, JSON.stringify(seat));
+        if (m.yaw === undefined) hud.show('fine', false); // posto nuovo: il riepilogo di prima non c'entra più
+        start(m.id, m.yaw);
+        admin.welcome();
+        if (m.yaw !== undefined) hud.note('Di nuovo con la squadra');
+      }
+    } else if (m.t === 'squadra') {
+      roomHost = m.host;
+      lastRoster = m.giocatori;
+      roster(m.giocatori);
+      if (me >= 0) admin.roster(m.giocatori, me);
+      if (inAttesa) renderWaitingRoom();
+    } else if (m.t === 'admin') admin.answer(m.ok);
     else if (m.t === 'valori') { for (const [id, v] of Object.entries(m.valori)) sim.tune(id, v); admin.values(m.valori); }
     else if (m.t === 'fine') { document.exitPointerLock(); hud.show('pausa', false); hud.summary(m, me); }
     else if (m.t === 'via') {
-      view.refresh();
-      hud.show('fine', false);
-      $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
-      if (m.riavvio) hud.note('Un amministratore ha riavviato la partita', 4);
-    }
-    else if (m.t === 'pieno') {
-      $('messaggio').textContent = 'La squadra è al completo: siete già in sei.';
-      if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la squadra è al completo.');
+      if (inAttesa) {
+        inAttesa = false;
+        if (seat) sessionStorage.setItem(SEAT, JSON.stringify(seat));
+        $('sala-attesa').hidden = true;
+        start(waitingId);
+        waitingId = -1;
+        admin.welcome();
+        roster(lastRoster);
+        admin.roster(lastRoster, me);
+      } else {
+        view.refresh();
+        hud.show('fine', false);
+        $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
+        if (m.riavvio) hud.note('Un amministratore ha riavviato la partita', 4);
+      }
+    } else if (m.t === 'pieno') {
       n.onClose = () => {};
       net = null;
+      if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la squadra è al completo.');
+      else if (!$('ingresso').hidden) $('messaggio').textContent = 'La stanza è al completo: sono già in sei.';
+      else showMainMenu('La stanza è al completo: sono già in sei.');
+    } else if (m.t === 'stanza-mancante') {
+      n.onClose = () => {};
+      net = null;
+      seat = null;
+      sessionStorage.removeItem(SEAT);
+      if (me >= 0 || inAttesa) leaveRoom('La stanza non esiste più.');
+      else if (!$('ingresso').hidden) $('messaggio').textContent = 'Questa stanza non esiste più.';
+      else showMainMenu('Questa stanza non esiste più.');
+    } else if (m.t === 'troppe-stanze') {
+      n.onClose = () => {};
+      net = null;
+      if (!$('ingresso').hidden) $('messaggio').textContent = 'Troppe stanze aperte al momento.';
+      else showMainMenu('Troppe stanze aperte al momento.');
     }
   };
   n.onBinary = (v) => { if (net === n) onBinary(v); };
   n.onClose = (code) => {
     if (net !== n) return;
     net = null;
-    if (me < 0) { $('messaggio').textContent = 'Il server non risponde.'; return; }
+    if (inAttesa) { leaveRoom('Collegamento perso con la sala d\'attesa.'); return; }
+    if (me < 0) {
+      if (!$('ingresso').hidden) $('messaggio').textContent = 'Il server non risponde.';
+      else showMainMenu('Il server non risponde.');
+      return;
+    }
     lostAt ||= performance.now();
     $('console').hidden = true;
     buttons = 0;
@@ -324,24 +577,71 @@ function connect(): void {
     hud.show('perso', true);
     if (code === KICKED) { seat = null; sessionStorage.removeItem(SEAT); }
     if (code === MOVED || code === KICKED) { document.exitPointerLock(); return; }
-    setTimeout(connect, 1000);
+    reconnectTimer = window.setTimeout(() => connect(
+      { crea: false, id: roomId, nome: roomName },
+      { nome: seat?.nome || profile.nome, ruolo: seat?.ruolo || profile.ruolo, skin: seat?.skin || profile.skin, chiave: seat?.chiave },
+    ), 1000);
   };
-  n.hello(nome, ruolo, skin, params.get('trasporto') !== 'ws', seat?.chiave);
+  const roomOpts = target.crea
+    ? { crea: true, nomeStanza: target.nomeStanza }
+    : { stanza: target.id, chiave: profile.chiave };
+  n.hello(profile.nome, profile.ruolo, profile.skin, params.get('trasporto') !== 'ws', roomOpts);
 }
+
+$<HTMLFormElement>('crea-stanza-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (net || me >= 0 || inAttesa) return;
+  openProfile({ crea: true, nomeStanza: $<HTMLInputElement>('nome-stanza').value.trim() });
+});
+$('rientra-stanza').addEventListener('click', () => {
+  sound.start();
+  if (!seat || net || me >= 0 || inAttesa) return;
+  $('menu-messaggio').textContent = 'Riconnessione…';
+  connect(
+    { crea: false, id: seat.stanza, nome: seat.nomeStanza },
+    { nome: seat.nome, ruolo: seat.ruolo, skin: seat.skin ?? 'sandro', chiave: seat.chiave },
+  );
+});
+$('torna-menu').addEventListener('click', () => {
+  if (net) { net.close(false); net = null; }
+  pendingRoom = null;
+  showMainMenu();
+});
+$('avvia-partita').addEventListener('click', () => {
+  sound.start();
+  if (inAttesa && waitingId === roomHost) net?.json({ t: 'avvia' });
+});
+$('esci-attesa').addEventListener('click', () => leaveRoom());
+$('pausa-menu').addEventListener('click', () => leaveRoom());
+$('fine-menu').addEventListener('click', () => leaveRoom());
 
 $<HTMLFormElement>('ingresso').addEventListener('submit', (e) => {
   e.preventDefault();
   sound.start();
-  if (net || me >= 0) return;
+  if (net || me >= 0 || inAttesa) return;
   if (visita) { start(0); hud.show('ondata', false); hud.show('arma', false); return; }
+  if (!pendingRoom) return;
   $('messaggio').textContent = 'Collegamento…';
-  const typed = $<HTMLInputElement>('nome').value.trim();
-  if (seat && (typed !== seat.nome || role.value !== seat.ruolo || selectedSkin !== (seat.skin ?? 'sandro'))) seat = null; // nome, reparto o personaggio cambiati: si entra come nuovi
-  connect();
+  seat = null;
+  sessionStorage.removeItem(SEAT);
+  connect(pendingRoom, { nome: $<HTMLInputElement>('nome').value, ruolo: role.value, skin: selectedSkin });
 });
 $('rigioca').addEventListener('click', () => { net?.json({ t: 'rigioca' }); void lock(); });
 
+if (visita) {
+  $('menu-principale').hidden = true;
+  $('ingresso').hidden = false;
+  for (const id of ['ingresso-banner', 'ingresso-titolo-gioco', 'intro']) $(id).hidden = false;
+  for (const id of ['ingresso-testa', 'campo-nome', 'campo-ruolo', 'campo-skin', 'torna-menu']) $(id).hidden = true;
+  $('ingresso-azioni').style.gridTemplateColumns = '1fr';
+  $('entra').textContent = 'Inizia la visita';
+} else {
+  $<HTMLButtonElement>('crea-stanza').disabled = false;
+  showMainMenu();
+}
+
 function roster(list: RosterEntry[]): void {
+  const selfId = me >= 0 ? me : waitingId;
   names.length = 0; // chi è uscito non ha più la sua riga
   $('squadra').replaceChildren(...list.map((g) => {
     const r = config.squadra.find((s) => s.id === g.ruolo);
@@ -351,7 +651,7 @@ function roster(list: RosterEntry[]): void {
     playerSkins[g.id] = sk;
     view.color(g.id, r?.colore ?? '#ffffff');
     view.skin(g.id, sk);
-    if (g.id === me) {
+    if (g.id === selfId) {
       if (r) hands.color(r.colore);
       hands.skin(sk);
     }
@@ -362,7 +662,7 @@ function roster(list: RosterEntry[]): void {
     hud.forget(stato.id);
     away[g.id] = g.via === true;
     const tag = sk !== 'sandro' && skDef ? ` · ${skDef.nome}` : '';
-    li.append(`${g.nome}${tag} · ${r?.nome ?? ''}${g.id === me ? ' (tu)' : ''}`, stato); // testo, mai HTML
+    li.append(`${g.nome}${tag} · ${r?.nome ?? ''}${g.id === selfId ? ' (tu)' : ''}`, stato); // testo, mai HTML
     return li;
   }));
 }
@@ -420,6 +720,7 @@ addEventListener('auxclick', (e) => {
 addEventListener('keydown', (e) => {
   if (listening) return;
   if (e.code === 'Escape' && !$('comandi-modale').hidden) { e.preventDefault(); closeLobbyControls(); return; }
+  if (e.code === 'Escape' && !visita && !$('ingresso').hidden && !net) { e.preventDefault(); pendingRoom = null; showMainMenu(); return; }
   if (e.code === 'F2') { e.preventDefault(); showConsole($('console').hidden === true); return; }
   if (e.code === 'Escape' && !$('console').hidden) { e.preventDefault(); showConsole(false); return; }
   if (e.code === 'F3') { e.preventDefault(); $('misure').hidden = !$('misure').hidden; return; }
@@ -477,9 +778,11 @@ canvas.addEventListener('click', () => void lock());
 $('riprendi').addEventListener('click', () => void lock());
 document.addEventListener('pointerlockchange', () => {
   if (!locked()) { buttons = 0; aimToggled = false; }
-  if (me >= 0 && $('fine').hidden) $('pausa').hidden = locked() || !$('console').hidden;
-  $('pausa-titolo').textContent = 'In pausa';
-  $('riprendi').textContent = 'Riprendi';
+  if (me >= 0) {
+    if ($('fine').hidden) $('pausa').hidden = locked() || !$('console').hidden;
+    $('pausa-titolo').textContent = 'In pausa';
+    $('riprendi').textContent = 'Riprendi';
+  }
 });
 
 // ---- Predizione ----
@@ -1257,7 +1560,7 @@ Object.assign(window, {
       };
     },
     stato: () => ({
-      id: me, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
+      id: me, stanza: roomId, attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,

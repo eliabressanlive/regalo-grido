@@ -3,6 +3,8 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServer } from '../packages/server/server.ts';
+import { loadConfig } from '../packages/server/config.ts';
+import { buildMap } from '../packages/sim/mappa.ts';
 import { LIFE, M, P, PHASE, PLAYER_WORDS, S, ST } from '../packages/sim/sim.ts';
 import { CHROME, Page, sleep } from './browser.ts';
 
@@ -28,12 +30,12 @@ try {
   } else if (what === 'ambienti') { // ogni stanza da due angoli opposti, a luci accese
     await page.enter(url('visita'));
     await page.js(quiet);
-    const only = process.argv[4]?.split(',');
-    for (const r of server.sim.map.rooms) {
+    const only = process.argv[4]?.split(','), map = buildMap(loadConfig().mappa);
+    for (const r of map.rooms) {
       if (r.over >= 0 || (only && !only.includes(r.id))) continue;
       const cx = (r.x1 + r.x2) / 2, cz = (r.z1 + r.z2) / 2;
       const free = [0.6, 1, 1.5, 2].flatMap((e) => [[r.x1 + e, r.z2 - e], [r.x2 - e, r.z1 + e], [r.x1 + e, r.z1 + e], [r.x2 - e, r.z2 - e]] as [number, number][])
-        .filter(([x, z]) => x > r.x1 && x < r.x2 && z > r.z1 && z < r.z2 && !server.sim.map.boxes.some((b) => b.flags & 1 && b.kind !== 'pacco' && b.y1 < r.y + 1.7 && b.y2 > r.y + 0.3 && x > b.x1 - 0.45 && x < b.x2 + 0.45 && z > b.z1 - 0.45 && z < b.z2 + 0.45));
+        .filter(([x, z]) => x > r.x1 && x < r.x2 && z > r.z1 && z < r.z2 && !map.boxes.some((b) => b.flags & 1 && b.kind !== 'pacco' && b.y1 < r.y + 1.7 && b.y2 > r.y + 0.3 && x > b.x1 - 0.45 && x < b.x2 + 0.45 && z > b.z1 - 0.45 && z < b.z2 + 0.45));
       const [first] = free, far = free.toSorted((p, q) => Math.hypot(q[0] - first![0], q[1] - first![1]) - Math.hypot(p[0] - first![0], p[1] - first![1]))[0];
       for (const [k, [x, z]] of [['a', first!], ['b', far!]] as const) {
         await page.js(`prova.vai(${x}, ${z}, ${r.floor}); prova.guarda(${Math.atan2(x - cx, z - cz)}, -0.06);`);
@@ -59,7 +61,7 @@ try {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(400);
     await page.js(quiet);
-    const { sim } = server, w = (await page.js('prova.stato().id')) * PLAYER_WORDS;
+    const sim = server.sim!, w = (await page.js('prova.stato().id')) * PLAYER_WORDS;
     const go = (x: number, z: number, floor: number) => { sim.players[w + P.x] = x; sim.players[w + P.z] = z; sim.playersU[w + P.floor] = floor; sim.players[w + P.y] = sim.x.ground(x, z, floor); };
     go(33, 2, 1);
     await page.js('prova.guarda(-1.9, 0.05); prova.guida(1024)'); await sleep(100); await page.js('prova.guida(0)'); // impugna l'arma di prova
@@ -84,7 +86,7 @@ try {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(400);
     await page.js(quiet);
-    const { sim } = server, id = await page.js('prova.stato().id'), w = id * PLAYER_WORDS;
+    const sim = server.sim!, id = await page.js('prova.stato().id'), w = id * PLAYER_WORDS;
     sim.match[M.god] = 1;
     const go = async (x: number, z: number, floor: number, yaw: number, pitch = 0) => {
       sim.players[w + P.x] = x; sim.players[w + P.z] = z; sim.playersU[w + P.floor] = floor; sim.players[w + P.y] = sim.x.ground(x, z, floor); sim.playersU[w + P.kwh] = 6000;
@@ -125,7 +127,7 @@ try {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(500);
     await page.js(quiet);
-    const { sim } = server, id = await page.js('prova.stato().id'), w = id * PLAYER_WORDS;
+    const sim = server.sim!, id = await page.js('prova.stato().id'), w = id * PLAYER_WORDS;
     sim.match[M.god] = 1;
     // IDLE congela i nemici nelle esatte posizioni/pose durante gli scatti.
     sim.match[M.phase] = PHASE.IDLE;
@@ -176,7 +178,7 @@ try {
   } else if (what === 'sagome') {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(400);
-    const { sim } = server, w = (await page.js('prova.stato().id')) * PLAYER_WORDS, o = sim.map.openings.filter((q) => !q.sky && sim.map.rooms[q.room]!.id === (process.argv[4] ?? 'T4'))[0]!;
+    const sim = server.sim!, w = (await page.js('prova.stato().id')) * PLAYER_WORDS, o = sim.map.openings.filter((q) => !q.sky && sim.map.rooms[q.room]!.id === (process.argv[4] ?? 'T4'))[0]!;
     sim.match[M.god] = 1;
     sim.players[w + P.x] = o.x + o.nx * 3.4 + o.nz * 1.2; sim.players[w + P.z] = o.z + o.nz * 3.4 + o.nx * 1.2;
     await page.js(`${quiet}; prova.guarda(${Math.atan2(o.nx * 3.4 + o.nz * 1.2, o.nz * 3.4 + o.nx * 1.2)})`);
@@ -184,7 +186,7 @@ try {
   } else if (what === 'squadra') {
     await page.enter(url('nome=Foto&trasporto=ws'));
     await sleep(500);
-    const { sim } = server, id = await page.js('prova.stato().id'), F = (i: number, k: number) => i * PLAYER_WORDS + k;
+    const sim = server.sim!, id = await page.js('prova.stato().id'), F = (i: number, k: number) => i * PLAYER_WORDS + k;
     const mate = (id + 1) % 4;
     const down = (i: number, secs: number) => { sim.playersU[F(i, P.alive)] = LIFE.DOWN; sim.players[F(i, P.down)] = secs; sim.players[F(i, P.hp)] = 0; };
     const x = sim.players[F(id, P.x)]!, z = sim.players[F(id, P.z)]!;
@@ -233,12 +235,19 @@ try {
     await shot('branco');
   } else {
     await page.load(url('nome=Foto&ruolo=trigenera&trasporto=ws'));
+    await sleep(300);
+    await shot('menu');
+    await page.js('document.querySelector("#crea-stanza").click()');
+    await sleep(200);
     await shot('ingresso');
     await page.js('document.querySelector("#entra").click()');
+    await sleep(400);
+    await shot('attesa');
+    await page.js('document.querySelector("#avvia-partita").click()');
     await sleep(500);
     await shot('pausa');
     // Davanti alla rastrelliera dell'arma che si ha già in mano.
-    const { sim } = server, rack = sim.map.racks[sim.weaponIds.indexOf(1)]!, w = (await page.js('prova.stato().id')) * PLAYER_WORDS;
+    const sim = server.sim!, rack = sim.map.racks[sim.weaponIds.indexOf(1)]!, w = (await page.js('prova.stato().id')) * PLAYER_WORDS;
     await page.js(quiet);
     sim.players[w + P.x] = rack.x + rack.nx * 0.9; sim.players[w + P.z] = rack.z + rack.nz * 0.9;
     await page.js(`prova.guarda(${Math.atan2(rack.nx, rack.nz)}, -0.05)`);

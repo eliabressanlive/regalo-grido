@@ -22,6 +22,15 @@ const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 
 /** `via`: ha perso la rete, il posto resta suo per un po'. */
 export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean }
+/** Riepilogo di una stanza attiva, mostrato nel menu principale. */
+export interface RoomInfo {
+  id: string;
+  nome: string;
+  giocatori: number;
+  massimo: number;
+  fase: 'attesa' | 'partita' | 'fine';
+  ondata: number;
+}
 /** Chiusura del WebSocket: il posto è passato a un'altra scheda con la stessa chiave, non bisogna riprovare. */
 export const MOVED = 4001;
 /** Chiusura del WebSocket: cacciato da un amministratore. */
@@ -31,10 +40,12 @@ export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32 
 export interface Summary { ondata: number; righe: { id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number; pannelli: number; rialzi: number; spesi: number }[] }
 
 export type ServerJson =
-  /** `chiave` fa ritrovare il proprio posto; `yaw` c'è solo per chi rientra. */
-  | { t: 'benvenuto'; id: number; chiave: string; yaw?: number }
-  | { t: 'squadra'; giocatori: RosterEntry[] }
+  /** `chiave` fa ritrovare il proprio posto; `yaw` c'è solo per chi rientra; `fase` è 0 in sala d'attesa. */
+  | { t: 'benvenuto'; id: number; chiave: string; yaw?: number; stanza: string; nomeStanza: string; host: number; fase: number }
+  | { t: 'squadra'; giocatori: RosterEntry[]; host: number }
   | { t: 'pieno' }
+  | { t: 'stanza-mancante' }
+  | { t: 'troppe-stanze' }
   | ({ t: 'fine' } & Summary)
   /** Comincia una partita; `riavvio`: l'ha voluto un amministratore. */
   | { t: 'via'; riavvio?: boolean }
@@ -45,7 +56,9 @@ export type ServerJson =
   | { t: 'ice'; c: string; mid: string };
 
 export type ClientJson =
-  | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string }
+  | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string }
+  | { t: 'avvia' }
+  | { t: 'esci' }
   | { t: 'rigioca' }
   | { t: 'admin'; codice: string }
   /** Questi tre valgono solo per chi ha dato il codice giusto. */

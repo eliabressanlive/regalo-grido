@@ -37,7 +37,7 @@
     overflow: hidden;
     display: none;
   }
-  body:has(#ingresso:not([hidden]), #comandi-modale:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #console:not([hidden]), #perso:not([hidden])) #menu-scena {
+  body:has(#menu-principale:not([hidden]), #ingresso:not([hidden]), #sala-attesa:not([hidden]), #comandi-modale:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #console:not([hidden]), #perso:not([hidden])) #menu-scena {
     display: block;
   }
 
@@ -313,7 +313,7 @@
     background-position: center;
     filter: contrast(1.06) saturate(1.08);
   }
-  #ingresso .banner::before { background-image: url('/menu-testata.webp'); background-position: center 42%; }
+  #menu-principale .banner::before, #ingresso .banner::before { background-image: url('/menu-testata.webp'); background-position: center 42%; }
   #fine .banner { height: 142px; }
   #fine .banner::before { background-image: url('/menu-fine.webp'); background-position: center 50%; }
   .banner::after {
@@ -579,7 +579,7 @@
   a:hover { color: #ffd79a; text-decoration-color: #ffd79a; }
   :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
 
-  #messaggio {
+  #messaggio, #menu-messaggio {
     padding: 0.52rem 0.72rem;
     border-radius: 4px;
     font: 600 0.84rem/1.3 var(--mono);
@@ -588,12 +588,168 @@
     border: 1px solid rgba(255, 68, 82, 0.62);
     text-align: center;
   }
-  #messaggio:empty { display: none; }
-  #link-visita {
+  #messaggio:empty, #menu-messaggio:empty { display: none; }
+  #link-visita, #menu-visita {
     text-align: center;
     font: 600 0.78rem/1.2 var(--mono);
     letter-spacing: 0.05em;
     padding-top: 0.15rem;
+  }
+
+  /* ---- Menu Principale e Sala d'attesa ---- */
+  #menu-principale { width: min(31rem, calc(100vw - 2rem)); }
+  #menu-intro { text-align: center; }
+  .rientro-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.56rem 0.72rem;
+    border-radius: 5px;
+    background: rgba(88, 54, 14, 0.45);
+    border: 1px solid rgba(255, 180, 84, 0.62);
+    font-size: 0.84rem;
+    color: #ffe8c2;
+  }
+  .rientro-box button { flex: 0 0 auto; padding: 0.44rem 0.82rem; font-size: 0.78rem; }
+  .crea-riga {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.45rem;
+    align-items: stretch;
+  }
+  .crea-riga input { min-width: 0; }
+  .crea-riga button { padding: 0.62rem 0.95rem; font-size: 0.84rem; white-space: nowrap; }
+  .stanze-blocco {
+    display: grid;
+    gap: 0.48rem;
+    padding: 0.62rem 0.74rem;
+    background: rgba(4, 10, 17, 0.62);
+    border: 1px solid rgba(92, 144, 180, 0.32);
+    border-radius: 5px;
+  }
+  .stanze-testa {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .stanze-conteggio {
+    font: 700 0.7rem/1 var(--mono);
+    letter-spacing: 0.08em;
+    color: #9dc2dc;
+    font-variant-numeric: tabular-nums;
+  }
+  .stanze-lista {
+    display: grid;
+    gap: 0.38rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 12.5rem;
+    overflow-y: auto;
+  }
+  .stanze-lista:empty { display: none; }
+  .stanza-riga {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.44rem 0.56rem;
+    border-radius: 4px;
+    background: rgba(10, 22, 34, 0.78);
+    border: 1px solid rgba(92, 144, 180, 0.28);
+  }
+  .stanza-info { min-width: 0; display: grid; gap: 0.12rem; }
+  .stanza-info strong {
+    font-size: 0.88rem;
+    color: #eef6fc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stanza-info small {
+    font: 600 0.7rem/1.2 var(--mono);
+    color: #9dc2dc;
+    font-variant-numeric: tabular-nums;
+  }
+  .stanza-info small.attesa { color: var(--ciano); }
+  .stanza-info small.partita { color: #ffd089; }
+  .stanza-info small.fine { color: #ff9c9f; }
+  .stanza-riga button { flex: 0 0 auto; padding: 0.38rem 0.72rem; font-size: 0.74rem; }
+  .stanze-vuote {
+    text-align: center;
+    font-size: 0.84rem !important;
+    color: #8cb2cc !important;
+    padding: 0.35rem 0;
+  }
+  .azioni-secondarie {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+  #sala-attesa { width: min(30rem, calc(100vw - 2rem)); }
+  .attesa-squadra {
+    display: grid;
+    gap: 0.36rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .attesa-giocatore {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.42rem 0.56rem;
+    border-radius: 4px;
+    background: rgba(10, 22, 34, 0.78);
+    border: 1px solid rgba(92, 144, 180, 0.28);
+  }
+  .attesa-giocatore-sx {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+  .attesa-dot {
+    flex: 0 0 0.62rem;
+    width: 0.62rem;
+    height: 0.62rem;
+    border-radius: 50%;
+    background: var(--colore, #ffb454);
+    box-shadow: 0 0 7px var(--colore, #ffb454);
+  }
+  .attesa-giocatore-sx div { min-width: 0; display: grid; gap: 0.08rem; }
+  .attesa-giocatore strong {
+    font-size: 0.88rem;
+    color: #eef6fc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .attesa-giocatore small {
+    font: 600 0.68rem/1.15 var(--mono);
+    color: #9dc2dc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .host-pill {
+    flex: 0 0 auto;
+    padding: 0.18rem 0.46rem;
+    border-radius: 3px;
+    font: 700 0.64rem/1 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #ffe3b2;
+    background: rgba(145, 76, 18, 0.58);
+    border: 1px solid rgba(255, 180, 84, 0.65);
+  }
+  .attesa-nota {
+    text-align: center;
+    font: 600 0.78rem/1.35 var(--mono);
+    color: #a8cbe6 !important;
   }
 
   /* ---- Menu Pausa ---- */
@@ -1092,7 +1248,7 @@
   <pre id="misure" hidden></pre>
 </div>
 
-<form id="ingresso" class="scheda">
+<div id="menu-principale" class="scheda">
   <div class="banner" aria-hidden="true">
     <div class="stato-riga">
       <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
@@ -1106,15 +1262,92 @@
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
   </svg>
-  <p id="intro">È la vigilia e la corrente c'è solo qui dentro. Difendete la sede dai Brinati, più a lungo che potete.</p>
-  <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off" autofocus></label>
+  <p id="menu-intro">È la vigilia e la corrente c'è solo qui dentro. Difendete la sede dai Brinati, più a lungo che potete.</p>
+  <div id="rientro-box" class="rientro-box" hidden>
+    <span id="rientro-testo"></span>
+    <button id="rientra-stanza" type="button">Rientra</button>
+  </div>
+  <form id="crea-stanza-form" class="crea-riga">
+    <input id="nome-stanza" maxlength="24" autocomplete="off" placeholder="Nome stanza (opzionale)" aria-label="Nome stanza (opzionale)">
+    <button id="crea-stanza" type="submit" disabled>Crea stanza</button>
+  </form>
+  <div class="stanze-blocco">
+    <div class="stanze-testa">
+      <span class="campo-etichetta">Stanze attive</span>
+      <span id="stanze-conteggio" class="stanze-conteggio">0</span>
+    </div>
+    <ul id="stanze-lista" class="stanze-lista"></ul>
+    <p id="stanze-vuote" class="stanze-vuote">Caricamento…</p>
+  </div>
+  <p id="menu-messaggio" role="status"></p>
+  <button id="menu-comandi" class="btn-secondario" type="button">Comandi e mira</button>
+  <p id="menu-visita"><a href="?visita">Visita la sede senza nemici</a></p>
+</div>
+
+<form id="ingresso" class="scheda" hidden>
+  <div id="ingresso-banner" class="banner" aria-hidden="true" hidden>
+    <div class="stato-riga">
+      <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
+      <span class="stato-v">Riserva 230V</span>
+    </div>
+  </div>
+  <div id="ingresso-titolo-gioco" class="titolo-box" hidden>
+    <h1>REGALO-GRIDO</h1>
+    <div class="sottotitolo-azienda">Sede Regalgrid &middot; Emergenza energetica</div>
+  </div>
+  <div id="ingresso-testa" class="pausa-testa">
+    <div>
+      <span id="ingresso-kicker" class="pausa-kicker">Stanza</span>
+      <h2 id="ingresso-titolo"></h2>
+    </div>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
+  </svg>
+  <p id="intro" hidden>Tutte le porte sono aperte e non c'è nessun nemico: serve a riconoscere le stanze.</p>
+  <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off"></label>
   <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
   <div id="campo-skin"><span class="campo-etichetta">Personaggio</span><div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Personaggio"></div></div>
   <button id="entra">Entra</button>
-  <button id="apri-comandi" class="btn-secondario" type="button">Comandi e mira</button>
+  <div id="ingresso-azioni" class="azioni-secondarie">
+    <button id="torna-menu" class="btn-secondario" type="button">Indietro</button>
+    <button id="apri-comandi" class="btn-secondario" type="button">Comandi e mira</button>
+  </div>
   <p id="messaggio" role="status"></p>
-  <p id="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
 </form>
+
+<div id="sala-attesa" class="scheda" hidden>
+  <div class="pausa-testa">
+    <svg class="emblema-fv" viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="21" fill="#091522" stroke="#477396" stroke-width="1.5"/>
+      <circle class="emblema-anello" cx="24" cy="24" r="19" fill="none" stroke="#ff2838" stroke-width="1.6" stroke-dasharray="10 6"/>
+      <path d="M12 18 H36 M12 30 H36 M18 12 V36 M30 12 V36" stroke="#2c5372" stroke-width="1"/>
+      <path d="M27 7 L15 26 H24 L21 41 L33 22 H24 Z" fill="#ffb454" stroke="#ffe7bd" stroke-width="1" stroke-linejoin="round"/>
+      <circle cx="13" cy="13" r="2.2" fill="#ff3644"/>
+      <circle cx="35" cy="35" r="2" fill="#6ae0ff"/>
+    </svg>
+    <div>
+      <span class="pausa-kicker">Sala d'attesa</span>
+      <h2 id="attesa-nome"></h2>
+    </div>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H135 L148 3 L162 11 L178 6 L194 9 L212 3 L228 10 L246 7 H400" stroke="url(#arco-g1)" stroke-width="1.4" fill="none" class="arco-linea"/>
+  </svg>
+  <div class="stanze-blocco">
+    <div class="stanze-testa">
+      <span class="campo-etichetta">Squadra</span>
+      <span id="attesa-conteggio" class="stanze-conteggio">0 / 6</span>
+    </div>
+    <ul id="attesa-squadra" class="attesa-squadra"></ul>
+  </div>
+  <p id="attesa-nota" class="attesa-nota"></p>
+  <button id="avvia-partita" type="button" hidden>Avvia partita</button>
+  <div class="azioni-secondarie">
+    <button id="esci-attesa" class="btn-secondario" type="button">Torna al menu</button>
+    <button id="attesa-comandi" class="btn-secondario" type="button">Comandi e mira</button>
+  </div>
+</div>
 
 <div id="comandi-modale" class="scheda" hidden>
   <div class="pausa-testa">
@@ -1164,7 +1397,10 @@
       </div>
     </div>
   </details>
-  <button id="apri-console" class="btn-secondario" type="button">Console amministratore (F2)</button>
+  <div class="azioni-secondarie">
+    <button id="apri-console" class="btn-secondario" type="button">Console admin (F2)</button>
+    <button id="pausa-menu" class="btn-secondario" type="button">Torna al menu</button>
+  </div>
   <p class="avviso-pausa">La partita non si ferma mentre sei in pausa.</p>
 </div>
 
@@ -1209,6 +1445,7 @@
   </svg>
   <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>kWh spesi</th></tr></thead><tbody id="fine-righe"></tbody></table>
   <button id="rigioca" type="button">Un'altra partita</button>
+  <button id="fine-menu" class="btn-secondario" type="button">Torna al menu</button>
 </div>
 
 <script type="module" src="/client.js"></script>

@@ -12,7 +12,7 @@ const [delay, jitter, loss] = [80, 10, 3].map((d, k) => Number(process.argv[2 + 
 const ws = process.argv[5] === 'ws';
 const PORT = 18_140 + (delay % 7) * 4 + (ws ? 2 : 0);
 const server = await startServer({ port: PORT, udpPort: PORT + 1, bot: 2, prova: { ondata: 7 } });
-const { sim } = server;
+const sim = server.sim!;
 const c = new Page(), e = new Page();
 let failed = false;
 try {

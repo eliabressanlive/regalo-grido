@@ -62,12 +62,30 @@ export class Net {
     this.onClose();
   }
 
+  /** Chiude il collegamento volontariamente, senza far partire riconnessioni. */
+  close(notifyLeave = false): void {
+    this.#ws.onclose = this.#ws.onmessage = null;
+    if (notifyLeave && this.#ws.readyState === WebSocket.OPEN) {
+      try { this.#ws.send(JSON.stringify({ t: 'esci' })); } catch { /* già chiuso */ }
+    }
+    this.#dc = null;
+    try { this.#pc?.close(); } catch { /* già chiuso */ }
+    this.#pc = null;
+    this.#ws.close();
+  }
+
   get kind(): 'WebRTC' | 'WebSocket' { return this.#dc?.readyState === 'open' ? 'WebRTC' : 'WebSocket'; }
 
-  hello(nome: string, ruolo: string, skin: string, wantRtc: boolean, chiave?: string): void {
+  hello(
+    nome: string,
+    ruolo: string,
+    skin: string,
+    wantRtc: boolean,
+    opts: { chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string } = {},
+  ): void {
     const rtc = wantRtc && 'RTCPeerConnection' in window;
     if (!rtc) this.rtcNote = wantRtc ? 'non supportato dal browser' : 'disattivato';
-    const go = () => this.json({ t: 'ciao', nome, ruolo, skin, rtc, chiave });
+    const go = () => this.json({ t: 'ciao', nome, ruolo, skin, rtc, ...opts });
     if (this.#ws.readyState === WebSocket.OPEN) go();
     else this.#ws.addEventListener('open', go, { once: true });
     if (rtc) setTimeout(() => { if (this.kind !== 'WebRTC') this.#dropRtc('non aperto entro 15 s'); }, RTC_TIMEOUT_MS);
