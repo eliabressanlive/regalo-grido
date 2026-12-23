@@ -53,9 +53,11 @@ pub struct Anim {
     pub py: [f32; MAX_PLAYERS],
     pub pyaw: [f32; MAX_PLAYERS],
     pub ppitch: [f32; MAX_PLAYERS],
-    /// 0 nascosto, 1 in piedi, 2 a terra.
+    /// 0 nascosto, 1 in piedi, 2 a terra, 3 accovacciato.
     pub pshow: [u32; MAX_PLAYERS],
     pub pcolor: [[f32; 3]; MAX_PLAYERS],
+    /// Quanto è accovacciato ogni compagno: la rete dice solo sì o no.
+    low: [f32; MAX_PLAYERS],
     last_x: [f32; MAX_ENEMIES + MAX_PLAYERS],
     last_z: [f32; MAX_ENEMIES + MAX_PLAYERS],
     stride: [f32; MAX_ENEMIES + MAX_PLAYERS],
@@ -227,7 +229,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
     for i in 0..MAX_PLAYERS {
         let b = MAX_ENEMIES + i;
         let (x, base, z, yaw, state) = (an.px[i], an.py[i], an.pz[i], an.pyaw[i], if an.pshow[i] != 0 { st::CHASE } else { st::FREE });
-        let key = an.pshow[i];
+        let key = if an.pshow[i] == 3 { 1 } else { an.pshow[i] };
         if an.seen[b] != key {
             if an.seen[b] == 0 {
                 (an.last_x[b], an.last_z[b], an.pace[b]) = (x, z, 0.0);
@@ -245,10 +247,14 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
         an.pace[b] += (speed - an.pace[b]) * (dt * 10.0).min(1.0);
         an.stride[b] += walked * (3.4 - 0.2 * an.pace[b].min(6.0));
         let (pace, swing, t) = (an.pace[b], an.stride[b].sin(), an.since[b]);
-        let fallen = an.pshow[i] == 2;
+        let fallen = key == 2;
+        an.low[i] += (if an.pshow[i] == 3 { 1.0 } else { 0.0 } - an.low[i]) * (dt * 12.0).min(1.0);
+        let low = if fallen { 0.0 } else { an.low[i] };
+        // Il bacino scende, cosce avanti e stinchi indietro: i piedi restano dove sono.
+        let (sink, fold) = (0.4 * low, low);
         let bob = (an.stride[b] * 2.0).cos().abs() * 0.03 * pace.min(4.0);
         let (s, c) = yaw.sin_cos();
-        let mut rig = Rig { mats: &mut an.mats, colors: &mut an.colors, n, x, y: base + if fallen { -0.66 } else { bob }, z, s, c };
+        let mut rig = Rig { mats: &mut an.mats, colors: &mut an.colors, n, x, y: base + if fallen { -0.66 } else { bob - sink }, z, s, c };
         let stride = (0.25 + pace * 0.13).min(0.95) * (pace / 0.6).min(1.0);
         let pp = an.ppitch[i];
         let (lean, arm_l, arm_r, fore, tilt) = if fallen {
@@ -260,8 +266,8 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
         let dark = ice.map(|v| v * 0.55);
         let pale = [0.85, 0.66, 0.52];
         for (side, q) in [(-1.0, swing), (1.0, -swing)] {
-            let thigh = if fallen { 1.45 } else { q * stride };
-            let bend = if fallen { 0.15 } else { (0.15 + ((an.stride[b] * side + 1.2).sin().max(0.0)) * stride * 1.2).min(1.4) };
+            let thigh = if fallen { 1.45 } else { q * stride + fold };
+            let bend = if fallen { 0.15 } else { (0.15 + ((an.stride[b] * side + 1.2).sin().max(0.0)) * stride * 1.2).min(1.4) + 2.0 * fold };
             let knee = rig.bone([0.1 * side, 0.86, 0.0], thigh, 0.43, 0.15, 0.17, true, dark);
             rig.bone(knee, thigh - bend, 0.44, 0.12, 0.14, true, dark);
         }
@@ -282,10 +288,10 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
             let breath = (t * 2.2 + i as f32).sin() * 0.015;
             let kl = -((an.stride[b] + 1.2).sin().max(0.0) * stride * 1.1).min(1.2);
             let kr = -((-an.stride[b] + 1.2).sin().max(0.0) * stride * 1.1).min(1.2);
-            (-0.04 - breath - 0.05 * (pace / 5.0).min(1.0), swing * 0.06, pp * 0.65, 1.25 + pp + swing * 0.08, 1.28 + pp - swing * 0.08, 0.35, 0.22, swing * stride, kl, -swing * stride, kr, 0.06 + 0.08 * (pace / 5.0).min(1.0), swing * 0.06)
+            (-0.04 - breath - 0.05 * (pace / 5.0).min(1.0) - 0.24 * low, swing * 0.06, pp * 0.65 + 0.2 * low, 1.25 + pp + swing * 0.08 + 0.24 * low, 1.28 + pp - swing * 0.08 + 0.24 * low, 0.35, 0.22, swing * stride * (1.0 - 0.5 * low) + fold, kl - 2.0 * fold, -swing * stride * (1.0 - 0.5 * low) + fold, kr - 2.0 * fold, 0.06 + 0.08 * (pace / 5.0).min(1.0), swing * 0.06)
         };
         let p_root = m34_mul(
-            m34_trans(x, base + if fallen { -0.66 } else { bob }, z),
+            m34_trans(x, base + if fallen { -0.66 } else { bob - sink }, z),
             m34_rot_scale(0.0, yaw, 0.0, 1.0),
         );
         let ppv = &PIVOTS_PLAYER;
@@ -305,7 +311,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
 
         let d = ((x - cam_x).powi(2) + (z - cam_z).powi(2) + (base - cam_y).powi(2) * 4.0) * 3.0;
         if d > 0.05 && d < near[SHADOWS - 1].0 {
-            near[SHADOWS - 1] = (d, [x, z, if fallen { 1.05 } else { 1.74 }, if arm_l > 1.6 { 1.0 } else { 0.0 }], base);
+            near[SHADOWS - 1] = (d, [x, z, if fallen { 1.05 } else { 1.74 - 0.5 * low }, if arm_l > 1.6 { 1.0 } else { 0.0 }], base);
             let mut k = SHADOWS - 1;
             while k > 0 && near[k].0 < near[k - 1].0 {
                 near.swap(k, k - 1);

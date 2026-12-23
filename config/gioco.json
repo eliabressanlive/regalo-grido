@@ -17,7 +17,9 @@
     "portataTorcia": 1.7,
     "altezzaSalto": 0.55,
     "fiatoSalto": 0.12,
-    "controlloInAria": 0.25
+    "controlloInAria": 0.25,
+    "velocitaAccovacciato": 0.5,
+    "dispersioneAccovacciato": 0.65
   },
   "ondate": {
     "base": 6,

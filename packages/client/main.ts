@@ -1,4 +1,4 @@
-import { BTN, DROP, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
@@ -81,6 +81,8 @@ for (const k of ['sens', 'fov', 'volume'] as const) {
 
 let listening: ActionId | null = null;
 let aimToggled = false;
+/** Un tocco per abbassarsi, un altro per rialzarsi. Anche scatto e salto rialzano. */
+let crouched = false;
 const toggleInputs = [$<HTMLInputElement>('mira-toggle'), $<HTMLInputElement>('mira-toggle-lobby')];
 const toggleOuts = [$('mira-toggle-stato'), $('mira-toggle-lobby-stato')];
 const syncAimToggleUi = () => {
@@ -99,7 +101,7 @@ const renderSummary = () => {
   const k = opt.keys;
   const move = [k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ');
   const rows: [string, string][] = [
-    [`${move}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
+    [`${move}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}, ${shortKeyLabel(k.accovacciati)}`, 'muoviti, scatta, salta, accovacciati (più lento, più preciso)'],
     [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
     [shortKeyLabel(k.usa), 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
     [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
@@ -377,6 +379,8 @@ let auto: { buttons: number; spin: number; mira?: boolean } | null = null;
 let rawMouse = 'non provato';
 const press = (b: number) => { buttons |= b; tapped |= b; };
 const onActionDown = (btn: number, repeat: boolean) => {
+  if (btn === BTN.CROUCH) { if (!repeat) crouched = !crouched; return; }
+  if (btn & (BTN.SPRINT | BTN.JUMP)) crouched = false;
   if (opt.aimToggle && btn === BTN.AIM) {
     if (!repeat) aimToggled = !aimToggled;
     return;
@@ -448,6 +452,8 @@ addEventListener('mouseup', (e) => {
 addEventListener('wheel', (e) => {
   if (!locked() || listening || e.deltaY === 0) return;
   const btn = wheelAction(codeMap, e.deltaY);
+  if (btn === BTN.CROUCH) { crouched = !crouched; return; }
+  if (btn & (BTN.SPRINT | BTN.JUMP)) crouched = false;
   if (opt.aimToggle && btn === BTN.AIM) aimToggled = !aimToggled;
   else {
     if (opt.aimToggle && (btn & AIM_CANCEL_BTNS)) aimToggled = false;
@@ -516,7 +522,8 @@ function stepLocal(): void {
     pf[base + P.helping]! > 0
   )) aimToggled = false;
   const h = seq % HIST;
-  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled);
+  if (pu[base + P.alive] !== LIFE.UP) crouched = false;
+  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled) | (crouched ? BTN.CROUCH : 0);
   tapped = 0;
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
@@ -555,7 +562,7 @@ function stepLocal(): void {
   if (!air && flying && pf[base + P.vy]! > 0) sound.flat('passo', 0.3, 0.7);
   if (air && !flying) { sound.flat('passo', 0.4, 0.6); myStep = 0; if (!calm) landed = 1; }
   if (flying) myStep = 0;
-  if (myStep > 1.9) { myStep = 0; sound.flat('passo', 0.22, 0.9 + Math.random() * 0.2); }
+  if (myStep > 1.9) { myStep = 0; sound.flat('passo', pf[base + P.crouch]! > 0.5 ? 0.1 : 0.22, 0.9 + Math.random() * 0.2); }
   if (!net) return;
 
   const n = Math.min(INPUT_REPEAT, seq);
@@ -583,7 +590,7 @@ function takeAim(): void {
   auto!.buttons = 0;
   if (who < 0) return;
   yaw = Math.atan2(-(v.x[who]! - x), -(v.z[who]! - z));
-  pitch = Math.atan2(v.y[who]! + 1.15 - y - EYE, best) - kick;
+  pitch = Math.atan2(v.y[who]! + 1.15 - y - myEye(), best) - kick;
   if (seq % 16 === 0) auto!.buttons = BTN.FIRE;
   if (pu[base + P.mag]! < 2) auto!.buttons = BTN.RELOAD;
 }
@@ -593,6 +600,9 @@ const TRAIL: Record<string, [number, number, number] | undefined> = {
   fusibile: [0.9, 0.55, 0.2], schiaccianoci: [0.5, 0.32, 0.14], abete: [1, 0.7, 0.35], sonaglio: [0.75, 0.5, 0.2], trifase: [0.35, 0.7, 1], rivettatrice: [0.5, 0.55, 0.6], puntale: [1, 0.8, 0.3],
   eliolancia: [1, 0.55, 0.15], fotone: [0.22, 1.0, 0.48], eliostato: [1, 0.9, 0.5], arco: [0.25, 0.88, 1.0], accumulatore: [1, 0.72, 0.25],
 };
+
+/** Altezza degli occhi sui piedi, come `eye` nel core. */
+const myEye = () => (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE + (EYE_CROUCH - EYE) * pf[base + P.crouch]!);
 
 /** Nello stesso frame del clic: vampata, rinculo, suono e impatto, senza attendere il server. */
 function onMyShot(): void {
@@ -604,9 +614,9 @@ function onMyShot(): void {
   sound.flat(w.id, 0.85, 0.97 + Math.random() * 0.06);
   if (!vetro && left <= w.caricatore * 0.25) sound.flat('vuoto', 0.3, 1.3); // il caricatore suona vuoto prima di esserlo
   if (!vetro && w.id !== 'schiaccianoci') sound.flat('bossolo', 0.16, 0.9 + Math.random() * 0.3, 0.38 + Math.random() * 0.12);
-  view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
+  view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + myEye(), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
   // La scia parte dalla canna che si vede, non dall'occhio.
-  const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE);
+  const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + myEye();
   const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id];
   let best = 0;
   let lastArc: [number, number, number] = [mx, my, mz];
@@ -866,7 +876,7 @@ function interpolate(now: number): void {
   for (let i = 0; i < MAX_PLAYERS; i++) {
     let ia = a * MAX_PLAYERS + i, ib = b * MAX_PLAYERS + i;
     if (!ring.pHas[ia]) ia = ib; else if (!ring.pHas[ib]) ib = ia;
-    an.pshow[i] = i !== me ? ring.pHas[ib]! : 0;
+    an.pshow[i] = i === me ? 0 : ring.pHas[ib] === 1 && ring.mates.flags[i]! & MATE.CROUCH ? 3 : ring.pHas[ib]!;
     an.px[i] = ring.pX[ia]! + (ring.pX[ib]! - ring.pX[ia]!) * f;
     an.py[i] = ring.pY[ia]! + (ring.pY[ib]! - ring.pY[ia]!) * f;
     an.pz[i] = ring.pZ[ia]! + (ring.pZ[ib]! - ring.pZ[ia]!) * f;
@@ -1044,7 +1054,7 @@ function refreshHud(): void {
   }
   hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / config.gioco.giocatore.vita).toFixed(2));
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
-  const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim));
+  const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim)) * (1 - (1 - config.gioco.giocatore.dispersioneAccovacciato) * pf[base + P.crouch]!);
   hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
   hud.style('centro', '--mirino', life === LIFE.DEAD || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
 
@@ -1162,7 +1172,7 @@ function adapt(dt: number, js: number): void {
   else if (fastT > 6000 && scale < 1) { if (scale + 0.1 < ceiling || fastT > 30_000) { scale = Math.min(1, scale + 0.1); fastT = 0; resize(); } }
 }
 
-let eye = EYE;
+let eye = EYE, low = 0; // `low`: quanto si è già abbassata la vista
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const t0 = performance.now(), dt = Math.max(0, now - last), s = Math.min(0.1, dt / 1000);
@@ -1188,6 +1198,7 @@ function frame(now: number): void {
       if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; feet = sim.anim.py[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
     }
     eye += (wantEye - eye) * Math.min(1, s * 7);
+    low += ((mine ? pf[base + P.crouch]! : 0) - low) * Math.min(1, s * 25);
     landed *= Math.exp(-s * 11);
     if (visita) mine = false;
     sim.x.animate(s, x, feet, z);
@@ -1199,7 +1210,7 @@ function frame(now: number): void {
     hud.show('ottica', scopeOn);
     const fov = opt.fov - (w?.id === 'eliostato' ? 44 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
-    view.draw(x, feet + eye - landed * 0.07, z, feet, look, pitch + kick, s, mine && !scopeOn ? hands : null);
+    view.draw(x, feet + eye - low * (EYE - EYE_CROUCH) - landed * 0.07, z, feet, look, pitch + kick, s, mine && !scopeOn ? hands : null);
     sound.listen(x, feet, z, look);
     groans(s);
     musicBox(s, x, feet, z);

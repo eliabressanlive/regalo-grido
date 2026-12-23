@@ -3,7 +3,7 @@ import { BTN } from '../sim/sim.ts';
 
 export type ActionId =
   | 'avanti' | 'indietro' | 'sinistra' | 'destra'
-  | 'scatto' | 'salta' | 'spara' | 'mira'
+  | 'scatto' | 'salta' | 'accovacciati' | 'spara' | 'mira'
   | 'usa' | 'ricarica' | 'torcia' | 'cambia' | 'granata';
 
 export interface ActionDef {
@@ -22,6 +22,8 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: 'destra', label: 'Destra', btn: BTN.RIGHT, def: 'KeyD', alt: 'ArrowRight' },
   { id: 'scatto', label: 'Scatto', btn: BTN.SPRINT, def: 'ShiftLeft', alt: 'ShiftRight' },
   { id: 'salta', label: 'Salta', btn: BTN.JUMP, def: 'Space' },
+  // Non Ctrl: con W chiuderebbe la scheda del browser.
+  { id: 'accovacciati', label: 'Accovacciati / Rialzati', btn: BTN.CROUCH, def: 'KeyC' },
   { id: 'spara', label: 'Spara', btn: BTN.FIRE, def: 'Mouse0' },
   { id: 'mira', label: 'Mira', btn: BTN.AIM, def: 'Mouse2' },
   { id: 'usa', label: 'Usa / Ripara / Rialza', btn: BTN.USE, def: 'KeyF' },

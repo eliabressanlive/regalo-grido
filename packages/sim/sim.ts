@@ -9,13 +9,14 @@ export const MAX_GRENADES = 8;
 export const GRENADE_WORDS = 13;
 export const TICK_HZ = 60;
 export const EYE = 1.65;
+export const EYE_CROUCH = 1.05;
 export const EYE_DOWN = 0.6;
 export const LIFE = { DEAD: 0, UP: 1, DOWN: 2 } as const;
 export const PANELS = 5;
 export const USE_RANGE = 1.7;
 export const TAU = Math.PI * 2;
 export const BTN = {
-  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096,
+  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096, CROUCH: 8192,
 } as const;
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
 export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6, DROP: 7, LUNGE: 8, CHANT: 9 } as const;
@@ -50,9 +51,9 @@ export const P = {
   fix: 13, runOut: 14, queued: 15, alive: 16, running: 17, slot: 18, weapon: 19, mag: 21, reserve: 23, kwh: 25,
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
-  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50,
+  y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50, crouch: 51,
 } as const;
-export const PLAYER_WORDS = 51;
+export const PLAYER_WORDS = 52;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
@@ -66,7 +67,8 @@ export const EVENT_WORDS = 6;
 
 const CFG = {
   giocatore: ['camminata', 'scatto', 'durataScatto', 'recuperoScatto', 'accelerazione', 'raggio', 'tempoMira', 'velocitaInMira',
-    'daScattoASparo', 'vita', 'attesaCura', 'curaAlSecondo', 'dannoTorcia', 'tempoTorcia', 'portataTorcia', 'altezzaSalto', 'fiatoSalto', 'controlloInAria'],
+    'daScattoASparo', 'vita', 'attesaCura', 'curaAlSecondo', 'dannoTorcia', 'tempoTorcia', 'portataTorcia', 'altezzaSalto', 'fiatoSalto', 'controlloInAria',
+    'velocitaAccovacciato', 'dispersioneAccovacciato'],
   ondate: ['base', 'perOndata', 'perGiocatore', 'vitaIniziale', 'vitaPerOndata', 'ondateLineari', 'crescitaVita', 'pausa',
     'primaPausa', 'intervallo', 'caloIntervallo', 'intervalloMinimo', 'attesaUltimo'],
   nemici: ['lento', 'passo', 'corsa', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco', 'folataOndata', 'zampognaroOndata'],

@@ -4,6 +4,8 @@ use crate::*;
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
 pub const SWAP_SECS: f32 = 0.45;
+/// Da in piedi ad accovacciato.
+const CROUCH_SECS: f32 = 0.18;
 /// Un clic arrivato poco prima che l'arma sia pronta vale lo stesso.
 const CLICK_MEMORY: f32 = 0.12;
 /// Riavvolgimento massimo per colpire: 200 ms.
@@ -41,7 +43,7 @@ pub fn step(w: &mut World, i: usize) {
         }
         walk(w, &mut p, b);
     } else {
-        (p.vx, p.vz, p.running, p.run_out) = (0.0, 0.0, 0, 0.0);
+        (p.vx, p.vz, p.running, p.run_out, p.crouch) = (0.0, 0.0, 0, 0.0, 0.0);
     }
     site::stand(&w.map, &mut p);
     if w.m.authority != 0 && cmd.view < w.m.tick.saturating_sub(MAX_REWIND) * 16 {
@@ -68,13 +70,18 @@ fn walk(w: &World, p: &mut Player, b: u32) {
         r *= FRAC_1_SQRT_2;
     }
     // Senza fiato si riparte solo dopo averne recuperato un po': niente scatti a singhiozzo.
-    let wants = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM) == 0 && p.melee <= 0.0 && p.cook == 0.0;
+    let wants = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM | btn::CROUCH) == 0 && p.melee <= 0.0 && p.cook == 0.0;
     p.running = (wants && p.stamina > if p.running != 0 { 0.0 } else { 0.15 }) as u32;
     let running = p.running != 0;
     p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
     p.run_out = if running { c.run_out } else { (p.run_out - DT).max(0.0) };
 
-    let speed = if running { c.sprint } else { c.walk * (1.0 - (1.0 - c.aim_speed) * p.aim) };
+    // In aria si resta come si è: ci si abbassa e ci si rialza con i piedi per terra.
+    if p.air == 0 {
+        p.crouch = (p.crouch + if b & btn::CROUCH != 0 { DT } else { -DT } / CROUCH_SECS).clamp(0.0, 1.0);
+    }
+    let slow = (1.0 - (1.0 - c.aim_speed) * p.aim) * (1.0 - (1.0 - c.crouch_speed) * p.crouch);
+    let speed = if running { c.sprint } else { c.walk * slow };
     let (s, k) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
     // Angolo 0 guarda verso -Z, come la camera di Three.js.
     let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
@@ -238,7 +245,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
 }
 
 fn eye(p: &Player) -> f32 {
-    p.y + if p.alive == life::DOWN { EYE_DOWN } else { EYE }
+    p.y + if p.alive == life::DOWN { EYE_DOWN } else { EYE + (EYE_CROUCH - EYE) * p.crouch }
 }
 
 /// Il compagno a terra più vicino, se è a portata di mano. Il client conosce la sua posizione dagli snapshot.
@@ -295,7 +302,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     let o = [p.x, eye(p), p.z];
     let moving = (p.vx.hypot(p.vz) / w.cfg.walk).min(1.0);
     let base = wc.spread + (wc.spread_aim - wc.spread) * p.aim;
-    let spread = base * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim));
+    let spread = base * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim)) * (1.0 - (1.0 - w.cfg.crouch_spread) * p.crouch);
     p.bloom += wc.bloom;
 
     // Lanciarazzi fotovoltaico: proiettile fisico dritto senza gravità.
@@ -669,6 +676,28 @@ mod tests {
             step(&mut w, 0);
         }
         assert_eq!(w.players[0].running, 0);
+    }
+
+    #[test]
+    fn crouching_is_low_slow_and_never_a_sprint() {
+        let mut w = ready();
+        w.cmd[0].buttons = btn::FWD | btn::SPRINT | btn::CROUCH;
+        for _ in 0..40 {
+            step(&mut w, 0);
+        }
+        let p = w.players[0];
+        assert_eq!((p.crouch, p.running), (1.0, 0));
+        assert!((p.vz + 2.1).abs() < 0.05, "metà della camminata, vz = {}", p.vz);
+        assert!((eye(&p) - EYE_CROUCH).abs() < 1e-5);
+        // Il colpo parte da più in basso: in piano passa a quella quota.
+        put_enemy(&mut w, 0, p.x, p.z - 4.0, 500.0);
+        w.cmd[0] = Cmd { buttons: btn::CROUCH | btn::FIRE, yaw: 0, pitch: 0, view: 0 };
+        step(&mut w, 0);
+        assert!(w.shots[0].kind == 2 && (w.shots[0].y - EYE_CROUCH).abs() < 0.01, "y = {}", w.shots[0].y);
+        // Chi cade a terra non resta accovacciato quando lo rialzano.
+        w.players[0].alive = life::DOWN;
+        step(&mut w, 0);
+        assert_eq!(w.players[0].crouch, 0.0);
     }
 
     #[test]

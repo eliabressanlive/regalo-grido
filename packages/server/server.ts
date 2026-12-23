@@ -158,7 +158,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         if (c.len === QUEUE) { c.head = (c.head + 1) % QUEUE; c.len--; }
         const at = (c.head + c.len++) % QUEUE, o = INPUT_HEAD + k * CMD_BYTES;
         c.seqs[at] = seq;
-        c.buttons[at] = b.readUInt16LE(o) & 0x1fff;
+        c.buttons[at] = b.readUInt16LE(o) & 0x3fff;
         c.yaws[at] = b.readUInt16LE(o + 2);
         c.pitches[at] = b.readInt16LE(o + 4);
         c.views[at] = b.readUInt32LE(o + 6);

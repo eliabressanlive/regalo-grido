@@ -27,7 +27,7 @@ export const MOVED = 4001;
 /** Chiusura del WebSocket: cacciato da un amministratore. */
 export const KICKED = 4002;
 /** Condizione di un compagno nello snapshot. */
-export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32 } as const;
+export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32, CROUCH: 64 } as const;
 export interface Summary { ondata: number; righe: { id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number; pannelli: number; rialzi: number; spesi: number }[] }
 
 export type ServerJson =
@@ -137,7 +137,7 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setInt8(o + 7, (u[b + P.pitch]! | 0) >> 8);
     const life = u[b + P.alive]!;
     v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
-      | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0));
+      | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0) | (f[b + P.crouch]! > 0.5 ? MATE.CROUCH : 0));
     v.setUint8(o + 9, u[b + P.weapon + slot]!);
     v.setUint8(o + 10, Math.min(255, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!))); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
