@@ -389,7 +389,8 @@ fn place_outside(w: &mut World, e: usize) {
         }
         if walk < w.cfg.far {
             let queue = (0..MAX_ENEMIES).filter(|k| matches!(w.en.state[*k], st::OUTSIDE | st::TEAR) && w.en.open[*k] == o as u32).count();
-            weight[o] = site::pull(w, &g) / ((1.0 + 0.6 * queue as f32) * (8.0 + walk));
+            let boost = if g.portone != 0 { 1.45 } else { 1.0 };
+            weight[o] = site::pull(w, &g) * boost / ((1.0 + 0.6 * queue as f32) * (8.0 + walk));
         }
     }
     let total: f32 = weight.iter().sum();
@@ -460,7 +461,9 @@ fn think(w: &mut World, e: usize) {
             let speed = w.en.speed[e].max(2.4); // fuori non si perde tempo
             // Prima arrivano al vetro, poi lo costeggiano fino all'ingresso: da dentro si vedono sfilare.
             let along = (x - g.x) * g.nz.abs() + (z - g.z) * g.nx.abs();
-            let (goal, off) = if depth > 1.7 && along.abs() > g.half { (1.3, along) } else { (0.55 + along.abs().min(2.0) * 0.35, 0.0) };
+            // Sul portone principale i nemici si distribuiscono lungo la larghezza di 3,5 m per non sovrapporsi.
+            let spread = if g.portone != 0 { ((e % 3) as f32 - 1.0) * 0.85 } else { 0.0 };
+            let (goal, off) = if depth > 1.7 && along.abs() > g.half { (1.3, along) } else { (0.55 + (along - spread).abs().min(2.0) * 0.35, spread) };
             let (tx, tz) = (g.x - g.nx * goal + g.nz.abs() * off - x, g.z - g.nz * goal + g.nx.abs() * off - z);
             let l = tx.hypot(tz).max(0.01);
             face(w, e, tx, tz);
@@ -468,9 +471,10 @@ fn think(w: &mut World, e: usize) {
             let side = ((x - g.x) * g.nz + (z - g.z) * g.nx).abs();
             if depth < 0.95 && side < g.half + 0.2 {
                 let busy = (0..MAX_ENEMIES).filter(|k| matches!(w.en.state[*k], st::TEAR | st::CLIMB) && w.en.open[*k] == o as u32).count();
+                let max_tear = if g.portone != 0 { 3 } else { TEARERS };
                 if w.panels[o] == 0 && !climbing(w, o) {
                     start_climb(w, e);
-                } else if w.panels[o] > 0 && busy < TEARERS {
+                } else if w.panels[o] > 0 && busy < max_tear {
                     w.en.state[e] = st::TEAR;
                     w.en.timer[e] = tear_time(&c, ek, w.tough[o] > 0, w.en.buff[e] > 0.0);
                 }

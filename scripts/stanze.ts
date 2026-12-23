@@ -161,6 +161,34 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       st.snow(1.5, 0.16, 1.3, o.x + 0.1, r.y, o.z); continue;
     }
     st.at(o.x, r.y, o.z, o.nx ? (o.nx > 0 ? Math.PI / 2 : -Math.PI / 2) : o.nz > 0 ? 0 : Math.PI, () => shell(o.room, (s) => {
+      if (o.portone) {
+        // Portone principale d'ingresso: portale rinforzato, sopraluce con insegna, luci d'emergenza, soglia a strisce e due battenti spalancati verso l'esterno.
+        for (const k of [-1, 1]) {
+          s.box(0.22, DOOR_H + 0.55, 0.34, k * (o.half - 0.11), 0, 0, 'vernice', '#222a30', { r: 0.02 });
+          s.box(0.06, DOOR_H, 0.36, k * (o.half - 0.24), 0, 0, 'acciaio', STEEL, { r: 0.01 });
+          // Segnalatori rossi d'emergenza sui montanti
+          s.box(0.12, 0.24, 0.08, k * (o.half - 0.11), DOOR_H + 0.12, 0.18, 'vernice', DARK, { r: 0.01 });
+          s.box(0.07, 0.14, 0.04, k * (o.half - 0.11), DOOR_H + 0.17, 0.22, 'liscio', '#ff2818', { r: 0.004, k: K.sempre, e: 2.2 });
+          // Battente forzato e spalancato verso l'esterno (fuori dalla collisione del giocatore!)
+          const leafW = o.half - 0.22;
+          s.at(k * (o.half - 0.14), 0.02, -0.18, -k * 1.18, () => {
+            s.box(leafW, DOOR_H - 0.08, 0.07, -k * (leafW / 2), 0, 0, 'vernice', '#2a343b', { r: 0.012 });
+            s.box(leafW - 0.24, 1.48, 0.02, -k * (leafW / 2), 0.58, 0.036, 'lucido', '#284252', { r: 0.004 });
+            // Maniglione antipanico orizzontale
+            s.box(leafW - 0.32, 0.045, 0.065, -k * (leafW / 2), 1.02, 0.065, 'acciaio', '#d0d8de', { r: 0.008 });
+            s.card('sangue_mani', 0.62, 0.62, -k * (leafW * 0.45), 1.32, 0.052, { rz: k * 0.12 });
+          });
+        }
+        // Architrave massiccio e insegna superiore
+        s.box(w + 0.28, 0.28, 0.36, 0, DOOR_H - 0.06, 0, 'vernice', '#222a30', { r: 0.02 });
+        s.box(w - 0.3, 0.42, 0.16, 0, DOOR_H + 0.22, 0.08, 'vernice', '#161c22', { r: 0.014 });
+        s.card('insegna', Math.min(w - 0.5, 2.8), 0.38, 0, DOOR_H + 0.43, 0.175);
+        // Soglia antinfortunistica giallo/nera e batti-piede
+        s.box(w - 0.18, 0.022, 0.52, 0, 0, 0.14, 'acciaio', GREY, { r: 0.004 });
+        s.card('striscia', w - 0.22, 0.28, 0, 0.032, 0.42, { rx: -Math.PI / 2 });
+        s.icicles(-o.half + 0.2, 0.16, o.half - 0.2, 0.16, DOOR_H - 0.06, 16, 0.42);
+        return;
+      }
       const low = o.porta ? 0 : SILL_H, H = DOOR_H - low; for (const k of [-1, 1]) s.box(0.09, H, 0.24, k * (o.half - 0.045), low, 0, 'vernice', '#424b52', { r: 0.018 }); s.box(w, 0.09, 0.24, 0, DOOR_H - 0.09, 0, 'vernice', '#424b52', { r: 0.018 });
       if (!o.porta) { s.box(w, SILL_H - 0.05, 0.22, 0, 0, 0, 'cementorotto', '#6a7074', { r: 0.02 }).box(w + 0.1, 0.05, 0.34, 0, SILL_H - 0.05, 0.02, 'cemento', '#7c8286', { r: 0.014 }).snow(w * 0.96, 0.13, 0.36, 0, SILL_H - 0.01, -0.04); for (const k of range(10)) { const side = k % 3, L = rnd(0.1, 0.38); s.at(side === 2 ? rnd(-0.7, 0.7) : (side ? 1 : -1) * (o.half - 0.09), side === 2 ? DOOR_H - 0.09 : low + rnd(0.15, H - 0.2), -0.02, 0, () => s.add(plate([[-0.1, 0], [rnd(-0.05, 0.05), L], [0.11, 0]], 0.006, 0), 'lucido', '#93b4c2', 0, 0, 0, { rz: side === 2 ? Math.PI : side ? Math.PI / 2 : -Math.PI / 2 })); } } else s.box(w - 0.1, 0.014, 0.24, 0, 0, 0, 'acciaio', GREY, { r: 0.004 });
       s.icicles(-o.half + 0.1, 0.1, o.half - 0.1, 0.1, DOOR_H - 0.09, 11, 0.34);

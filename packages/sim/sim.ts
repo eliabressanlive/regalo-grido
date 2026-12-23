@@ -179,7 +179,7 @@ export class Sim {
       rows.forEach((r, i) => { a.set(r.f, i * w); b.set(r.u, i * w + r.f.length); });
     };
     table('boxes', map.boxes.map((b) => ({ f: [b.x1, b.z1, b.x2, b.z2, b.y1, b.y2], u: [b.flags, b.flags, b.tag] })));
-    table('open', map.openings.map((g) => ({ f: [g.x, g.z, g.nx, g.nz, g.half], u: [0, g.zone, Number(g.sky)] })));
+    table('open', map.openings.map((g) => ({ f: [g.x, g.z, g.nx, g.nz, g.half], u: [0, g.zone, Number(g.sky), Number(g.portone)] })));
     table('racks', map.racks.map((r) => ({ f: [r.x, r.z], u: [r.floor, weaponId(cfg, r.arma)] })));
     table('rooms', lived.map((r) => ({ f: [r.x1, r.z1, r.x2, r.z2], u: [r.floor, r.zone] })));
     table('gates', map.gates.map((g) => ({ f: [g.x1, g.z1, g.x2, g.z2], u: [g.floor, g.za, g.zb, g.wave, g.buy, Number(g.shutter)] })));

@@ -507,11 +507,17 @@ fn hurt_enemy(w: &mut World, i: usize, p: &mut Player, e: usize, dmg: f32, head:
     true
 }
 
-/// Ingresso da riparare alla portata di chi sta in (x, z).
+/// Ingresso da riparare alla portata di chi sta in (x, z). Lungo il portone largo vale l'intera soglia.
 pub fn broken_near(w: &World, p: &Player) -> Option<usize> {
     (0..w.map.n_open as usize).find(|o| {
         let g = &w.map.open[*o];
-        g.active != 0 && g.sky == 0 && p.floor == 0 && w.panels[*o] < PANELS && (g.x + g.nx * 0.5 - p.x).hypot(g.z + g.nz * 0.5 - p.z) < USE_RANGE
+        if g.active == 0 || g.sky != 0 || p.floor != 0 || w.panels[*o] >= PANELS {
+            return false;
+        }
+        let span = (g.half - 0.35).max(0.0);
+        let along = ((p.x - g.x) * g.nz - (p.z - g.z) * g.nx).clamp(-span, span);
+        let (cx, cz) = (g.x + g.nx * 0.5 + g.nz * along, g.z + g.nz * 0.5 - g.nx * along);
+        (cx - p.x).hypot(cz - p.z) < USE_RANGE
     })
 }
 

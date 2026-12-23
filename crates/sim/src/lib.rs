@@ -374,6 +374,8 @@ pub struct Opening {
     pub zone: u32,
     /// Lucernario: si entra dall'alto e non si ripara.
     pub sky: u32,
+    /// Portone principale in zona partenza: attira più nemici e regge fino a 3 strappatori affiancati.
+    pub portone: u32,
 }
 
 #[repr(C)]
@@ -963,7 +965,7 @@ pub(crate) mod tests {
         w.map.boxes[..boxes.len()].copy_from_slice(&boxes);
         w.map.n_boxes = boxes.len() as u32;
         w.map.n_move = boxes.len() as u32;
-        w.map.open[0] = Opening { x: 15.0, z: 10.0, nx: 0.0, nz: 1.0, half: 1.1, active: 1, zone: 0, sky: 0 };
+        w.map.open[0] = Opening { x: 15.0, z: 10.0, nx: 0.0, nz: 1.0, half: 1.1, active: 1, zone: 0, sky: 0, portone: 0 };
         w.map.n_open = 1;
         w.map.racks[0] = Rack { x: 10.2, z: 18.0, floor: 0, weapon: 2 };
         w.map.n_racks = 1;

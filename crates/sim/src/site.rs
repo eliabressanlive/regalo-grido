@@ -841,7 +841,7 @@ mod tests {
     #[test]
     fn openings_wake_with_their_zone_on_server_and_client() {
         let mut w = two_floors();
-        w.map.open[1] = Opening { x: 18.0, z: 12.0, nx: 0.0, nz: 0.0, half: 0.7, active: 0, zone: 1, sky: 1 };
+        w.map.open[1] = Opening { x: 18.0, z: 12.0, nx: 0.0, nz: 0.0, half: 0.7, active: 0, zone: 1, sky: 1, portone: 0 };
         w.map.n_open = w.map.n_open.max(2);
         let gates = w.site.gates;
         sync(&mut w, gates, u32::MAX);

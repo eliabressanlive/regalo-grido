@@ -799,7 +799,11 @@ function refreshHud(): void {
   hud.style('centro', '--mirino', life === LIFE.DEAD || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
 
   let text = '';
-  const broken = floor === 0 && sim.map.openings.some((o, i) => !o.sky && (sim.site[S.zones]! >>> o.zone & 1) !== 0 && sim.panels[i]! < PANELS && Math.hypot(o.x + o.nx * 0.5 - x, o.z + o.nz * 0.5 - z) < USE_RANGE);
+  const broken = floor === 0 && sim.map.openings.some((o, i) => {
+    if (o.sky || (sim.site[S.zones]! >>> o.zone & 1) === 0 || sim.panels[i]! >= PANELS) return false;
+    const span = Math.max(0, o.half - 0.35), along = Math.max(-span, Math.min(span, (x - o.x) * o.nz - (z - o.z) * o.nx));
+    return Math.hypot(o.x + o.nx * 0.5 + o.nz * along - x, o.z + o.nz * 0.5 - o.nx * along - z) < USE_RANGE;
+  });
   const helping = pu[base + P.helping]! - 1, near = alive ? fallenNear(x, z) : -1;
   let done = pf[base + P.fix]! / (helping >= 0 ? config.gioco.cooperativa.tempoRialzo : config.gioco.economia.tempoPannello);
   if (helping >= 0) text = `Stai rialzando ${mateName(helping)}`;

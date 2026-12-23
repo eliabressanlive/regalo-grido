@@ -102,8 +102,7 @@
     { "tra": ["V17", "P4"], "ringhiera": true }
   ],
   "ingressi": [
-    { "stanza": "T12", "lato": "S", "c": 20.55, "l": 1.25, "porta": true },
-    { "stanza": "T12", "lato": "S", "c": 22.05, "l": 1.25, "porta": true },
+    { "stanza": "T12", "lato": "S", "c": 21.3, "l": 2.8, "porta": true, "portone": true },
     { "stanza": "T4", "lato": "N", "c": 21.2, "l": 1.7 },
     { "stanza": "T11", "lato": "S", "c": 15.3, "l": 1.7 },
     { "stanza": "T1", "lato": "N", "c": 3, "l": 1.7 },

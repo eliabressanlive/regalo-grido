@@ -9,7 +9,7 @@ export interface MapJson {
   zone: { id: string; nome: string; costo?: number }[];
   stanze: { id: string; nome: string; zona: string; r: number[]; piano?: number; vuoto?: string }[];
   passaggi: { tra: string[]; c?: number; l?: number; varco?: boolean; sblocca?: string; ondata?: number; tapparella?: boolean; ringhiera?: boolean; salto?: number }[];
-  ingressi: { stanza: string; lato?: string; c?: number; l?: number; porta?: boolean; lucernario?: number[] }[];
+  ingressi: { stanza: string; lato?: string; c?: number; l?: number; porta?: boolean; portone?: boolean; lucernario?: number[] }[];
   scale: { vano: number[]; rampe: { r: number[]; y: number[] }[] };
   salti: { da: number[]; a: number[] }[];
   arredi: { scrivanie: number[][]; armadi: number[][]; albero: number[]; sopra: { scrivanie: number[][]; armadi: number[][] }; altri: { stanza: string; che: string; x: number; z: number; l: number; p: number; h: number }[] };
@@ -43,7 +43,7 @@ export interface Box { x1: number; z1: number; x2: number; z2: number; y1: numbe
 export interface Room { id: string; nome: string; zone: number; floor: number; x1: number; z1: number; x2: number; z2: number; y: number; h: number; over: number }
 /** Varco tra due stanze: ciò attraverso cui si può vedere. `gate`: solo se è aperto. `up`: collega due piani. */
 export interface Portal { a: number; b: number; x1: number; z1: number; x2: number; z2: number; gate: number; up: boolean }
-export interface Opening { room: number; x: number; z: number; nx: number; nz: number; half: number; porta: boolean; sky: boolean; zone: number }
+export interface Opening { room: number; x: number; z: number; nx: number; nz: number; half: number; porta: boolean; portone: boolean; sky: boolean; zone: number }
 export interface Gate { x1: number; z1: number; x2: number; z2: number; floor: number; za: number; zb: number; wave: number; buy: number; shutter: boolean; rooms: [number, number]; x: number; z: number }
 /** Qualcosa appeso a una parete. `n` verso la stanza. */
 export interface Spot { x: number; z: number; nx: number; nz: number; room: number; floor: number }
@@ -171,7 +171,7 @@ export function buildMap(j: MapJson): GameMap {
         // Nessuno esce: il varco è chiuso ai giocatori anche senza pannelli.
         put(v, c, a, b, y + (w.porta ? 0 : SILL_H), y + DOOR_H, BOX.MOVE | BOX.PLAYER_ONLY, 'telaio', []);
         const n = after < 0 ? -1 : 1; // verso l'interno
-        map.openings.push({ room: outside, x: v ? c : mid, z: v ? mid : c, nx: v ? n : 0, nz: v ? 0 : n, half, porta: !!w.porta, sky: false, zone: rooms[outside]!.zone });
+        map.openings.push({ room: outside, x: v ? c : mid, z: v ? mid : c, nx: v ? n : 0, nz: v ? 0 : n, half, porta: !!w.porta, portone: !!w.portone, sky: false, zone: rooms[outside]!.zone });
       } });
     }
 
@@ -214,7 +214,7 @@ export function buildMap(j: MapJson): GameMap {
   });
   for (const w of j.ingressi) if (w.lucernario) {
     const [x, z] = w.lucernario as [number, number], room = at(w.stanza);
-    map.openings.push({ room, x: x * k, z: z * k, nx: 0, nz: 0, half: 0.7, porta: false, sky: true, zone: rooms[room]!.zone });
+    map.openings.push({ room, x: x * k, z: z * k, nx: 0, nz: 0, half: 0.7, porta: false, portone: false, sky: true, zone: rooms[room]!.zone });
   }
 
   // ---- Arredi: il centro segue la scala, la misura no. Così resta spazio per muoversi in due. ----
