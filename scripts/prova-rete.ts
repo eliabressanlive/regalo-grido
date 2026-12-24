@@ -131,7 +131,7 @@ try {
       b.command(sent % 90 < 60 ? BTN.FWD | BTN.RIGHT : BTN.BACK, (sent * 97) & 0xffff);
       for (let k = 0; k < 3; k++) cheat.command(BTN.FWD, (sent * 400) & 0xffff); // il triplo dei comandi
       if (cheatFrom) cheatPath += Math.hypot(cheat.last.x - cheatFrom.x, cheat.last.z - cheatFrom.z);
-      cheatFrom = { ...cheat.last };
+      if (cheat.snaps) cheatFrom = { ...cheat.last }; // prima del primo snapshot la posizione è 0, 0 e il viaggio fino alla partenza conterebbe come corsa
     }
     await sleep(4);
   }

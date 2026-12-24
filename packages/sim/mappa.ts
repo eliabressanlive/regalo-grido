@@ -10,8 +10,10 @@ export interface MapJson {
   /** In ordine: la prima è aperta da subito, l'ultima è il piano di sopra e si paga a rate. */
   zone: { id: string; nome: string; costo?: number }[];
   stanze: { id: string; nome: string; zona: string; r: number[]; piano?: number; vuoto?: string }[];
-  passaggi: { tra: string[]; c?: number; l?: number; varco?: boolean; sblocca?: string; ondata?: number; tapparella?: boolean; ringhiera?: boolean; salto?: number }[];
-  ingressi: { stanza: string; lato?: string; c?: number; l?: number; porta?: boolean; portone?: boolean; lucernario?: number[] }[];
+  /** `alto`: un varco che non prende tutta la parete ma è alto come se la prendesse. */
+  passaggi: { tra: string[]; alto?: boolean; c?: number; l?: number; varco?: boolean; sblocca?: string; ondata?: number; tapparella?: boolean; ringhiera?: boolean; salto?: number }[];
+  /** `murata`: finestra chiusa per sempre. Si vede dov'era, ma non passa più nessuno e il core non la conosce. */
+  ingressi: { murata?: boolean; stanza: string; lato?: string; c?: number; l?: number; porta?: boolean; portone?: boolean; lucernario?: number[] }[];
   scale: { vano: number[]; rampe: { r: number[]; y: number[] }[] };
   salti: { da: number[]; a: number[] }[];
   arredi: { scrivanie: number[][]; armadi: number[][]; albero: number[]; sopra: { scrivanie: number[][]; armadi: number[][] }; altri: { stanza: string; che: string; x: number; z: number; l: number; p: number; h: number }[] };
@@ -31,13 +33,15 @@ const WALL = 0.14;
 const DOOR_W = 1.1;
 export const DOOR_H = 2.35;
 export const SILL_H = 0.95;
+/** Mappa del suolo, quadrata: punti di lato, punti per metro, metri tra il suo bordo e lo zero della piantina. Il primo piano sta nella metà bassa. */
+export const GROUND = { side: 1024, px: 13, off: 5 } as const;
 
 /** Tipi di punto, nell'ordine di `kind` in site.rs. */
 export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, granate: 6, inverter: 7, snocutrice: 8 } as const;
 export const BADGES = ['sicurezza', 'straordinari', 'salute'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
-export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice';
+export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice' | 'murata';
 export interface Box { x1: number; z1: number; x2: number; z2: number; y1: number; y2: number; flags: number; kind: Kind; rooms: number[]; tag: number;
   /** Quale arredo è, per chi lo disegna. */
   che?: string }
@@ -139,7 +143,7 @@ export function buildMap(j: MapJson): GameMap {
         map.portals.push({ a: before, b: after, ...line(from, to), gate: -1, up: false });
         return;
       }
-      const full = p.c === undefined, top = p.varco && full ? 3 : DOOR_H;
+      const full = p.c === undefined, top = p.varco && (full || p.alto) ? 3 : DOOR_H;
       const mid = full ? (from + to) / 2 : p.c! * k;
       const half = full ? (to - from) / 2 - 0.05 : ((p.l ?? DOOR_W) * k) / 2;
       if (mid < from || mid > to) continue;
@@ -172,6 +176,7 @@ export function buildMap(j: MapJson): GameMap {
       w.used = true;
       holes.push({ a: mid - half, b: mid + half, make: (a, b) => {
         put(v, c, a, b, y + DOOR_H, h, SOLID & ~BOX.MOVE, 'vetro', rs);
+        if (w.murata) { put(v, c, a, b, y, y + DOOR_H, SOLID, 'murata', rs, 0.22); return; }
         if (!w.porta) put(v, c, a, b, y, y + SILL_H, SOLID, 'telaio', rs, 0.22);
         // Nessuno esce: il varco è chiuso ai giocatori anche senza pannelli.
         put(v, c, a, b, y + (w.porta ? 0 : SILL_H), y + DOOR_H, BOX.MOVE | BOX.PLAYER_ONLY, 'telaio', []);

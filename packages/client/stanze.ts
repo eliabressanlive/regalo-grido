@@ -1,6 +1,7 @@
 // La sede ferma: carica dist/stanze.bin e i fogli delle superfici, e la disegna con un solo programma di luce.
 // Neon, luce d'accento, torcia, albero, riflessi della stanza, ombre di contatto, neve e brina: tutto calcolato, nessuna luce di Three.js.
 import { BufferAttribute, BufferGeometry, DataArrayTexture, DataTexture, DoubleSide, FloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NearestFilter, NoColorSpace, RedFormat, RepeatWrapping, RGBAFormat, RGFormat, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, type IUniform, type PixelFormat } from 'three';
+import { GROUND } from '../sim/mappa.ts';
 
 const SIZE = 512, SUPS = 26, PAGES = 27;
 /** Numeri per stanza in `rooms`, nell'ordine scritto da scripts/stanze.ts. */
@@ -303,7 +304,7 @@ void main() {
   vec3 lampC = fLC.rgb * fL.w;
   #ifndef RITAGLIO
   if (kind == 7) { // pavimento: ombre di contatto, neve, acqua, corpi
-    vec3 g = texture2D(tGround, vec2(p.x * 16., p.z * 16. + step(3.9, p.y) * 512.) / 1024.).rgb;
+    vec3 g = texture2D(tGround, vec2((p.x + ${GROUND.off}.) * ${GROUND.px}., (p.z + ${GROUND.off}.) * ${GROUND.px}. + step(3.9, p.y) * ${GROUND.side / 2}.) / ${GROUND.side}.).rgb;
     float a = noise(p.xz * 1.1), b = noise(p.xz * 5.3), dirt = texture(tSup, vec3(p.xz * .43, 20.)).r;
     base *= .72 + .5 * a - .28 * (1. - dirt) * b;
     float wet = smoothstep(.45, .7, g.z + (a - .5) * .5 + (b - .5) * .16);

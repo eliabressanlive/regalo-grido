@@ -51,7 +51,7 @@ try {
     await page.js(quiet);
     for (const [name, room, yaw, dx, dz, pitch] of [
       ['atrio', 'T12', Math.PI, 0.2, -5.4, 0.12], ['legale', 'T4', 0, 1.5, 3.4, 0], ['commerciale-fe', 'T11', 2.4, 2.4, -4.3, 0], ['corridoio-est', 'T13', -Math.PI / 2, -6.4, 0, 0],
-      ['supply', 'T7', 0.6, 2.4, 3.6, 0], ['riunioni', 'T18', -0.7, -2.6, 2.8, 0], ['ristoro', 'T15', Math.PI, 0, -3.2, 0], ['clienti', 'T21', 2.2, 2.6, -2, 0],
+      ['supply', 'T7', 0.6, 2.4, 4.2, 0], ['riunioni', 'T18', -0.7, -2.6, 2.8, 0], ['ristoro', 'T15', Math.PI, 0, -3.2, 0], ['clienti', 'T21', 2.2, 2.6, -2, 0],
     ] as const) {
       await page.js(`{ const [x, z] = prova.stanza('${room}'); prova.vai(x + ${dx}, z + ${dz}); prova.guarda(${yaw}, ${pitch}); }`);
       await sleep(200);
@@ -67,15 +67,15 @@ try {
     await page.js('prova.guarda(-1.9, 0.05); prova.guida(1024)'); await sleep(100); await page.js('prova.guida(0)'); // impugna l'arma di prova
     for (let k = 1; k <= 4; k++) { await sleep(2600); await shot(`sopra-${k}`); }
     await page.js('prova.guida(32)'); await sleep(500); await shot('sole'); await page.js('prova.guida(0)');
-    go(54.2, 19, 1); await page.js('prova.guarda(-1.6, -0.35)'); await sleep(5000); await shot('sopra-scala');
+    go(60.4, 18.4, 1); await page.js('prova.guarda(-1.6, -0.35)'); await sleep(5000); await shot('sopra-scala');
     go(29.6, 19.5, 1); await page.js('prova.guarda(0.9, -0.3)'); await sleep(5000); await shot('sopra-ballatoio');
   } else if (what === 'piani') {
     await page.enter(url('visita'));
     await page.js(quiet);
     for (const [name, x, z, floor, yaw, pitch] of [
-      ['atrio-in-su', 25.6, 19.8, 0, 0, 0.55], ['ballatoio', 29.6, 19.5, 1, 0.9, -0.25], ['ballatoio-nord', 24.2, 9.6, 1, -2.6, -0.3], ['scala-da-sotto', 54.2, 20.2, 0, -Math.PI / 2 + 0.25, 0.15],
-      ['scala-da-sopra', 54.4, 18.9, 1, -Math.PI / 2 - 0.1, -0.35], ['sala-controllo', 49.2, 6, 1, 0, 0], ['mensa', 32, 8.6, 1, -0.9, -0.1], ['magazzino', 32, 19.6, 1, -0.8, 0],
-      ['laboratorio', 54.6, 16.6, 1, -0.8, 0], ['passerella', 52, 20, 1, 0.5, -0.3], ['atrio-est', 47, 20, 0, -0.5, 0.25], ['corridoio-sopra', 31.5, 12, 1, -Math.PI / 2, 0],
+      ['atrio-in-su', 25.6, 19.8, 0, 0, 0.55], ['ballatoio', 29.6, 19.5, 1, 0.9, -0.25], ['ballatoio-nord', 24.2, 9.6, 1, -2.6, -0.3], ['scala-da-sotto', 60.4, 19.4, 0, -Math.PI / 2 + 0.25, 0.15],
+      ['scala-da-sopra', 60.7, 18.2, 1, -Math.PI / 2 - 0.1, -0.35], ['sala-controllo', 53.2, 6, 1, 0, 0], ['mensa', 32, 8.6, 1, -0.9, -0.1], ['magazzino', 32.6, 22, 1, -0.8, 0],
+      ['laboratorio', 59.4, 15.9, 1, -0.8, 0], ['passerella', 57, 20, 1, 0.5, -0.3], ['atrio-est', 50.6, 20, 0, -0.5, 0.25], ['corridoio-sopra', 32.6, 13.1, 1, -Math.PI / 2, 0],
     ] as const) {
       await page.js(`prova.vai(${x}, ${z}, ${floor}); prova.guarda(${yaw}, ${pitch});`);
       await sleep(900);
@@ -107,10 +107,10 @@ try {
       await go(21.6, 9.7, 0, Math.PI / 2); await shot('varco-ovest');
       sim.site[S.zones] = 0b11111; sim.x.jump_to_wave(1); sim.match[M.phase] = PHASE.PAUSE; sim.matchF[M.timer] = 1e6;
       await go(36, 12.1, 0, -Math.PI / 2); await shot('corridoio-al-buio');
-      await go(54.6, 20.6, 0, -Math.PI / 2 - 0.1); await shot('scala-sbarrata');
-      await go(47.2, 18.4, 0, Math.PI / 2 - 0.1); await shot('timbratrice');
+      await go(60.8, 19.8, 0, -Math.PI / 2 - 0.1); await shot('scala-sbarrata');
+      await go(50.2, 18.1, 0, Math.PI / 2 - 0.1); await shot('timbratrice');
       sim.site[S.zones] = 127; sim.site[S.lit] = 0b1000101; sim.x.jump_to_wave(1); sim.match[M.phase] = PHASE.PAUSE; sim.matchF[M.timer] = 1e6;
-      await go(49.3, 1.6, 1, 0); await shot('quadro-generale');
+      await go(53, -1.1, 1, 0); await shot('quadro-generale');
       await use(); await shot('quadro-attivo');
       const g = sim.map.gifts[sim.site[S.gift]!]!;
       console.log('pacco in', sim.map.rooms[g.room]!.id);
@@ -121,7 +121,7 @@ try {
       const t = sim.map.points.find((q) => q.kind === 4 && q.arg === 1)!;
       await go(t.x + t.nx * 1, t.z + t.nz * 1, t.floor, Math.atan2(t.nx, t.nz)); await shot('trappola'); await use(); await go(25.6, 19.8, 0, 0, 0.1); await shot('scarica');
       sim.site[S.lit] = 0b1000011; const c = sim.map.points.find((q) => q.kind === 4 && q.arg === 0)!;
-      await go(c.x + c.nx, c.z + c.nz, 0, Math.atan2(c.nx, c.nz)); await use(); await go(9, 9.7, 0, -Math.PI / 2, 0); await shot('luminarie');
+      await go(c.x + c.nx, c.z + c.nz, 0, Math.atan2(c.nx, c.nz)); await use(); await go(5.6, 8.8, 0, -Math.PI / 2, 0); await shot('luminarie');
     }
   } else if (what === 'brinati') {
     await page.enter(url('nome=Foto&trasporto=ws'));

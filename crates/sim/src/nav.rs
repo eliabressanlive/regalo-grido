@@ -3,15 +3,15 @@
 
 use crate::*;
 
-pub const GW: usize = 160;
-pub const GH: usize = 84;
+pub const GW: usize = 184;
+pub const GH: usize = 100;
 pub const PLAN: usize = GW * GH;
 const N: usize = PLAN * 2;
 /// Quanto pesa lasciarsi cadere di sotto.
 const JUMP: u16 = 12;
 const NOWHERE: u8 = 255;
 const CELL: f32 = 0.4;
-const ORIGIN: f32 = -1.0;
+const ORIGIN: f32 = -5.0;
 const BODY: f32 = 0.27;
 pub const FAR: u16 = u16::MAX;
 const NIL: u16 = u16::MAX;

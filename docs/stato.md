@@ -1,5 +1,32 @@
 # Stato
 
+## Stanze più grandi e due finestre murate (24/12/2026)
+
+La superficie calpestabile passa da 1950 a 2774 m². L'atrio (T12) e i suoi ballatoi non si sono mossi: stesse pareti, stesso albero, stessi passaggi.
+
+| Stanza | Prima | Adesso |
+|---|---|---|
+| Ristoro | 3,0 × 7,9 m | 4,9 × 10,4 m |
+| Guardaroba | 2,9 × 7,9 m | 4,6 × 10,4 m |
+| Bagni (T20, T23) | 5,0 × 4,0 e 3,9 × 5,6 m | 6,1 × 5,0 e 5,5 × 6,3 m |
+| Corridoio ovest, corridoio est | larghi 2,1 e 2,6 m | larghi 3,9 e 4,7 m |
+| Corridoio di sopra | largo 2,6 m | largo 4,8 m |
+| Disimpegno | 9,8 × 3,6 m | 12,3 × 5,0 m |
+| Uffici | 49–84 m² | 79–115 m² |
+| Mensa, sala controllo, magazzino | 149, 82 e 95 m² | 223, 135 e 141 m² |
+
+- **Come:** in `config/mappa.json` la sede cresce attorno all'atrio, quindi a ovest e a nord le coordinate sono negative. Atrio est e vano scala hanno la misura di prima, spostati: erano già grandi, o legati ai gradini.
+- **Finestre murate:** quella ovest di Prodotto (T1) e quella di Bee-Chair (T14), con `"murata": true` in `ingressi`. Sono muro per tutti e il core non le conosce. Ogni ala tiene altri ingressi.
+- **Flusso dei Brinati:** numero e ritmo non sono cambiati. In 60 s ne nascono e ne entrano gli stessi di prima: 8 all'ondata 1, 15 alla 4, 24 alla 8, da quattro stanze diverse. Chi entrava dalle due finestre murate usa gli altri ingressi.
+- **Nell'atrio si nota solo questo:** qualche pilastro sottile sulle pareti in comune segue i muri delle stanze accanto.
+- **Limiti da ricordare:** griglia dei percorsi 184 × 100 celle da 0,4 m, da −5 m (`nav.rs`, `bot.ts`, `sim.ts`); mappa del suolo 1024 punti a 13 per metro (`GROUND` in `mappa.ts`). Se una stanza esce dalla mappa del suolo, `npm run build` si ferma.
+- **Equilibrio:** in 72 partite simulate l'ondata mediana è 7, 6, 8 e 9 con 1, 2, 4 e 6 giocatori; prima era 7, 6, 9 e 10. Con 18 partite per gruppo è uno scarto normale.
+- **Due prove corrette, il gioco andava bene:**
+  - `test:rete` falliva circa una volta su quattro: misurava la corsa di chi bara prima di conoscerne la posizione, e contava come corsa i 27,5 m dall'origine alla partenza.
+  - `npm run sim` sceglieva le stanze con un passo fisso, che con le nuove misure ne saltava una. Ora le prova tutte a turno.
+- **Verifiche:** passano tipi, core, partite simulate, `test:coop`, `test:deathmatch`, `test:tdm`, `test:accovacciamento`, `test:ombre`, `test:vista`, `test:suoni`, `test:rete`, `test:browser`, `test:predizione` e `test:latenza`. Tutte le stanze controllate in foto.
+  `npm run bench` rispetta otto limiti su nove: i triangoli sono rientrati (294.964 su 300.000), l'avvio resta oltre (6,5 s su 5).
+
 ## Musica in tutte le modalità (24/12/2026)
 
 «Carol of the Meows» dei Guster parte entrando in partita in Brinati, Deathmatch, Deathmatch a squadre e nella visita, e si ferma tornando al menu. Accensione, volume e brano stanno nel menu di pausa.

@@ -55,10 +55,11 @@ if (!PART || PART === 'mappa') {
     if (zones === 0b1) for (const [i, [sx, sz]] of map.spawns.entries()) assert.ok(sim.x.walkable(sx, sz, 0), `partenza ${i} (${sx.toFixed(2)}, ${sz.toFixed(2)}) non raggiungibile`);
     const inside = real.filter((r) => zones >> r.zone & 1), seats = inside.flatMap((r) => [[r.x1 + 0.7, r.z1 + 0.7], [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2], [r.x2 - 0.7, r.z2 - 0.7]].map(([x, z]) => ({ x: x!, z: z!, floor: r.floor })))
       .filter((s) => sim.x.walkable(s.x, s.z, s.floor));
+    let turn = 0;
     for (let t = 0; t < Math.ceil(125_000 / MAX_PLAYERS); t++) for (let i = 0; i < MAX_PLAYERS; i++) {
       const b = i * PLAYER_WORDS;
-      if (t % 1500 === i * 11) { // ogni tanto da un'altra stanza: così si provano tutti i muri
-        const s = seats[(t / 7 + i * 5 | 0) % seats.length]!;
+      if (t % 1200 === i * 11) { // ogni tanto da un'altra stanza, a turno: così si provano tutti i muri, qualunque sia il numero di stanze
+        const s = seats[turn++ % seats.length]!;
         sim.players[b + P.x] = s.x; sim.players[b + P.z] = s.z; sim.playersU[b + P.floor] = s.floor; sim.players[b + P.y] = sim.x.ground(s.x, s.z, s.floor); sim.players[b + P.vy] = 0; sim.playersU[b + P.air] = 0;
       }
       if ((t + i * 11) % 45 === 0) {
@@ -231,7 +232,7 @@ if (!PART || PART === 'pressione') {
 
   // 1. Chi sta di sopra non è al sicuro: i Brinati arrivano dai lucernari, in tempo utile e mai addosso.
   const above: Record<string, object> = {};
-  for (const [name, x, z] of [['mensa', 33, 2], ['sala controllo', 44, 3], ['laboratorio', 48, 12], ['magazzino', 34, 12], ['ballatoio', 29.6, 19.5]] as const) {
+  for (const [name, x, z] of [['mensa', 33, 2], ['sala controllo', 50, 3], ['laboratorio', 60, 12], ['magazzino', 37, 18], ['ballatoio', 29.6, 19.5]] as const) {
     const sim = await start(7, 12);
     let sky = 0, inside = 0, closest = 99, reach = 0; const seen = new Set<number>();
     for (let t = 0; t < 60 * 40; t++) {

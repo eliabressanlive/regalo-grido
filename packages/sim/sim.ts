@@ -270,7 +270,7 @@ export class Sim {
     this.eventN = u('eventN', 1);
     this.grenades = f('grenades', MAX_GRENADES * GRENADE_WORDS);
     this.grenadesU = u('grenades', MAX_GRENADES * GRENADE_WORDS);
-    this.blocked = new Uint8Array(x.memory.buffer, this.#base + o.blocked, 160 * 84 * 2);
+    this.blocked = new Uint8Array(x.memory.buffer, this.#base + o.blocked, 184 * 100 * 2);
     const bodies = MAX_ENEMIES + MAX_PLAYERS;
     this.anim = {
       mats: f('mats', bodies * 11 * 16), colors: f('colors', bodies * 11 * 3), parts: u('parts', 1),

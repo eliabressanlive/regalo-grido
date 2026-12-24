@@ -3,7 +3,7 @@
 import { FLOOR_H, POINT, type Spot } from './mappa.ts';
 import { BTN, EYE, LIFE, M, MAX_ENEMIES, MAX_PLAYERS, P, PANELS, PHASE, PLAYER_WORDS, S, SAME_FLOOR, ST, TAU, USE, type Sim } from './sim.ts';
 
-const GW = 160, GH = 84, PLAN = GW * GH, CELL = 0.4, ORIGIN = -1;
+const GW = 184, GH = 100, PLAN = GW * GH, CELL = 0.4, ORIGIN = -5;
 const plan = (x: number, z: number) => Math.floor((z - ORIGIN) / CELL) * GW + Math.floor((x - ORIGIN) / CELL);
 const NEAR = [1, -1, GW, -GW];
 
@@ -283,7 +283,7 @@ export class Bot {
 }
 /** Giri di stanze, in metri già scalati: est (T12, T13, T14) e primo piano (P3, P6, P8, P9, P7). */
 const LOOPS: [number, number][][] = [
-  [[27, 12], [34, 12], [35.6, 14.5], [32.4, 19.5], [28, 15.5]],
-  [[38, 12], [41.2, 8.5], [34, 8.4], [29, 9.7], [30.5, 15], [32.5, 16.6], [38, 14.8]],
+  [[27, 12], [34, 12], [38.2, 14.6], [33.4, 20.7], [28, 15.5]],
+  [[38, 13.3], [46.2, 8.6], [34.6, 8.6], [29, 9.7], [30.5, 15], [33.3, 17], [41, 17]],
 ];
 void FLOOR_H;

@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { Color, Vector3 } from 'three';
-import { buildMap, DOOR_H, FLOOR_H, POINT, SILL_H, type Box, type Gate, type GameMap } from '../packages/sim/mappa.ts';
+import { buildMap, DOOR_H, FLOOR_H, GROUND, POINT, SILL_H, type Box, type Gate, type GameMap } from '../packages/sim/mappa.ts';
 import { ROOMS } from './ambienti.ts';
 import { cable, carton, DARK, GOLD, GREEN, GREY, HUES, PARTY, RED, STEEL, wreath } from './arredi.ts';
 import { ball, bar, Bucket, cone, cyl, droop, K, lathe, pick, plate, range, ring, rnd, shadeStage, Stage, tube, type P3 } from './pezzi.ts';
@@ -105,6 +105,15 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       for (const i of new Set(q)) if (i !== OUT && base < 0.1) { // zoccolo e un giro di festone su qualche pilastro
         const r = map.rooms[i]!, ox = x < (r.x1 + r.x2) / 2 ? 1 : -1, oz = z0 < (r.z1 + r.z2) / 2 ? 1 : -1; if (styleOf(i).lucine && rnd() < 0.3) stages[i]!.garland(range(7).map((k): P3 => { const t = k / 6, w = k % 2; return [x + ox * (w ? 0.2 : 0.03), y + 0.5 + t * 2.5, z0 + oz * (w ? 0.03 : 0.2)]; }), { hues: styleOf(i).lucine!, h: 0.2, every: 0.34 });
       }
+    } else if (b.kind === 'murata') { // finestra chiusa per sempre: il telaio è rimasto, dentro ci sono blocchi di cemento e due putrelle
+      sides(v, c, m0, y, (s, room) => {
+        if (room === OUT) { s.box(len, h, 0.1, 0, 0, 0, 'cementorotto', '#5f656a', { r: 0 }); return; }
+        for (const k of [-1, 1]) s.box(0.09, h, 0.24, k * (len / 2 - 0.045), 0, 0, 'vernice', '#424b52', { r: 0.018 }); s.box(len, 0.09, 0.24, 0, h - 0.09, 0, 'vernice', '#424b52', { r: 0.018 });
+        const W = len - 0.18, H = h - 0.09, n = Math.round(H / 0.23), bh = H / n; s.box(W, H, 0.05, 0, 0, 0.05, 'cemento', '#4a5056', { r: 0 });
+        for (const k of range(n)) for (let q = -W / 2 - (k % 2 ? 0.23 : 0); q < W / 2 - 0.02; q += 0.46) { const a = Math.max(q, -W / 2), e = Math.min(q + 0.46, W / 2); if (e - a > 0.04) s.box(e - a - 0.016, bh - 0.016, 0.05, (a + e) / 2, k * bh + 0.008, 0.088 + rnd(-0.007, 0.007), 'cementorotto', pick(['#767c80', '#6c7276', '#80868a']), { r: 0.006 }); }
+        for (const q of [0.72, 1.62]) { s.box(len + 0.1, 0.13, 0.05, 0, q, 0.145, 'ruggine', '#6a4a3a', { r: 0.01 }); for (const k of [-1, 1]) s.add(cyl(0.022, 0.022, 0.02, 6), 'acciaio', STEEL, k * (len / 2 - 0.045), q + 0.065, 0.178, { rx: Math.PI / 2 }); }
+        s.card('striscia', len - 0.3, 0.08, 0, 1.685, 0.173); s.snow(len * 0.9, 0.08, 0.3, 0, 0, 0.2);
+      }, true);
     } else if (b.kind === 'ringhiera') {
       const gap = 0.2, own = [inRoom(v ? c + gap : m0, v ? m0 : c + gap, 1), inRoom(v ? c - gap : m0, v ? m0 : c - gap, 1)].find((i) => i !== OUT && map.rooms[i]!.over < 0) ?? above, n = Math.max(1, Math.round(len / 1.25));
       shell(own, (s) => s.at(v ? c : m0, y, v ? m0 : c, v ? Math.PI / 2 : 0, () => {
@@ -387,18 +396,19 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   // ---- Ombre di contatto ----
   map.rooms.forEach((r, i) => shadeStage(stages[i]!, r.y)); gates.forEach((s, i) => shadeStage(s, map.gates[i]!.floor * FLOOR_H)); shadeStage(gift, 0); shadeStage(lid, -9);
 
-  // ---- Mappa del suolo: 16 punti per metro, piano terra sopra e primo piano sotto ----
-  const G = 1024, PX = 16, ground = new Uint8Array(G * G * 3);
+  // ---- Mappa del suolo: piano terra sopra e primo piano sotto ----
+  const { side: G, px: PX, off: OFF } = GROUND, ground = new Uint8Array(G * G * 3);
   const h2 = (x: number, y: number) => { const q = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return q - Math.floor(q); };
   const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), w = g * g * (3 - 2 * g); return (h2(i, j) * (1 - u) + h2(i + 1, j) * u) * (1 - w) + (h2(i, j + 1) * (1 - u) + h2(i + 1, j + 1) * u) * w; };
   map.rooms.forEach((r, i) => {
     if (r.over >= 0) return;
+    if (Math.min(r.x1, r.z1) < -OFF || (r.x2 + OFF) * PX + 1 > G || (r.z2 + OFF) * PX + 1 > G / 2) throw new Error(`${r.id}: fuori dalla mappa del suolo`);
     const st = styleOf(i), near = stages[i]!.volumes.filter((v) => v[6]! > 0 && v[1]! - r.y < 0.75 && v[4]! - r.y > 0.03), ways = map.openings.filter((o) => o.room === i), R = 0.55;
-    for (let pz = Math.floor(r.z1 * PX); pz < Math.min(512, r.z2 * PX + 1); pz++) for (let px = Math.floor(r.x1 * PX); px < Math.min(G, r.x2 * PX + 1); px++) {
-      const x = (px + 0.5) / PX, z = (pz + 0.5) / PX; let occ = 0, snow = (st.neve ?? 0) * 0.62 * noise(x * 0.8 + i, z * 0.8), wet = (st.bagnato ?? 0.12) * (0.35 + 0.9 * noise(x * 0.55 + 9, z * 0.55 + i));
+    for (let pz = Math.floor((r.z1 + OFF) * PX); pz < (r.z2 + OFF) * PX + 1; pz++) for (let px = Math.floor((r.x1 + OFF) * PX); px < (r.x2 + OFF) * PX + 1; px++) {
+      const x = (px + 0.5) / PX - OFF, z = (pz + 0.5) / PX - OFF; let occ = 0, snow = (st.neve ?? 0) * 0.62 * noise(x * 0.8 + i, z * 0.8), wet = (st.bagnato ?? 0.12) * (0.35 + 0.9 * noise(x * 0.55 + 9, z * 0.55 + i));
       for (const v of near) { const dx = Math.max(v[0]! - x, 0, x - v[3]!), dz = Math.max(v[2]! - z, 0, z - v[5]!); if (dx > R || dz > R) continue; const gap = Math.max(0, v[1]! - r.y), d = Math.hypot(dx, dz) + gap * 0.35, q = Math.max(0, 1 - d / R); occ += q * q * v[6]! * (1 - gap / 0.8) * Math.min(1, 0.3 + (v[4]! - v[1]!) * 1.2) * (gap > 0.4 ? 0.5 : 1); }
       for (const o of ways) { const dx = x - o.x, dz = z - o.z, along = Math.abs(o.nx ? dz : dx), deep = Math.abs(o.nx ? dx : dz), q = o.sky ? Math.hypot(dx, dz) / 1.5 : Math.hypot(Math.max(0, along - o.half * 0.8) / 0.9, deep / 1.7); snow += Math.max(0, 1 - q) * 1.15; wet += Math.max(0, 1 - q * 0.55) * 0.7; }
-      const at = (px + (pz + r.floor * 512) * G) * 3, q = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 51) * 5;
+      const at = (px + (pz + (r.floor * G) / 2) * G) * 3, q = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 51) * 5;
       ground[at] = Math.max(ground[at]!, q(1 - 1 / (1 + occ * 1.5))); ground[at + 1] = Math.max(ground[at + 1]!, q(snow)); ground[at + 2] = Math.max(ground[at + 2]!, q(wet));
     }
   });

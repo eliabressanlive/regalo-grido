@@ -174,7 +174,7 @@ try {
   sim.match[M.god] = 1;
   sim.match[M.toSpawn] = 0;
   sim.matchF[M.timer] = 999; // resta in pausa senza far partire ondate casuali durante le misure ottiche
-  // Apri tutta la sede e accendi le zone per poter testare vetri esterni (T3) e interni (T12 -> T4)
+  // Apri tutta la sede e accendi le zone per poter testare vetri esterni (T5) e interni (T12 -> T4)
   sim.x.open_zones(0xffffffff, 0xffffffff);
   // Blocca il movimento dei nemici per misure ottiche deterministiche al millimetro
   sim.tune('gioco.nemici.lento', 0);
@@ -220,28 +220,29 @@ try {
   };
 
   // =========================================================================
-  // 1. VETRO ESTERNO (T3 Nord, z = 0, faro esterno centrato a x = 16.5, y = 2.35, z = -7.5)
+  // 1. VETRO ESTERNO (T5 Nord, tra la finestra e lo spigolo: davanti a quel tratto cade il centro di un faro esterno, uno ogni 11 m)
   // =========================================================================
-  console.log('1) Ombre prospettiche su vetro esterno (T3 Nord, faro esterno a 7,5 m)');
+  console.log('1) Ombre prospettiche su vetro esterno (T5 Nord, faro esterno a 7,5 m)');
   clearEnemies();
-  await placeCam(16.5, 3.0, 0, 0.02);
+  const faro = 38.5, vetro = sim.map.rooms.find((r) => r.id === 'T5')!.z1;
+  await placeCam(faro, vetro + 3.0, 0, 0.02);
   const extRoi: [number, number, number, number] = [0.35, 0.24, 0.56, 0.82];
   const extRef = await grabPng(page);
 
   // Vicino al vetro: dB = 0.6 m (scala prospettica teorica = 7.5 / 6.9 = 1.09×)
-  placeEnemy(16.5, -0.6, 0);
+  placeEnemy(faro, vetro - 0.6, 0);
   await sleep(320);
   const extClosePng = await grabPng(page, 'dist/ombre-vicino.jpg');
   const mClose = await measureShadow(page, extRef, extClosePng, extRoi);
 
   // Medio: dB = 2.5 m (scala prospettica teorica = 7.5 / 5.0 = 1.50×)
-  placeEnemy(16.5, -2.5, 0);
+  placeEnemy(faro, vetro - 2.5, 0);
   await sleep(320);
   const extMidPng = await grabPng(page, 'dist/ombre-medio.jpg');
   const mMid = await measureShadow(page, extRef, extMidPng, extRoi);
 
   // Lontano verso il faro: dB = 4.2 m (scala prospettica teorica = 7.5 / 3.3 = 2.27×)
-  placeEnemy(16.5, -4.2, 0);
+  placeEnemy(faro, vetro - 4.2, 0);
   await sleep(320);
   const extFarPng = await grabPng(page, 'dist/ombre-lontano.jpg');
   const mFar = await measureShadow(page, extRef, extFarPng, extRoi);
@@ -263,11 +264,11 @@ try {
   // Spostamento laterale prospettico: Brinato a sinistra del faro (-0.55 m → x = 15.95, su vetro libero senza tende)
   // A dB=0.6 m proiezione sul vetro: 16.5 - 0.55 * (7.5/6.9) = 15.90
   // A dB=3.0 m proiezione sul vetro: 16.5 - 0.55 * (7.5/4.5) = 15.58 (spostata nettamente più a sinistra sullo schermo!)
-  placeEnemy(15.95, -0.6, 0);
+  placeEnemy(faro - 0.55, vetro - 0.6, 0);
   await sleep(320);
   const mOffNear = await measureShadow(page, extRef, await grabPng(page), extRoi);
 
-  placeEnemy(15.95, -3.0, 0);
+  placeEnemy(faro - 0.55, vetro - 3.0, 0);
   await sleep(320);
   const mOffFar = await measureShadow(page, extRef, await grabPng(page, 'dist/ombre-spostata.jpg'), extRoi);
 
@@ -276,17 +277,17 @@ try {
   ok('spostamento prospettico laterale coerente con la posizione della sorgente luminosa');
 
   // Dietro il faro (dB = 8.2 m > 7.5 m): nessuna ombra proiettata
-  placeEnemy(16.5, -8.2, 0);
+  placeEnemy(faro, vetro - 8.2, 0);
   await sleep(320);
   const mBehind = await measureShadow(page, extRef, await grabPng(page), extRoi);
   assert.ok(mBehind.darkArea < Math.max(250, mClose.darkArea * 0.03), `dietro la luce non deve proiettare ombra (area=${mBehind.darkArea} vs vicino=${mClose.darkArea})`);
   ok(`nessuna ombra proiettata oltre il punto luce (area=${mBehind.darkArea} vs ${mClose.darkArea})`);
 
   // Differenza proporzionale tra Folata (snella) e Zampognaro (massiccio) alla stessa distanza
-  placeEnemy(16.5, -1.2, 1); // Folata
+  placeEnemy(faro, vetro - 1.2, 1); // Folata
   await sleep(320);
   const mFolata = await measureShadow(page, extRef, await grabPng(page), extRoi);
-  placeEnemy(16.5, -1.2, 2, ST.CHANT); // Zampognaro
+  placeEnemy(faro, vetro - 1.2, 2, ST.CHANT); // Zampognaro
   await sleep(320);
   const mZamp = await measureShadow(page, extRef, await grabPng(page), extRoi);
   console.log(`  Proporzioni tipo a dB=1.2m: Folata area=${mFolata.darkArea} larg=${mFolata.widthPx}px | Zampognaro area=${mZamp.darkArea} larg=${mZamp.widthPx}px`);
@@ -294,9 +295,9 @@ try {
   ok('sagome proporzionate ai diversi tipi di Brinato (Folata vs Zampognaro)');
 
   // =========================================================================
-  // 2. VETRO INTERNO (da T12 Atrio guardando Nord dentro T4 CEO attraverso z = 8.625, neon T4 a x=27.19, z=4.31)
+  // 2. VETRO INTERNO (da T12 Atrio guardando Nord dentro T4 CEO attraverso z = 8.625, neon T4 a x=26.56, z=2.94)
   // =========================================================================
-  console.log('2) Ombre prospettiche su vetro interno (T12 -> T4, neon di stanza a 4,31 m)');
+  console.log('2) Ombre prospettiche su vetro interno (T12 -> T4, neon di stanza a 5,69 m)');
   clearEnemies();
   await placeCam(26.4, 11.4, 0, 0.04);
   const intRoi: [number, number, number, number] = [0.22, 0.16, 0.78, 0.84];
@@ -307,7 +308,7 @@ try {
   await sleep(320);
   const intNear = await measureShadow(page, intRef, await grabPng(page, 'dist/ombre-interna.jpg'), intRoi);
 
-  // Brinato più indietro verso il neon di T4 (z = 6.5, dB = 2.125 m -> scala ~2.0×)
+  // Brinato più indietro verso il neon di T4 (z = 6.5, dB = 2.125 m -> scala ~1.6×)
   placeEnemy(26.8, 6.5, 0, ST.CHASE);
   await sleep(320);
   const intFar = await measureShadow(page, intRef, await grabPng(page), intRoi);
@@ -335,7 +336,7 @@ try {
   clearEnemies();
   // Guarda verso un angolo/parete in T10 (zona ovest) prima con luce spenta (test torcia) e poi accesa (test atmosfera cupa)
   sim.x.open_zones(0xffffffff, 0); // tutte le luci spente
-  await placeCam(11.0, 14.0, 0, -0.05);
+  await placeCam(8.5, 13.2, 0, -0.05);
   await sleep(650); // attendi la dissolvenza completa delle luci di zona
   const darkPng = await grabPng(page, 'dist/torcia-buio.jpg');
   const darkLum = await measureLum(page, darkPng, [0.1, 0.1, 0.9, 0.9]);
