@@ -10,6 +10,7 @@ import {
   type ActionId, type Bindings,
 } from './comandi.ts';
 import { Console } from './console.ts';
+import { GamepadManager, MenuNavigator, type GamepadOpt } from './gamepad.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { BRANO, Music, videoId } from './musica.ts';
@@ -61,7 +62,7 @@ const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squa
 // ---- Opzioni ----
 
 /** `musica`: il suo volume, che si moltiplica per quello generale. `brano`: come l'ha scritto chi gioca; vuoto, quello iniziale. */
-interface ClientOpt { sens: number; fov: number; volume: number; musica: number; musicaAttiva: boolean; brano: string; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
+interface ClientOpt extends GamepadOpt { sens: number; fov: number; volume: number; musica: number; musicaAttiva: boolean; brano: string; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
 const rawOpt = (() => { try { return JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as Record<string, unknown>; } catch { return {}; } })();
 const opt: ClientOpt = {
   sens: typeof rawOpt.sens === 'number' ? rawOpt.sens : 1,
@@ -73,10 +74,16 @@ const opt: ClientOpt = {
   aimToggle: Boolean(rawOpt.aimToggle),
   crouchToggle: Boolean(rawOpt.crouchToggle),
   keys: sanitizeBindings(rawOpt.keys),
+  padSens: typeof rawOpt.padSens === 'number' ? rawOpt.padSens : 1,
+  padDeadzone: typeof rawOpt.padDeadzone === 'number' ? rawOpt.padDeadzone : 0.15,
+  padInvertY: Boolean(rawOpt.padInvertY),
+  padRumble: typeof rawOpt.padRumble === 'boolean' ? rawOpt.padRumble : true,
+  padAimAssist: typeof rawOpt.padAimAssist === 'boolean' ? rawOpt.padAimAssist : true,
 };
 const saveOpt = () => localStorage.setItem('regalo-grido', JSON.stringify(opt));
 let codeMap = buildCodeMap(opt.keys);
-const useKey = () => shortKeyLabel(opt.keys.usa);
+let inputMode: 'kbm' | 'gamepad' = 'kbm';
+const useKey = () => (inputMode === 'gamepad' ? 'X' : shortKeyLabel(opt.keys.usa));
 
 const music = new Music((text) => { $('musica-nota').textContent = text; });
 const syncMusic = () => music.set(opt.musicaAttiva, videoId(opt.brano) ?? BRANO, opt.volume * opt.musica);
@@ -138,15 +145,23 @@ crouchToggleInput.addEventListener('change', () => {
 
 const renderSummary = () => {
   const k = opt.keys;
-  const move = [k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ');
-  const rows: [string, string][] = [
-    [`${move}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
-    [shortKeyLabel(k.accovacciati), opt.crouchToggle ? 'accovacciati (toggle) · in scatto: scivola' : 'accovacciati · in scatto: scivola'],
-    [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
-    [shortKeyLabel(k.usa), isDm() ? 'compra armi e munizioni alle pareti, attiva trappole, apri il pacco' : 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
-    [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
-    ['Esc, F2, F3', 'pausa, console amministratore, misure'],
-  ];
+  const rows: [string, string][] = inputMode === 'gamepad'
+    ? [
+      ['LS, L3, A', 'muoviti, scatta, salta'],
+      ['B', opt.crouchToggle ? 'accovacciati (toggle) · in scatto: scivola' : 'accovacciati · in scatto: scivola'],
+      ['RT, LT, RS', opt.aimToggle ? 'spara, mira (toggle), visuale' : 'spara, mira, visuale'],
+      ['X / LB', isDm() ? 'compra armi e munizioni, attiva trappole, apri il pacco (X contestuale)' : 'usa / ripara / rialza un collega (X contestuale o LB dedicato)'],
+      ['X, R3, Y, RB', 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
+      ['Start, View', 'pausa / riprendi, misure'],
+    ]
+    : [
+      [`${[k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ')}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
+      [shortKeyLabel(k.accovacciati), opt.crouchToggle ? 'accovacciati (toggle) · in scatto: scivola' : 'accovacciati · in scatto: scivola'],
+      [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
+      [shortKeyLabel(k.usa), isDm() ? 'compra armi e munizioni alle pareti, attiva trappole, apri il pacco' : 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
+      [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
+      ['Esc, F2, F3', 'pausa, console amministratore, misure'],
+    ];
   $('riepilogo-comandi').replaceChildren(...rows.flatMap(([key, desc]) => {
     const dt = document.createElement('dt'); dt.textContent = key;
     const dd = document.createElement('dd'); dd.textContent = desc;
@@ -203,6 +218,106 @@ $('ripristina-comandi').addEventListener('click', () => {
 syncAimToggleUi();
 renderControlsList();
 renderSummary();
+
+// ---- Opzioni controller Xbox / joystick ----
+
+const padSensInput = $<HTMLInputElement>('pad-sens');
+const padDeadzoneInput = $<HTMLInputElement>('pad-deadzone');
+const padInvertInput = $<HTMLInputElement>('pad-invert-y');
+const padRumbleInput = $<HTMLInputElement>('pad-rumble');
+const padAssistInput = $<HTMLInputElement>('pad-assist');
+
+const syncPadUi = () => {
+  padSensInput.value = String(opt.padSens);
+  (padSensInput.nextElementSibling as HTMLOutputElement).value = opt.padSens.toFixed(2);
+  padDeadzoneInput.value = String(opt.padDeadzone);
+  (padDeadzoneInput.nextElementSibling as HTMLOutputElement).value = `${Math.round(opt.padDeadzone * 100)}%`;
+  padInvertInput.checked = opt.padInvertY;
+  $('pad-invert-y-stato').textContent = opt.padInvertY ? 'Invertito' : 'Normale';
+  padRumbleInput.checked = opt.padRumble;
+  $('pad-rumble-stato').textContent = opt.padRumble ? 'Attiva' : 'Spenta';
+  padAssistInput.checked = opt.padAimAssist;
+  $('pad-assist-stato').textContent = opt.padAimAssist ? 'Attiva' : 'Spenta';
+};
+padSensInput.addEventListener('input', () => { opt.padSens = Number(padSensInput.value); syncPadUi(); saveOpt(); });
+padDeadzoneInput.addEventListener('input', () => { opt.padDeadzone = Number(padDeadzoneInput.value); syncPadUi(); saveOpt(); });
+padInvertInput.addEventListener('change', () => { opt.padInvertY = padInvertInput.checked; syncPadUi(); saveOpt(); });
+padRumbleInput.addEventListener('change', () => { opt.padRumble = padRumbleInput.checked; syncPadUi(); saveOpt(); });
+padAssistInput.addEventListener('change', () => { opt.padAimAssist = padAssistInput.checked; syncPadUi(); saveOpt(); });
+$('ripristina-pad').addEventListener('click', () => {
+  opt.padSens = 1;
+  opt.padDeadzone = 0.15;
+  opt.padInvertY = false;
+  opt.padRumble = true;
+  opt.padAimAssist = true;
+  syncPadUi();
+  $('pad-nota').textContent = 'Impostazioni controller ripristinate';
+  saveOpt();
+});
+syncPadUi();
+
+let padPlaying = false;
+let padButtons = 0;
+let padSuppressBtns = 0;
+let wasLocked = false;
+const menuNav = new MenuNavigator();
+const padManager = new GamepadManager((connected, name) => {
+  const menuPill = $('menu-pad-stato');
+  menuPill.hidden = !connected;
+  menuPill.classList.toggle('connesso', connected);
+  $('menu-pad-testo').textContent = connected ? `${name} connesso` : '';
+  const pausaPill = $('pausa-pad-stato');
+  pausaPill.classList.toggle('connesso', connected);
+  $('pausa-pad-testo').textContent = connected ? `${name} connesso` : 'Nessun controller rilevato · premi un tasto sul pad';
+  if (connected) {
+    if (me >= 0 && $('fine').hidden) hud.note(`${name} connesso`, 2.5);
+  } else {
+    padButtons = 0;
+    padSuppressBtns = 0;
+    menuNav.clearFocus();
+    if (me >= 0 && inputMode === 'gamepad' && $('pausa').hidden && $('fine').hidden && $('console').hidden && !kc.active) {
+      pauseGame();
+      hud.note('Controller disconnesso', 3);
+    }
+  }
+});
+
+function setInputMode(mode: 'kbm' | 'gamepad'): void {
+  if (inputMode === mode) return;
+  inputMode = mode;
+  if (mode === 'kbm') menuNav.clearFocus();
+  renderSummary();
+}
+
+function rumble(ms: number, weak: number, strong: number): void {
+  if (inputMode === 'gamepad') padManager.rumble(ms, weak, strong, opt.padRumble, calm);
+}
+
+const isPlaying = () => me >= 0 && !kc.active && $('fine').hidden && $('console').hidden && $('pausa').hidden;
+
+function resumeWithPad(): void {
+  sound.start();
+  if (me < 0 || !$('fine').hidden || !$('console').hidden || kc.active) return;
+  padPlaying = true;
+  padSuppressBtns = BTN.JUMP | BTN.CROUCH | BTN.USE | BTN.RELOAD | BTN.FIRE | BTN.AIM;
+  tapped = 0;
+  menuNav.clearFocus();
+  $('pausa').hidden = true;
+  $('pausa-titolo').textContent = 'In pausa';
+  $('riprendi').textContent = 'Riprendi';
+}
+
+function pauseGame(): void {
+  if (me < 0 || !$('fine').hidden || !$('console').hidden || kc.active) return;
+  padPlaying = false;
+  buttons = padButtons = tapped = 0;
+  aimToggled = false;
+  crouchToggled = false;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  $('pausa').hidden = false;
+  $('pausa-titolo').textContent = 'In pausa';
+  $('riprendi').textContent = 'Riprendi';
+}
 
 // Risoluzione dinamica: scende se la GPU non regge, risale solo quando c'è margine da un po'.
 let scale = 1;
@@ -304,11 +419,16 @@ function showConsole(on: boolean): void {
   if (visita || (on && me < 0 && !inAttesa)) return;
   $('console').hidden = !on;
   if (on) {
+    padPlaying = false;
+    padButtons = 0;
     document.exitPointerLock();
     $('pausa').hidden = true;
     admin.mode(roomMode, me >= 0);
     ($('admin-accesso').hidden ? $('admin-chiudi') : $('admin-codice')).focus();
-  } else if (me >= 0 && $('fine').hidden && !kc.active) { $('pausa').hidden = false; void lock(); }
+  } else if (me >= 0 && $('fine').hidden && !kc.active) {
+    if (inputMode === 'gamepad' && padManager.connected) resumeWithPad();
+    else { $('pausa').hidden = false; void lock(); }
+  }
 }
 $('apri-console').addEventListener('click', () => showConsole(true));
 let lostAt = 0; // quando è caduto il collegamento, 0 se c'è
@@ -659,7 +779,14 @@ function start(id: number, look?: number): void {
   hud.show('dm-classifica', dm && !visita);
   for (const id of ['menu-principale', 'pannello-brinati', 'sala-attesa', 'visita-scheda']) $(id).hidden = true;
   $('gioco').hidden = false;
-  if (document.pointerLockElement !== canvas && $('fine').hidden && $('console').hidden) $('pausa').hidden = false;
+  if ($('fine').hidden && $('console').hidden) {
+    if (inputMode === 'gamepad' && padManager.connected) {
+      resumeWithPad();
+    } else if (document.pointerLockElement !== canvas) {
+      padPlaying = false;
+      $('pausa').hidden = false;
+    }
+  }
   music.play();
 }
 
@@ -674,6 +801,10 @@ function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
   seat = null;
   sessionStorage.removeItem(SEAT);
   document.exitPointerLock();
+  padPlaying = false;
+  padButtons = 0;
+  padSuppressBtns = 0;
+  padManager.resetInput();
   me = -1;
   base = 0;
   inAttesa = false;
@@ -796,6 +927,8 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
     } else if (m.t === 'admin') admin.answer(m.ok);
     else if (m.t === 'valori') { for (const [id, v] of Object.entries(m.valori)) sim.tune(id, v); admin.values(m.valori); }
     else if (m.t === 'fine') {
+      padPlaying = false;
+      padButtons = 0;
       document.exitPointerLock();
       hud.show('pausa', false);
       lastSummary = m;
@@ -829,7 +962,11 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
         easeX = easeZ = 0;
         view.refresh();
         hud.show('fine', false);
-        $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
+        if (inputMode === 'gamepad' && padManager.connected && $('console').hidden) {
+          resumeWithPad();
+        } else {
+          $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
+        }
         if (m.riavvio) hud.note('Un amministratore ha riavviato la partita', 4);
         else if (m.motivo === 'squadre') hud.note('Entrambe le squadre sono in campo: la partita riparte!', 4);
       }
@@ -943,7 +1080,15 @@ $<HTMLFormElement>('visita-scheda').addEventListener('submit', (e) => {
   hud.show('ondata', false);
   hud.show('arma', false);
 });
-$('rigioca').addEventListener('click', () => { net?.json({ t: 'rigioca' }); void lock(); });
+$('rigioca').addEventListener('click', (e) => {
+  net?.json({ t: 'rigioca' });
+  if (inputMode === 'gamepad' && e.detail === 0) {
+    sound.start();
+    padPlaying = true;
+  } else {
+    void lock();
+  }
+});
 
 if (visita) {
   $('menu-principale').hidden = true;
@@ -1065,9 +1210,11 @@ addEventListener('auxclick', (e) => {
 
 addEventListener('keydown', (e) => {
   if (listening) return;
+  setInputMode('kbm');
   if (e.code === 'F2') { e.preventDefault(); showConsole($('console').hidden === true); return; }
   if (e.code === 'Escape' && !$('console').hidden) { e.preventDefault(); showConsole(false); return; }
   if (e.code === 'Escape' && kc.active) { e.preventDefault(); stopKillcam(true); return; }
+  if (e.code === 'Escape' && me >= 0 && padPlaying && !locked() && $('pausa').hidden && $('fine').hidden) { e.preventDefault(); pauseGame(); return; }
   if (e.code === 'Escape' && !$('crea-stanza-modale').hidden && !net) { e.preventDefault(); closeCreateModal(); return; }
   if (e.code === 'Escape' && !visita && !$('pannello-brinati').hidden && $('crea-stanza-modale').hidden && !net) { e.preventDefault(); setModePanel(null); return; }
   if (e.code === 'F3') { e.preventDefault(); $('misure').hidden = !$('misure').hidden; return; }
@@ -1081,10 +1228,11 @@ addEventListener('keyup', (e) => {
   const btn = codeMap.get(e.code);
   if (btn) onActionUp(btn);
 });
-addEventListener('blur', () => { buttons = 0; aimToggled = false; crouchToggled = false; });
+addEventListener('blur', () => { buttons = padButtons = 0; aimToggled = false; crouchToggled = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 const locked = () => document.pointerLockElement === canvas;
 addEventListener('mousedown', (e) => {
+  if (e.isTrusted) setInputMode('kbm');
   if (!locked()) return;
   const btn = codeMap.get(mouseCode(e.button));
   if (btn) { onActionDown(btn, false); e.preventDefault(); }
@@ -1105,7 +1253,11 @@ addEventListener('wheel', (e) => {
   }
 }, { passive: true });
 addEventListener('mousemove', (e) => {
-  if (!locked()) return;
+  if (!locked()) {
+    if (Math.abs(e.movementX) > 4 || Math.abs(e.movementY) > 4) setInputMode('kbm');
+    return;
+  }
+  setInputMode('kbm');
   const k = 0.0022 * opt.sens * (1 - 0.35 * (me >= 0 ? sim.players[base + P.aim]! : 0));
   yaw -= e.movementX * k;
   pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * k));
@@ -1123,12 +1275,28 @@ async function lock(): Promise<void> {
     catch (err) { rawMouse = `rifiutato: ${(err as Error).name}`; }
   }
 }
-canvas.addEventListener('click', () => void lock());
-$('riprendi').addEventListener('click', () => void lock());
+canvas.addEventListener('click', () => { setInputMode('kbm'); void lock(); });
+$('riprendi').addEventListener('click', (e) => {
+  if (inputMode === 'gamepad' && e.detail === 0) {
+    resumeWithPad();
+  } else {
+    setInputMode('kbm');
+    void lock();
+  }
+});
 document.addEventListener('pointerlockchange', () => {
-  if (!locked()) { buttons = 0; aimToggled = false; crouchToggled = false; }
+  const nowLocked = locked();
+  if (nowLocked) {
+    padPlaying = false;
+  } else {
+    buttons = 0;
+    aimToggled = false;
+    crouchToggled = false;
+    if (wasLocked) padPlaying = false;
+  }
+  wasLocked = nowLocked;
   if (me >= 0) {
-    if ($('fine').hidden && !kc.active) $('pausa').hidden = locked() || !$('console').hidden;
+    if ($('fine').hidden && !kc.active && !padPlaying) $('pausa').hidden = nowLocked || !$('console').hidden;
     $('pausa-titolo').textContent = 'In pausa';
     $('riprendi').textContent = 'Riprendi';
   }
@@ -1183,7 +1351,7 @@ function stepLocal(): void {
   )) aimToggled = false;
   if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0)) crouchToggled = false;
   const h = seq % HIST;
-  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled, opt.crouchToggle, crouchToggled);
+  histB[h] = auto ? auto.buttons : resolveButtons(buttons | padButtons, tapped, opt.aimToggle, aimToggled, opt.crouchToggle, crouchToggled);
   tapped = 0;
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
@@ -1208,11 +1376,13 @@ function stepLocal(): void {
   if (slideBefore <= 0 && pf[base + P.slideT]! > 0) {
     sound.flat('aria', 0.34, 0.72);
     sound.flat('passo', 0.35, 0.58);
+    rumble(110, 0.25, 0.28);
   }
   if (pu[base + P.shots]! > shots) onMyShot();
   const overNow = pf[base + P.overheated]!;
   if (overheated === 0 && overNow > 0) {
     sound.flat('surriscalda', 0.85);
+    rumble(220, 0.65, 0.42);
     hud.note('Tagliabete surriscaldata!', 2.2);
     const sx = pf[base + P.x]! - Math.sin(yaw) * 0.65, sy = pf[base + P.y]! + eyeOffset(pu[base + P.alive]!, pf[base + P.crouch]!, pf[base + P.slideT]!) - 0.15, sz = pf[base + P.z]! - Math.cos(yaw) * 0.65;
     view.puff(sx, sy, sz, 0.55, 0.8, 0.85, 0.92, 0.5, 0.85);
@@ -1238,7 +1408,7 @@ function stepLocal(): void {
   myStep += Math.hypot(pf[base + P.x]! - prevX, pf[base + P.z]! - prevZ);
   const flying = pu[base + P.air]!, slidingNow = pf[base + P.slideT]! > 0, crouchedNow = pf[base + P.crouch]! > 0.5;
   if (!air && flying && pf[base + P.vy]! > 0) sound.flat('passo', 0.3, 0.7);
-  if (air && !flying) { sound.flat('passo', 0.4, 0.6); myStep = 0; if (!calm) landed = 1; }
+  if (air && !flying) { sound.flat('passo', 0.4, 0.6); rumble(55, 0.16, 0.24); myStep = 0; if (!calm) landed = 1; }
   if (flying || slidingNow) myStep = 0;
   if (myStep > (crouchedNow ? 1.55 : 1.9)) { myStep = 0; sound.flat('passo', crouchedNow ? 0.11 : 0.22, (crouchedNow ? 0.8 : 0.9) + Math.random() * 0.2); }
   if (!net) return;
@@ -1287,6 +1457,9 @@ function onMyShot(): void {
   kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!) * (1 - 0.28 * pf[base + P.crouch]!);
   const aim = pf[base + P.aim]!, left = pu[base + P.mag + slot]!, saw = w.id === 'tagliabete', vetro = w.id === 'puntale' || w.id === 'mezzogiorno' || saw;
   hands.fired(wid - 1, aim, up);
+  if (saw) rumble(90, 0.34, 0.24);
+  else if (w.razzo > 0 || w.pallettoni > 1 || w.rinculo >= 0.045) rumble(120, 0.56, 0.72);
+  else rumble(65, Math.min(0.62, 0.22 + w.rinculo * 7), Math.min(0.52, 0.14 + w.rinculo * 6));
   const sawRate = saw ? (up ? 0.98 : 0.92) + pf[base + P.heat]! * 0.26 + Math.random() * 0.05 : (up ? 1.08 : 0.97) + Math.random() * 0.06;
   sound.flat(w.id, saw ? 0.72 : 0.85, sawRate);
   if (up) sound.flat('sparo_potenziato', saw ? 0.2 : 0.45, 0.96 + Math.random() * 0.09);
@@ -1330,7 +1503,12 @@ function onMyShot(): void {
     }
   }
   if (best >= 2) hitsSeen++;
-  if (best >= 2) { hud.hit(best === 3 ? 'testa' : 'corpo'); sound.flat(best === 3 ? 'testa' : 'corpo', best === 3 ? 0.4 : 0.5); lastHitSfx = performance.now(); }
+  if (best >= 2) {
+    hud.hit(best === 3 ? 'testa' : 'corpo');
+    sound.flat(best === 3 ? 'testa' : 'corpo', best === 3 ? 0.4 : 0.5);
+    rumble(best === 3 ? 70 : 45, best === 3 ? 0.48 : 0.26, best === 3 ? 0.22 : 0.1);
+    lastHitSfx = performance.now();
+  }
 }
 
 // ---- Dal server ----
@@ -1435,12 +1613,13 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       if (mine) { hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
       if (isDm()) {
         if (killed) {
-          if (mine) { hud.hit('uccisione'); sound.flat('uccisione', 0.65, vary); }
+          if (mine) { hud.hit('uccisione'); sound.flat('uccisione', 0.65, vary); rumble(110, 0.65, 0.45); }
           else sound.at('uccisione', x, y, z, 0.55, vary);
         } else if (mine) {
           hud.hit(head ? 'testa' : 'corpo');
           if (performance.now() - lastHitSfx > 80) {
             sound.flat(head ? 'testa' : 'corpo', head ? 0.4 : 0.5);
+            rumble(head ? 70 : 45, head ? 0.48 : 0.26, head ? 0.22 : 0.1);
             lastHitSfx = performance.now();
           }
         }
@@ -1451,6 +1630,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
           hud.hit(head ? 'testa' : 'corpo');
           if (performance.now() - lastHitSfx > 80) {
             sound.flat(head ? 'testa' : 'corpo', head ? 0.4 : 0.5);
+            rumble(head ? 70 : 45, head ? 0.48 : 0.26, head ? 0.22 : 0.1);
             lastHitSfx = performance.now();
           }
         }
@@ -1459,23 +1639,24 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       const ek = sim.view.kind[e]!;
       if (sim.view.state[e]) { fallen[e] = sim.view.gen[e]!; x = sim.view.x[e]!; y = sim.view.y[e]!; z = sim.view.z[e]!; } else y -= 1;
       // Congela e va in frantumi da solo (vedi brinati.ts): ghiaccio, niente sangue.
-      if (mine) { hud.hit('uccisione'); sound.flat('uccisione', ek === 2 ? 0.68 : 0.55, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary); }
+      if (mine) { hud.hit('uccisione'); sound.flat('uccisione', ek === 2 ? 0.68 : 0.55, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary); rumble(115, 0.65, 0.48); }
       else sound.at('uccisione', x, y, z, ek === 2 ? 0.75 : 0.6, ek === 2 ? vary * 0.84 : ek === 1 ? vary * 1.16 : vary);
       break;
     }
     case EV.HURT: {
       const clip = `ferita_${playerSkins[a] ?? 'sandro'}`;
-      if (mine) { sound.flat(clip, 0.9); if ($('fine').hidden) hud.hurt(Math.atan2(-(x - pf[base + P.x]!), -(z - pf[base + P.z]!)) - yaw); if (!calm) kick += 0.03; }
+      if (mine) { sound.flat(clip, 0.9); rumble(180, 0.55, 0.85); if ($('fine').hidden) hud.hurt(Math.atan2(-(x - pf[base + P.x]!), -(z - pf[base + P.z]!)) - yaw); if (!calm) kick += 0.03; }
       else sound.at(clip, x, y, z, 0.72, vary);
       break;
     }
     case EV.TORN: sound.at('strappo', x, y, z, 1, vary, true); view.burst(x, y, z, 9, 2.6, 0.05, 0.08, 0.14, 0.3, 1.2); break;
-    case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); } else sound.at('monta', x, y, z, 0.7, vary); break;
+    case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); rumble(65, 0.3, 0.18); } else sound.at('monta', x, y, z, 0.7, vary); break;
     case EV.WAVE: {
       if (!isDm()) {
         const variant = (a - 1) % 3;
         const rate = 0.94 + (((a * 37) % 13) / 100) - Math.min(0.08, (a - 1) * 0.006);
         sound.flat(`ondata_scare_${variant}`, 0.95, rate);
+        rumble(260, 0.45, 0.75);
         if ($('fine').hidden) hud.waveScare(a);
         if (!calm) kick += 0.036;
       } else {
@@ -1487,7 +1668,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.CLEAR: sound.flat('respiro', 0.6); hud.note('Ondata superata. Riparate, comprate, respirate.', 4); break;
     case EV.DOWN: {
       const clip = `cade_${playerSkins[a] ?? 'sandro'}`;
-      if (mine) sound.flat(clip, 0.9); else sound.at(clip, x, y, z, 1, vary, true);
+      if (mine) { sound.flat(clip, 0.9); rumble(320, 0.75, 1.0); } else sound.at(clip, x, y, z, 1, vary, true);
       if ($('fine').hidden && !mine) hud.note(`${mateName(a)} è a terra: serve una mano!`, 4);
       break;
     }
@@ -1535,7 +1716,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       view.puff(x, y - 0.3, z, 0.9, 0.78, 0.62, 1, 0.35, 1.0);
       break;
     case EV.BUY: if (mine) sound.flat('compra', 0.7); break;
-    case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
+    case EV.MELEE: if (b) { if (mine) { sound.flat('corpo', 0.8, 0.7); hud.hit('corpo'); rumble(95, 0.5, 0.6); } else sound.at('corpo', x, y, z, 0.6, 0.7); } break;
     case EV.DENY: if (mine) { sound.flat('negato', 0.6); hud.note(`Servono ${energia(b)}`, 1.5); } break;
     case EV.REFUSE: if (mine) { sound.flat('negato', 0.6); hud.note(REFUSED[b]!, 2); } break;
     case EV.OPEN:
@@ -1562,10 +1743,14 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       const rad = b > 0 ? Math.max(0.8, Math.min(2.0, b / 50)) : 1;
       sound.at('esplosione', x, y, z, 1, (rad > 1.3 ? 0.82 : 0.94) + Math.random() * 0.12, true, 42 * rad);
       view.blast(x, y, z, 5 * rad);
+      const dist = Math.hypot(x - pf[base + P.x]!, y - pf[base + P.y]!, z - pf[base + P.z]!);
       if (!calm) {
-        const dist = Math.hypot(x - pf[base + P.x]!, y - pf[base + P.y]!, z - pf[base + P.z]!);
         if (dist < 10 * rad) kick += (1 - dist / (10 * rad)) * 0.06 * rad;
         if (dist < 14 * rad) shake = Math.max(shake, 1 - dist / (14 * rad));
+      }
+      if (dist < 14 * rad) {
+        const f = Math.max(0.18, 1 - dist / (14 * rad));
+        rumble(260 * f, 0.72 * f, 1.0 * f);
       }
       break;
     }
@@ -2358,10 +2543,110 @@ function adapt(dt: number, js: number): void {
 /** Scossone di un'esplosione vicina, da 0 a 1: solo a schermo, la mira non cambia. */
 let shake = 0;
 let eye = EYE;
+
+function canUseNow(): boolean {
+  if (me < 0 || pu[base + P.alive] !== LIFE.UP) return false;
+  if (sim.target(me)[0] !== USE.NONE) return true;
+  if (isDm()) return false;
+  const x = pf[base + P.x]!, z = pf[base + P.z]!;
+  if (fallenNear(x, z) >= 0) return true;
+  const floor = pu[base + P.floor]!;
+  return floor === 0 && sim.map.openings.some((o, i) => {
+    if (o.sky || (sim.site[S.zones]! >>> o.zone & 1) === 0 || sim.panels[i]! >= PANELS) return false;
+    const span = Math.max(0, o.half - 0.35), along = Math.max(-span, Math.min(span, (x - o.x) * o.nz - (z - o.z) * o.nx));
+    return Math.hypot(o.x + o.nx * 0.5 + o.nz * along - x, o.z + o.nz * 0.5 - o.nx * along - z) < USE_RANGE;
+  });
+}
+
+function pollController(now: number, s: number): void {
+  const playing = isPlaying();
+  const showGuide = !playing && inputMode === 'gamepad' && padManager.connected;
+  $('pad-guida').hidden = !showGuide;
+  document.body.classList.toggle('pad-gioco', playing && inputMode === 'gamepad');
+
+  if (!playing) {
+    padButtons = 0;
+    const raw = padManager.pollRaw(opt.padDeadzone);
+    if (raw.anyInput) setInputMode('gamepad');
+    menuNav.step(now, raw, inputMode === 'gamepad' && padManager.connected, {
+      onSound: () => sound.start(),
+      onBack: () => {
+        if (!$('console').hidden) showConsole(false);
+        else if (kc.active) stopKillcam(true);
+        else if (!$('crea-stanza-modale').hidden && !net) closeCreateModal();
+        else if (!$('pausa').hidden) resumeWithPad();
+        else if (!$('sala-attesa').hidden) leaveRoom('', null);
+        else if (!$('pannello-brinati').hidden && !net) setModePanel(null);
+        else if (!$('fine').hidden) leaveRoom('', null);
+      },
+      onStart: () => {
+        if (!$('pausa').hidden) resumeWithPad();
+        else if (!$('sala-attesa').hidden && !$('avvia-partita').hidden) $('avvia-partita').click();
+        else if (!$('sala-attesa').hidden && !$('entra-partita').hidden) $('entra-partita').click();
+        else if (!$('fine').hidden) $('rigioca').click();
+        else if (kc.active) stopKillcam(true);
+      },
+    });
+    return;
+  }
+
+  menuNav.clearFocus();
+  const slot = pu[base + P.slot]!;
+  const w = sim.weaponCfg(pu[base + P.weapon + slot]!, pu[base + P.upgraded + slot]!);
+  const aimFrac = pf[base + P.aim]!;
+  const scoped = w?.id === 'eliostato' && aimFrac > 0.72;
+  const st = padManager.pollGameplay(
+    s,
+    opt,
+    canUseNow(),
+    aimFrac,
+    scoped,
+    inputMode === 'gamepad' ? {
+      sim,
+      me,
+      base,
+      eyeY: pf[base + P.y]! + eye,
+      yaw,
+      pitch,
+      aim: aimFrac,
+      isDm: isDm(),
+      isTdm: isTdm(),
+      myTeam,
+      playerTeams,
+      visita,
+    } : null,
+  );
+  if (st.anyInput) setInputMode('gamepad');
+  if (st.pausePressed) { pauseGame(); return; }
+  if (st.viewPressed) $('misure').hidden = !$('misure').hidden;
+
+  // Rilascia la soppressione dei tasti usati per chiudere il menu pausa appena tornano a riposo.
+  padSuppressBtns &= st.held;
+  const pressed = st.pressed & ~padSuppressBtns;
+  const held = st.held & ~padSuppressBtns;
+
+  if (pressed) {
+    if (opt.aimToggle && (pressed & BTN.AIM)) aimToggled = !aimToggled;
+    if (opt.crouchToggle && (pressed & BTN.CROUCH)) crouchToggled = !crouchToggled;
+    if (opt.aimToggle && (pressed & AIM_CANCEL_BTNS)) aimToggled = false;
+    if (opt.crouchToggle && (pressed & CROUCH_CANCEL_BTNS)) crouchToggled = false;
+    tapped |= pressed & ~(opt.aimToggle ? BTN.AIM : 0) & ~(opt.crouchToggle ? BTN.CROUCH : 0);
+  }
+  padButtons = held & ~(opt.aimToggle ? BTN.AIM : 0) & ~(opt.crouchToggle ? BTN.CROUCH : 0);
+
+  if (st.dyaw !== 0 || st.dpitch !== 0) {
+    yaw += st.dyaw;
+    pitch = Math.max(-1.5, Math.min(1.5, pitch + st.dpitch));
+    turnX += st.dyaw;
+    turnY -= st.dpitch;
+  }
+}
+
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const t0 = performance.now(), dt = Math.max(0, now - last), s = Math.min(0.1, dt / 1000);
   last = now;
+  pollController(now, s);
   // Nessuno ha chiuso il collegamento, ma non arriva più niente: si riprova da capo.
   if (me >= 0 && net && !lostAt && now - lastHeard > 4000 && !document.hidden) net.abandon();
   if (kc.active) {
@@ -2447,7 +2732,7 @@ function panel(): string {
     `rete    ${net ? net.kind : 'nessuna'}${net?.rtcNote ? ` (WebRTC: ${net.rtcNote})` : ''}`,
     `latenza ${rtt.toFixed(1)} ms, persi ${loss.toFixed(1)}%`,
     `correzioni ${corrections}, massima ${(worstCorrection * 100).toFixed(1)} cm`,
-    `nemici  ${live()}, puntatore ${rawMouse}`,
+    `nemici  ${live()}, puntatore ${rawMouse}${padManager.connected ? `, pad ${padManager.name} (${inputMode})` : ''}`,
   ].join('\n');
 }
 
@@ -2472,7 +2757,7 @@ Object.assign(window, {
       id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], accovacciato: pf[base + P.crouch], scivolata: pf[base + P.slideT], occhio: eye, zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, tempo: ring.timer, killcam: kc.active, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
-      correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,
+      correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, controller: padManager.connected ? padManager.name : null, inputMode, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,
       frame: { n: frames, p50: overall(allFrames, 0.5), p95: overall(allFrames, 0.95), p99: overall(allFrames, 0.99), max: longest, js50: overall(allJs, 0.5), js95: overall(allJs, 0.95), js99: overall(allJs, 0.99) },
       lenti: Array.from({ length: Math.min(slowN, 32) }, (_, k) => [...slow.subarray(k * 3, k * 3 + 3)]),
       disegno: maxCalls, triangoli: maxTris, stanze: view.roomsDrawn,

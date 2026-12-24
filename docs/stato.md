@@ -8,6 +8,8 @@
 - **Peso:** a 1080p p95 16,8 ms con musica accesa e spenta. Il caricamento del player costa un fotogramma da 50–67 ms, all'ingresso.
 - **Prove:** `npm run test:musica`. Nelle altre prove con il browser la musica è spenta (`Page.musica` in `scripts/browser.ts`), così non dipendono da Internet.
 - **Da sapere:** YouTube può mostrare pubblicità prima del brano.
+- **Verifiche:** sulla versione unita al controller passano `test:musica`, `test:browser`, `test:tdm`, `test:deathmatch` e `test:accovacciamento`. Con un clic vero e le regole audio normali la musica parte in Chrome ed Edge.
+- **Resta aperto:** `test:coop` è fallita una volta su quattro («il pacco si apre per tutti»), prima dell'unione. Non usa il client: con la musica non c'entra, la causa non è stata cercata.
 
 ## Unione dei due lavori paralleli (24/12/2026)
 
