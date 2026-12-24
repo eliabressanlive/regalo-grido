@@ -324,6 +324,9 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
     };
     let dm = mode::is_dm(w.m.mode);
     for (k, r) in w.map.racks[..w.map.n_racks as usize].iter().enumerate() {
+        if r.dm_only != 0 && !dm {
+            continue;
+        }
         offer(r.x, r.z, r.floor, what::RACK, k, REACH);
     }
     if !dm {
@@ -688,20 +691,37 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
 }
 
 fn rack(w: &mut World, i: usize, p: &mut Player, k: usize) {
-    let id = w.map.racks[k].weapon;
+    let r = w.map.racks[k];
+    if r.dm_only != 0 && !mode::is_dm(w.m.mode) {
+        return;
+    }
+    let id = r.weapon;
     let owned = p.weapon.iter().position(|x| *x == id);
     let wc = match owned {
         Some(s) => w.weapon_cfg(id, p.upgraded[s]),
         None => w.weapons[id as usize],
     };
-    if owned.is_some_and(|s| p.reserve[s] >= wc.reserve as u32) {
+    let full = owned.is_some_and(|s| {
+        if wc.reserve as u32 == 0 {
+            p.mag[s] >= wc.mag as u32
+        } else {
+            p.reserve[s] >= wc.reserve as u32
+        }
+    });
+    if full {
         return;
     }
     if !pay(w, i, p, if owned.is_some() { wc.ammo_cost } else { wc.cost } as u32) {
         return;
     }
     match owned {
-        Some(s) => p.reserve[s] = wc.reserve as u32,
+        Some(s) => {
+            if wc.reserve as u32 == 0 {
+                p.mag[s] = wc.mag as u32;
+            } else {
+                p.reserve[s] = wc.reserve as u32;
+            }
+        }
         None => give(w, p, id, 0, None),
     }
     w.event(ev::BUY, i as u32, id, p.x, p.y + 1.2, p.z);
@@ -1527,7 +1547,7 @@ mod tests {
         let pk = w.map.n_points as usize;
         w.map.points[pk] = Point { x: 10.2, z: 18.5, floor: 0, kind: kind::SNOC, arg: 0, room: 0 };
         w.map.n_points += 1;
-        w.map.racks[0] = Rack { x: 12.0, z: 19.8, floor: 0, weapon: 1 };
+        w.map.racks[0] = Rack { x: 12.0, z: 19.8, floor: 0, weapon: 1, dm_only: 0 };
         w.map.n_racks = 1;
         w.players[0].kwh = 10_000;
         w.site.lit = 0;

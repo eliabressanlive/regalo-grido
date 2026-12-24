@@ -212,7 +212,13 @@
     { "arma": "sonaglio", "stanza": "T2", "lato": "O", "c": 1.11 },
     { "arma": "trifase", "stanza": "T7", "lato": "O", "c": 2.93 },
     { "arma": "rivettatrice", "stanza": "T9", "lato": "E", "c": 10.71 },
-    { "arma": "puntale", "stanza": "T21", "lato": "N", "c": 51.08 }
+    { "arma": "puntale", "stanza": "T21", "lato": "N", "c": 51.08 },
+    { "arma": "mezzogiorno", "stanza": "T5", "lato": "E", "c": 4.5, "soloDm": true },
+    { "arma": "fotone", "stanza": "T12", "lato": "N", "c": 19.6, "soloDm": true },
+    { "arma": "arco", "stanza": "T18", "lato": "S", "c": 51.2, "soloDm": true },
+    { "arma": "accumulatore", "stanza": "P6", "lato": "S", "c": 29.0, "soloDm": true },
+    { "arma": "eliostato", "stanza": "P5", "lato": "O", "c": 6.2, "soloDm": true },
+    { "arma": "eliolancia", "stanza": "P7", "lato": "N", "c": 29.5, "soloDm": true }
   ],
   "punti": [
     { "tipo": "generale", "stanza": "P5", "lato": "N", "c": 42.42 },

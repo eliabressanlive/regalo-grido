@@ -10,7 +10,7 @@ const KEY = 'regalo-grido-admin';
 export class Console {
   readonly #send: (m: ClientJson) => void;
   readonly #fields = new Map<string, HTMLInputElement[]>();
-  readonly #groups: { el: HTMLDetailsElement; modo?: GameMode }[] = [];
+  readonly #groups: { el: HTMLDetailsElement; modo?: GameMode; summary: HTMLElement; dynamicDm?: boolean }[] = [];
   /** Valori dei file di configurazione: servono a mostrare che cosa è cambiato. */
   readonly #initial = new Map<string, number>();
   #tried = '';
@@ -37,7 +37,7 @@ export class Console {
         row.append(name, field);
         return row;
       }));
-      this.#groups.push({ el: box, modo: g.modo });
+      this.#groups.push({ el: box, modo: g.modo, summary: title, dynamicDm: g.nome === 'Free for All' });
       return box;
     }));
     $<HTMLFormElement>('admin-accesso').addEventListener('submit', (e) => {
@@ -53,14 +53,17 @@ export class Console {
   /** Mostra solo i gruppi di valori pertinenti alla modalità della stanza corrente. */
   mode(m: GameMode, inMatch = true): void {
     const key = isDmMode(m) ? 'deathmatch' : 'brinati';
-    for (const g of this.#groups) g.el.hidden = g.modo !== undefined && g.modo !== key;
+    for (const g of this.#groups) {
+      g.el.hidden = g.modo !== undefined && g.modo !== key;
+      if (g.dynamicDm) g.summary.textContent = m === 'team_deathmatch' ? 'Deathmatch a squadre' : 'Free for All';
+    }
     $<HTMLButtonElement>('admin-riavvia').disabled = !inMatch;
     const nota = document.getElementById('admin-valori-nota');
     if (nota) {
       nota.textContent = m === 'team_deathmatch'
         ? 'Valgono subito e per tutti nella stanza Deathmatch a squadre, finché resta aperta.'
         : m === 'deathmatch'
-          ? 'Valgono subito e per tutti nella stanza Deathmatch, finché resta aperta.'
+          ? 'Valgono subito e per tutti nella stanza Free for All, finché resta aperta.'
           : 'Valgono subito e per tutti, finché il server resta acceso. La salute dei Brinati cambia per quelli che devono ancora arrivare.';
     }
   }

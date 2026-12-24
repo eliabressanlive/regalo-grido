@@ -17,7 +17,7 @@ export interface MapJson {
   scale: { vano: number[]; rampe: { r: number[]; y: number[] }[] };
   salti: { da: number[]; a: number[] }[];
   arredi: { scrivanie: number[][]; armadi: number[][]; albero: number[]; sopra: { scrivanie: number[][]; armadi: number[][] }; altri: { stanza: string; che: string; x: number; z: number; l: number; p: number; h: number }[] };
-  rastrelliere: { arma: string; stanza: string; lato: string; c: number }[];
+  rastrelliere: { arma: string; stanza: string; lato: string; c: number; soloDm?: boolean }[];
   punti: { tipo: string; che?: string; stanza: string; lato: string; c: number }[];
   pacchi: { stanza: string; lato: string; c: number }[];
   partenze: number[][];
@@ -53,10 +53,10 @@ export interface Opening { room: number; x: number; z: number; nx: number; nz: n
 export interface Gate { x1: number; z1: number; x2: number; z2: number; floor: number; za: number; zb: number; wave: number; buy: number; shutter: boolean; rooms: [number, number]; x: number; z: number }
 /** Qualcosa appeso a una parete. `n` verso la stanza. */
 export interface Spot { x: number; z: number; nx: number; nz: number; room: number; floor: number }
-export interface Rack extends Spot { arma: string }
+export interface Rack extends Spot { arma: string; dmOnly?: boolean }
 export interface Point extends Spot { kind: number; arg: number }
-/** `when`: con un varco, la targa si vede solo se è chiuso (false) o aperto (true). `brinatiOnly`: nascosta in Deathmatch. */
-export interface Sign { text: string; x: number; y: number; z: number; nx: number; nz: number; size: number; gate?: number; when?: boolean; brinatiOnly?: boolean }
+/** `when`: con un varco, la targa si vede solo se è chiuso (false) o aperto (true). `brinatiOnly`: nascosta in Free for All / TDM. `dmOnly`: solo in Free for All / TDM. */
+export interface Sign { text: string; x: number; y: number; z: number; nx: number; nz: number; size: number; gate?: number; when?: boolean; brinatiOnly?: boolean; dmOnly?: boolean }
 export interface GameMap {
   rooms: Room[]; boxes: Box[]; portals: Portal[]; openings: Opening[]; gates: Gate[]; racks: Rack[]; points: Point[]; gifts: Spot[]; signs: Sign[];
   /** Solo scenografia: appesi alla parete, non si usano e il core non li conosce. */
@@ -255,7 +255,7 @@ export function buildMap(j: MapJson): GameMap {
     const [x, z, nx, nz] = r.lato === 'O' ? [q.x1 + off, c, 1, 0] : r.lato === 'E' ? [q.x2 - off, c, -1, 0] : r.lato === 'N' ? [c, q.z1 + off, 0, 1] : [c, q.z2 - off, 0, -1];
     return { x: x!, z: z!, nx: nx!, nz: nz!, room: i, floor: q.floor };
   };
-  for (const r of j.rastrelliere) map.racks.push({ ...spot(r), arma: r.arma });
+  for (const r of j.rastrelliere) map.racks.push({ ...spot(r), arma: r.arma, ...(r.soloDm ? { dmOnly: true } : {}) });
   for (const q of j.punti) {
     if (q.tipo === 'estintore') { map.extinguishers.push(spot(q)); continue; }
     const kind = POINT[q.tipo as keyof typeof POINT];

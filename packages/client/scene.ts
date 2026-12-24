@@ -325,11 +325,13 @@ export class View {
   };
   /** Un pezzo per varco, più le tapparelle: compaiono, cedono e spariscono. */
   readonly #gates: { mesh: Mesh; y: number; gate: number; shutter: boolean; glass: boolean; open: number }[] = [];
-  /** Timbratrici dei badge: presenti in Brinati, rimosse in Deathmatch. */
+  /** Timbratrici dei badge: presenti in Brinati, rimosse in Free for All / Deathmatch a squadre. */
   readonly #badges: { mesh: Mesh; room: number }[] = [];
+  /** Rastrelliere extra al muro: visibili solo in Free for All / Deathmatch a squadre. */
+  readonly #dmRacks: { mesh: Mesh; room: number }[] = [];
   readonly #passable: Uint8Array;
   readonly #signals: InstancedMesh;
-  readonly #rackGuns: { mesh: Mesh; room: number; u: GunUniforms }[] = [];
+  readonly #rackGuns: { mesh: Mesh; room: number; u: GunUniforms; dmOnly?: boolean }[] = [];
   /** Rotazione della visuale, condivisa da tutte le armi esposte. */
   readonly #toWorld = { value: new Matrix3() };
   /** Che luce c'è dove si trova chi guarda: la usano le mani. */
@@ -358,7 +360,7 @@ export class View {
   #gCount = 0;
   readonly #bg = new Float32Array(BITS);
   #signMesh!: Mesh;
-  #signGates: { at: number; gate?: number; when?: boolean; brinatiOnly?: boolean }[] = [];
+  #signGates: { at: number; gate?: number; when?: boolean; brinatiOnly?: boolean; dmOnly?: boolean }[] = [];
   #signIdx!: Uint16Array;
   #gatesShown = -1;
   #modeShown = -1;
@@ -422,6 +424,7 @@ export class View {
       this.scene.add(mesh);
       if (what === 'stanza') { this.#coarse[i * 4 + Number(m.info.cut)] = m.info.far[0]; this.#coarse[i * 4 + 2 + Number(m.info.cut)] = m.info.far[1]; if (m.info.cut) this.#cuts[i] = mesh; else this.#rooms[i] = mesh; }
       else if (what === 'timbratrice') { this.#badges.push({ mesh, room: i }); }
+      else if (what === 'rastrelliera-dm') { this.#dmRacks.push({ mesh, room: i }); }
       else if (what === 'pacco' || what === 'coperchio') { this.#giftBox.push(mesh); this.#giftSize.push(m.info.size); this.#giftUp.push(m.info.c[1]); this.#giftAt.push(m.info.c[0], m.info.c[2]); }
       else this.#gates.push({ mesh, y: m.info.c[1], gate: i, shutter: what === 'tapparella', glass: map.gates[i]!.wave > 0, open: 0 });
     }
@@ -519,9 +522,9 @@ export class View {
       m.rotation.y = facing(r);
       m.scale.setScalar(1.5);
       this.scene.add(m);
-      this.#rackGuns.push({ mesh: m, room: r.room, u: look.uniforms });
+      this.#rackGuns.push({ mesh: m, room: r.room, u: look.uniforms, ...(r.dmOnly ? { dmOnly: true } : {}) });
       const w = cfg.armi.find((k) => k.id === r.arma)!;
-      map.signs.push({ text: `${w.nome}  ${w.costo ? energia(w.costo) : `munizioni ${energia(w.costoMunizioni)}`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17 });
+      map.signs.push({ text: `${w.nome}  ${w.costo ? energia(w.costo) : `munizioni ${energia(w.costoMunizioni)}`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17, ...(r.dmOnly ? { dmOnly: true } : {}) });
     }
     const shown = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1 }, uWarm: { value: 0.5 } });
     this.#snocMat = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1.1 }, uWarm: { value: 0.6 }, uGlow: { value: 1.8 } });
@@ -648,7 +651,7 @@ export class View {
     tex.generateMipmaps = false;
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
     for (const s of this.#map.signs) {
-      if (s.gate !== undefined || s.brinatiOnly) this.#signGates.push({ at: idx.length, gate: s.gate, when: s.when, brinatiOnly: s.brinatiOnly });
+      if (s.gate !== undefined || s.brinatiOnly || s.dmOnly) this.#signGates.push({ at: idx.length, gate: s.gate, when: s.when, brinatiOnly: s.brinatiOnly, dmOnly: s.dmOnly });
       const i = texts.indexOf(s.text), u0 = Math.floor(i / ROWS) * COL, v0 = (i % ROWS) * ROW, h = s.size / 2, w = (wide[i]! / ROW) * h, rx = s.nz, rz = -s.nx, at = pos.length / 3;
       for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
         pos.push(s.x + rx * a * w + s.nx * 0.01, s.y + b * h, s.z + rz * a * w + s.nz * 0.01);
@@ -821,7 +824,7 @@ export class View {
       to.set(this.#signIdx);
       for (const s of this.#signGates) {
         const hideGate = s.gate !== undefined && (gates >>> s.gate & 1) !== Number(s.when);
-        const hideMode = s.brinatiOnly === true && dm;
+        const hideMode = (s.brinatiOnly === true && dm) || (s.dmOnly === true && !dm);
         if (hideGate || hideMode) to.fill(0, s.at, s.at + 6);
       }
       index.needsUpdate = true;
@@ -1097,7 +1100,8 @@ export class View {
     u.uMood.value = dm ? 1 : 0;
     for (const g of this.#gates) { const q = map.gates[g.gate]!; g.mesh.visible = g.open < 1 && (this.#seen[q.rooms[0]] === 1 || this.#seen[q.rooms[1]] === 1); }
     for (const b of this.#badges) { b.mesh.visible = !dm && this.#seen[b.room] === 1; }
-    for (const g of this.#rackGuns) { g.mesh.visible = this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
+    for (const r of this.#dmRacks) { r.mesh.visible = dm && this.#seen[r.room] === 1; }
+    for (const g of this.#rackGuns) { g.mesh.visible = (!g.dmOnly || dm) && this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
     cam.updateMatrixWorld();
     this.#toWorld.value.setFromMatrix4(cam.matrixWorld);
     // Luce sulle mani: il neon della stanza e, se si è nell'atrio o vicino, l'albero.

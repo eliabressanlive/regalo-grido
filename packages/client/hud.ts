@@ -1,9 +1,15 @@
 // Interfaccia: tocca il DOM solo quando un valore cambia.
 import { isDmMode, type Summary } from '../proto/proto.ts';
 import { energia } from '../sim/energia.ts';
-import { TEAM_COLORS, TEAM_NAMES, TEAM_SHORT } from '../sim/sim.ts';
+import { TEAM_COLORS, TEAM_NAMES } from '../sim/sim.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
+
+const fmtDuration = (secs: number): string => {
+  const s = Math.max(0, Math.round(secs));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const fmtKd = (kills: number, deaths: number): string => (deaths > 0 ? (kills / deaths).toFixed(2) : kills.toFixed(2));
 
 export class Hud {
   #last = new Map<string, string>();
@@ -129,61 +135,140 @@ export class Hud {
     this.show('annuncio', false);
     const fine = $('fine');
     const dm = isDmMode(s.modo), tdm = s.modo === 'team_deathmatch';
+    const dur = fmtDuration(s.durata ?? 300);
     fine.classList.toggle('dm', dm);
+    fine.classList.toggle('tdm', tdm);
     $('rivedi-killcam').hidden = !dm || !s.killcam;
+    $('fine-tdm-scontro').hidden = !tdm;
+    $('fine-tdm-griglia').hidden = !tdm;
+    $('fine-tabella-wrap').hidden = tdm;
     if (tdm) {
       const [s0, s1] = s.squadre ?? [0, 0];
       const myRow = s.righe.find((r) => r.id === me);
       const wt = s.squadraVincitrice;
       $('fine-pill').innerHTML = '<span class="led-ambra"></span>Gara conclusa';
-      $('fine-v').textContent = `Rossa ${s0} – ${s1} Blu · 5:00`;
+      $('fine-v').textContent = `Deathmatch a squadre · ${dur}`;
       $('fine-badge').innerHTML = '<span class="led-ambra"></span>Deathmatch a squadre &middot; Classifica finale';
       $('fine-titolo').textContent = wt !== undefined
         ? myRow && myRow.squadra === wt
           ? `Vittoria ${TEAM_NAMES[wt]}! (${s0} – ${s1})`
           : `Vince la ${TEAM_NAMES[wt]}! (${s0} – ${s1})`
         : 'Partita terminata · Nessuna uccisione';
-      $('fine-testa').innerHTML = '<tr><th>Squadra</th><th>Nome</th><th>Punti</th><th>Morti</th><th>Alla testa</th><th>Precisione</th><th>Energia spesa</th></tr>';
-      const sorted = [...s.righe].sort((a, b) => {
-        const wa = wt !== undefined ? (a.squadra === wt ? 0 : 1) : (a.squadra ?? 0);
-        const wb = wt !== undefined ? (b.squadra === wt ? 0 : 1) : (b.squadra ?? 0);
-        return (wa - wb) || ((b.punti ?? b.uccisioni) - (a.punti ?? a.uccisioni)) || ((a.morti ?? 0) - (b.morti ?? 0));
-      });
-      $('fine-righe').replaceChildren(...sorted.map((r) => {
-        const tr = document.createElement('tr');
-        if (r.id === me) tr.className = 'io';
-        const sq = r.squadra ?? 0;
-        const tdSq = document.createElement('td');
-        const pill = document.createElement('span');
-        pill.className = 'tdm-pill';
-        pill.style.setProperty('--tc', TEAM_COLORS[sq]!);
-        pill.textContent = TEAM_SHORT[sq]!;
-        tdSq.append(pill);
-        tr.append(tdSq);
-        for (const v of [r.nome, r.punti ?? r.uccisioni, r.morti ?? 0, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, energia(r.spesi)]) {
-          const td = document.createElement('td');
-          td.textContent = String(v);
-          tr.append(td);
+
+      const scontro = $('fine-tdm-scontro');
+      const side = (team: 0 | 1, score: number) => {
+        const el = document.createElement('div');
+        el.className = `fine-tdm-lato ${team === 1 ? 'blu' : 'rossa'}${wt === team ? ' vince' : ''}`;
+        el.style.setProperty('--tc', TEAM_COLORS[team]!);
+        const name = document.createElement('span');
+        name.className = 'fine-tdm-nome';
+        name.textContent = wt === team ? `★ ${TEAM_NAMES[team]}` : TEAM_NAMES[team]!;
+        const pts = document.createElement('span');
+        pts.className = 'fine-tdm-punti';
+        pts.textContent = String(score);
+        el.append(name, pts);
+        return el;
+      };
+      const vs = document.createElement('span');
+      vs.className = 'fine-tdm-vs';
+      vs.textContent = 'VS';
+      scontro.replaceChildren(side(0, s0), vs, side(1, s1));
+
+      const sortTeam = (list: Summary['righe']) => [...list].sort(
+        (a, b) => ((b.punti ?? b.uccisioni) - (a.punti ?? a.uccisioni)) || ((a.morti ?? 0) - (b.morti ?? 0)),
+      );
+      const buildTeamCard = (team: 0 | 1, score: number) => {
+        const box = document.createElement('section');
+        box.className = `fine-tdm-box${wt === team ? ' vince' : ''}`;
+        box.style.setProperty('--tc', TEAM_COLORS[team]!);
+        const head = document.createElement('div');
+        head.className = 'fine-tdm-box-testa';
+        const label = document.createElement('span');
+        label.textContent = `${TEAM_NAMES[team]}${wt === team ? ' · Vincitori' : ''}`;
+        const tot = document.createElement('span');
+        tot.textContent = `${score} ${score === 1 ? 'pt' : 'pt'}`;
+        head.append(label, tot);
+        box.append(head);
+
+        const members = sortTeam(s.righe.filter((r) => (r.squadra ?? 0) === team));
+        if (members.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'fine-tdm-vuota';
+          empty.textContent = 'Nessun giocatore in squadra';
+          box.append(empty);
+          return box;
         }
-        return tr;
-      }));
+        const wrap = document.createElement('div');
+        wrap.className = 'fine-tdm-box-wrap';
+        const tbl = document.createElement('table');
+        const thead = document.createElement('thead');
+        thead.innerHTML = '<tr><th class="col-nome">Nome</th><th>Pt</th><th>Morti</th><th>K/D</th><th>Testa</th><th>Prec.</th><th>Energia</th></tr>';
+        const tbody = document.createElement('tbody');
+        tbody.append(...members.map((r, idx) => {
+          const tr = document.createElement('tr');
+          if (r.id === me) tr.classList.add('io');
+          if (idx === 0 && (r.punti ?? r.uccisioni) > 0 && wt === team) tr.classList.add('vincitore');
+          const pts = r.punti ?? r.uccisioni, deaths = r.morti ?? 0;
+          const acc = `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`;
+          const cells: [string, string?][] = [
+            [r.nome, 'col-nome'],
+            [String(pts), 'col-punti'],
+            [String(deaths)],
+            [fmtKd(pts, deaths)],
+            [String(r.teste)],
+            [acc],
+            [energia(r.spesi)],
+          ];
+          for (const [val, cls] of cells) {
+            const td = document.createElement('td');
+            if (cls) td.className = cls;
+            td.textContent = val;
+            tr.append(td);
+          }
+          return tr;
+        }));
+        tbl.append(thead, tbody);
+        wrap.append(tbl);
+        box.append(wrap);
+        return box;
+      };
+      $('fine-tdm-griglia').replaceChildren(buildTeamCard(0, s0), buildTeamCard(1, s1));
+      $('fine-righe').replaceChildren();
     } else if (dm) {
       $('fine-pill').innerHTML = '<span class="led-ambra"></span>Gara conclusa';
-      $('fine-v').textContent = 'Deathmatch · 5:00';
-      $('fine-badge').innerHTML = '<span class="led-ambra"></span>Fine tempo &middot; Classifica finale';
+      $('fine-v').textContent = `Free for All · ${dur}`;
+      $('fine-badge').innerHTML = '<span class="led-ambra"></span>Free for All &middot; Classifica finale';
       const win = s.vincitore !== undefined ? s.righe.find((r) => r.id === s.vincitore) : undefined;
       $('fine-titolo').textContent = win
         ? win.id === me
           ? `Hai vinto con ${win.punti ?? win.uccisioni} ${(win.punti ?? win.uccisioni) === 1 ? 'punto' : 'punti'}!`
           : `Vince ${win.nome} con ${win.punti ?? win.uccisioni} ${(win.punti ?? win.uccisioni) === 1 ? 'punto' : 'punti'}!`
         : 'Partita terminata · Nessuna uccisione';
-      $('fine-testa').innerHTML = '<tr><th>#</th><th>Nome</th><th>Punti</th><th>Morti</th><th>Alla testa</th><th>Precisione</th><th>Energia spesa</th></tr>';
+      $('fine-testa').innerHTML = '<tr><th>#</th><th class="col-nome">Nome</th><th>Punti</th><th>Morti</th><th>K/D</th><th>Testa</th><th>Precisione</th><th>Energia spesa</th></tr>';
       $('fine-righe').replaceChildren(...s.righe.map((r, idx) => {
         const tr = document.createElement('tr');
-        if (r.id === me) tr.className = 'io';
-        for (const v of [idx + 1, r.nome, r.punti ?? r.uccisioni, r.morti ?? 0, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, energia(r.spesi)]) {
+        if (r.id === me) tr.classList.add('io');
+        if (s.vincitore !== undefined && r.id === s.vincitore) tr.classList.add('vincitore');
+        const tdRank = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = `rank-pill${idx < 3 ? ` r${idx + 1}` : ''}`;
+        pill.textContent = String(idx + 1);
+        tdRank.append(pill);
+        tr.append(tdRank);
+        const pts = r.punti ?? r.uccisioni, deaths = r.morti ?? 0;
+        const cells: [string, string?][] = [
+          [r.nome, 'col-nome'],
+          [String(pts), 'col-punti'],
+          [String(deaths)],
+          [fmtKd(pts, deaths)],
+          [String(r.teste)],
+          [`${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`],
+          [energia(r.spesi)],
+        ];
+        for (const [val, cls] of cells) {
           const td = document.createElement('td');
-          td.textContent = String(v);
+          if (cls) td.className = cls;
+          td.textContent = val;
           tr.append(td);
         }
         return tr;
@@ -214,7 +299,11 @@ export class Hud {
     this.#hitT = this.#noteT = this.#hurtT = 0;
     this.clearWaveScare();
     delete $('centro').dataset.colpo;
-    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'tdm-barra', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'calore', 'batteria', 'perso']) $(id).hidden = true;
+    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'tdm-barra', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'calore', 'batteria', 'perso', 'fine-tdm-scontro', 'fine-tdm-griglia', 'fine-attesa-host']) $(id).hidden = true;
+    $('fine').classList.remove('dm', 'tdm');
+    $('fine-tabella-wrap').hidden = false;
+    $('fine-tdm-scontro').replaceChildren();
+    $('fine-tdm-griglia').replaceChildren();
     $('perso').textContent = '';
     $('guadagni').replaceChildren();
     $('dm-feed').replaceChildren();

@@ -57,7 +57,7 @@ let roomMode: GameMode = 'brinati';
 const isDm = () => isDmMode(roomMode);
 const isTdm = () => roomMode === 'team_deathmatch';
 const TEAM_LABEL_COLORS = ['#ff8e97', '#7ec6ff'] as const;
-const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squadre' : m === 'deathmatch' ? 'Deathmatch' : 'Brinati');
+const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squadre' : m === 'deathmatch' ? 'Free for All' : 'Brinati');
 
 // ---- Opzioni ----
 
@@ -575,7 +575,7 @@ function openOngoingRoom(r: RoomInfo): void {
     : tdm
       ? 'Scegli la tua squadra (pre-selezionata quella con meno giocatori), nome e personaggio per entrare subito.'
       : dm
-        ? 'Il Deathmatch è già avviato. Scegli nome, reparto e personaggio per entrare subito da 0 punti.'
+        ? 'Il Free for All è già avviato. Scegli nome, reparto e personaggio per entrare subito da 0 punti.'
         : 'La partita è già avviata. Scegli nome, reparto e personaggio per entrare subito.';
   $('avvia-partita').hidden = true;
   $('entra-partita').hidden = false;
@@ -590,7 +590,7 @@ function renderRooms(): void {
   $('stanze-vuote').textContent = mode === 'team_deathmatch'
     ? 'Nessuna stanza Deathmatch a squadre attiva al momento. Creane una nuova per sfidarvi in squadra.'
     : mode === 'deathmatch'
-      ? 'Nessuna stanza Deathmatch attiva al momento. Creane una nuova per sfidare gli altri.'
+      ? 'Nessuna stanza Free for All attiva al momento. Creane una nuova per sfidare gli altri.'
       : 'Nessuna stanza attiva al momento. Creane una nuova per iniziare.';
   $('stanze-vuote').hidden = filtered.length > 0;
   $('stanze-lista').replaceChildren(...filtered.map((r) => {
@@ -915,6 +915,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
       roster(m.giocatori);
       if (me >= 0 || inAttesa) admin.roster(m.giocatori, me >= 0 ? me : waitingId);
       if (inAttesa) renderWaitingRoom();
+      if (!$('fine').hidden) syncFineHost();
     } else if (m.t === 'admin') admin.answer(m.ok);
     else if (m.t === 'valori') { for (const [id, v] of Object.entries(m.valori)) sim.tune(id, v); admin.values(m.valori); }
     else if (m.t === 'fine') {
@@ -924,7 +925,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
       hud.show('pausa', false);
       lastSummary = m;
       if (isDmMode(m.modo) && m.killcam) startKillcam(m.killcam, m);
-      else hud.summary(m, me);
+      else openSummary(m);
     } else if (m.t === 'via') {
       stopKillcam(false);
       lastSummary = null;
@@ -1071,7 +1072,26 @@ $<HTMLFormElement>('visita-scheda').addEventListener('submit', (e) => {
   hud.show('ondata', false);
   hud.show('arma', false);
 });
+function syncFineHost(): void {
+  const isHost = me >= 0 && me === roomHost;
+  $('rigioca').hidden = !isHost;
+  const wait = $('fine-attesa-host');
+  wait.hidden = isHost;
+  if (!isHost) {
+    const hostEntry = lastRoster.find((g) => g.id === roomHost);
+    wait.textContent = hostEntry
+      ? `In attesa che ${hostEntry.nome} faccia ripartire la partita…`
+      : 'In attesa che l\'host faccia ripartire la partita…';
+  }
+}
+
+function openSummary(s: Summary): void {
+  hud.summary(s, me);
+  syncFineHost();
+}
+
 $('rigioca').addEventListener('click', (e) => {
+  if (me < 0 || me !== roomHost) return;
   net?.json({ t: 'rigioca' });
   if (inputMode === 'gamepad' && e.detail === 0) {
     sound.start();
@@ -1952,7 +1972,8 @@ function useText(): string {
       const id = sim.weaponIds[k]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
       const up = has >= 0 ? pu[base + P.upgraded + has]! : 0;
       const w = sim.weaponCfg(id, up)!;
-      return has < 0 ? `${uk}: ${w.nome}, ${energia(w.costo)}` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni${up ? ' potenziate' : ''}, ${energia(w.costoMunizioni)}` : '';
+      const needsAmmo = has >= 0 && (w.riserva === 0 ? pu[base + P.mag + has]! < w.caricatore : pu[base + P.reserve + has]! < w.riserva);
+      return has < 0 ? `${uk}: ${w.nome}, ${energia(w.costo)}` : needsAmmo ? `${uk}: munizioni${up ? ' potenziate' : ''}, ${energia(w.costoMunizioni)}` : '';
     }
     case USE.GATE: {
       const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
@@ -2332,7 +2353,7 @@ function stopKillcam(showSummary: boolean): void {
     hands.color(playerColors[me] ?? '#ffb454');
     hud.show('gioco', true);
   }
-  if (showSummary && summary) hud.summary(summary, me);
+  if (showSummary && summary) openSummary(summary);
 }
 
 const kcGOut = new Float32Array(MAX_GRENADES * 8);
@@ -2604,7 +2625,7 @@ function pollController(now: number, s: number): void {
         if (!$('pausa').hidden) resumeWithPad();
         else if (!$('sala-attesa').hidden && !$('avvia-partita').hidden) $('avvia-partita').click();
         else if (!$('sala-attesa').hidden && !$('entra-partita').hidden) $('entra-partita').click();
-        else if (!$('fine').hidden) $('rigioca').click();
+        else if (!$('fine').hidden && !$('rigioca').hidden) $('rigioca').click();
         else if (kc.active) stopKillcam(true);
       },
     });

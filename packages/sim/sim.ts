@@ -223,7 +223,7 @@ export class Sim {
 
     // Mappa.
     const map = this.map = buildMap(cfg.mappa), lived = map.rooms.filter((r) => r.over < 0);
-    for (const [name, n, most] of [['volumi', map.boxes.length, 768], ['ingressi', map.openings.length, 32], ['rastrelliere', map.racks.length, 8], ['stanze', lived.length, 40],
+    for (const [name, n, most] of [['volumi', map.boxes.length, 768], ['ingressi', map.openings.length, 32], ['rastrelliere', map.racks.length, 16], ['stanze', lived.length, 40],
       ['varchi', map.gates.length, 32], ['punti', map.points.length, 32], ['pacchi', map.gifts.length, 20], ['zone', map.zones.length, 8]] as const) {
       if (n > most) throw new Error(`mappa.json: ${n} ${name}, il core ne tiene ${most}`);
     }
@@ -234,7 +234,7 @@ export class Sim {
     };
     table('boxes', map.boxes.map((b) => ({ f: [b.x1, b.z1, b.x2, b.z2, b.y1, b.y2], u: [b.flags, b.flags, b.tag] })));
     table('open', map.openings.map((g) => ({ f: [g.x, g.z, g.nx, g.nz, g.half], u: [0, g.zone, Number(g.sky), Number(g.portone)] })));
-    table('racks', map.racks.map((r) => ({ f: [r.x, r.z], u: [r.floor, weaponId(cfg, r.arma)] })));
+    table('racks', map.racks.map((r) => ({ f: [r.x, r.z], u: [r.floor, weaponId(cfg, r.arma), Number(!!r.dmOnly)] })));
     table('rooms', lived.map((r) => ({ f: [r.x1, r.z1, r.x2, r.z2], u: [r.floor, r.zone] })));
     table('gates', map.gates.map((g) => ({ f: [g.x1, g.z1, g.x2, g.z2], u: [g.floor, g.za, g.zb, g.wave, g.buy, Number(g.shutter)] })));
     table('points', map.points.map((q) => ({ f: [q.x, q.z], u: [q.floor, q.kind, q.arg, q.room] })));

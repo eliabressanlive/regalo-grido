@@ -25,7 +25,7 @@ export function gruppi(cfg: Config): Gruppo[] {
     { nome: 'Ondate', modo: 'brinati', valori: righe('ondate', [
       ['base', 'Brinati di partenza', 0, 60, 1], ['perOndata', 'Brinati in più a ogni ondata', 0, 20, 0.1], ['intervallo', 'Secondi tra un Brinato e l\'altro', 0.1, 10, 0.1], ['pausa', 'Secondi di pausa tra le ondate', 1, 300, 1],
     ]) },
-    { nome: 'Deathmatch', modo: 'deathmatch', valori: [
+    { nome: 'Free for All', modo: 'deathmatch', valori: [
       ...righe('deathmatch', [
         ['durata', 'Durata partita (s)', 30, 600, 10],
         ['respawn', 'Attesa respawn (s)', 1, 15, 0.5],

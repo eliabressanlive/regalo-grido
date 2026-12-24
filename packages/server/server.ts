@@ -483,6 +483,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
           t: 'fine',
           modo,
           ondata: sim.match[M.wave]!,
+          ...(dmLike ? { durata: Math.round(sim.tune('gioco.deathmatch.durata')) } : {}),
           ...(vincitore !== undefined ? { vincitore } : {}),
           ...(squadraVincitrice !== undefined ? { squadraVincitrice } : {}),
           ...(squadreScore ? { squadre: squadreScore } : {}),
@@ -745,7 +746,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         me = null;
         myRoom = null;
         from.leave(leaving);
-      } else if (me && myRoom && m.t === 'rigioca' && myRoom.sim.match[M.phase] === PHASE.OVER) {
+      } else if (me && myRoom && m.t === 'rigioca' && myRoom.sim.match[M.phase] === PHASE.OVER && me.id === myRoom.hostId) {
         myRoom.begin();
       } else if (me && m.t === 'senza-rtc') {
         closeRtc(me);

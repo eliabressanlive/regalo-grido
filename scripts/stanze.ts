@@ -241,10 +241,21 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   const placed = stages.map((s) => s.volumes.length); // da qui in poi: roba appesa apposta alle pareti
   // ---- Rastrelliere e dispositivi ----
   const wall = (q: { x: number; z: number; nx: number; nz: number; room: number; floor: number }, f: (s: Stage) => void) => { const s = stages[q.room]!; s.at(q.x - q.nx * 0.02, q.floor * FLOOR_H, q.z - q.nz * 0.02, Math.atan2(q.nx, q.nz), () => f(s)); };
-  for (const r of map.racks) wall(r, (s) => {
+  const drawRack = (s: Stage) => {
     s.box(1.56, 0.86, 0.045, 0, 0.92, 0.0225, 'vernice', '#23483a', { r: 0.014 }); for (const k of [-1, 1]) s.box(1.62, 0.05, 0.07, 0, 0.895 + (k > 0 ? 0.86 : 0), 0.035, 'noce', '#4a3020', { r: 0.012 }).box(0.05, 0.9, 0.07, k * 0.795, 0.9, 0.035, 'noce', '#4a3020', { r: 0.012, t: true }).box(0.05, 0.05, 0.1, k * 0.34, 1.27, 0.08, 'acciaio', STEEL, { r: 0.01 });
     s.garland(droop([-0.82, 1.84, 0.08], [0.82, 1.84, 0.08], 0.08), { hues: [5, 0], h: 0.17, every: 0.2 });
-  });
+  };
+  const dmRacks: { s: Stage; room: number }[] = [];
+  for (const r of map.racks) {
+    if (r.dmOnly) {
+      const s = new Stage(r.room);
+      s.at(r.x - r.nx * 0.02, r.floor * FLOOR_H, r.z - r.nz * 0.02, Math.atan2(r.nx, r.nz), () => drawRack(s));
+      shadeStage(s, r.floor * FLOOR_H);
+      dmRacks.push({ s, room: r.room });
+    } else {
+      wall(r, drawRack);
+    }
+  }
   for (const q of map.extinguishers) wall(q, (s) => { s.put('korean_fire_extinguisher_01', 0, 0.62, 0.17, Math.PI, 1).box(0.26, 0.24, 0.012, 0, 1.4, 0.008, 'vernice', '#a2241a', { r: 0.004 }).box(0.05, 0.14, 0.006, 0, 1.45, 0.016, 'liscio', '#d8dcdc', { r: 0 }).box(0.2, 0.03, 0.12, 0, 0.6, 0.08, 'acciaio', GREY, { r: 0.006 }); });
   const badges: { s: Stage; room: number }[] = [];
   for (const q of map.points) {
@@ -483,6 +494,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   };
   stages.forEach((s, i) => { pack(`stanza:${i}`, s.solid, false, s.volumes); pack(`stanza:${i}`, s.cut, true); });
   badges.forEach(({ s, room }) => { pack(`timbratrice:${room}`, s.solid, false); pack(`timbratrice:${room}`, s.cut, true); });
+  dmRacks.forEach(({ s, room }) => { pack(`rastrelliera-dm:${room}`, s.solid, false); pack(`rastrelliera-dm:${room}`, s.cut, true); });
   gates.forEach((s, i) => { pack(`varco:${i}`, s.solid, false); pack(`varco:${i}`, s.cut, true); }); shutters.forEach((s, i) => { if (s) pack(`tapparella:${i}`, s.solid, false); });
   pack('pacco', gift.solid, false); pack('coperchio', lid.solid, false);
   const bulbs = new Float32Array(stages.flatMap((s) => s.bulbs));

@@ -109,7 +109,9 @@ export class Bot {
     const open = (k: number) => (zones >> k & 1) !== 0, wave = this.#sim.match[M.wave]!;
     const front = (s: Spot, use: number, d = 0.75): Goal => ({ x: s.x + s.nx * d, z: s.z + s.nz * d, floor: s.floor, use });
     const weapons = [u[b + P.weapon]!, u[b + P.weapon + 1]!], slot = u[b + P.slot]!, id = weapons[slot]!, up = u[b + P.upgraded + slot]!;
-    const rack = (arma: number) => map.racks.find((r) => this.#sim.weaponIds[map.racks.indexOf(r)] === arma);
+    const dmMode = this.#sim.match[M.mode]! !== 0;
+    const rackUsable = (r: { dmOnly?: boolean }) => !r.dmOnly || dmMode;
+    const rack = (arma: number) => map.racks.find((r, idx) => rackUsable(r) && this.#sim.weaponIds[idx] === arma);
     const ammo = u[b + P.mag + slot]! + u[b + P.reserve + slot]!, wc = this.#sim.weaponCfg(id, up);
     const here = id ? rack(id) : undefined;
     // Munizioni prima di tutto; poi un'arma vera; poi si apre la sede a turno con i compagni.
@@ -117,7 +119,7 @@ export class Bot {
     if (!weapons[1]) {
       const cheap = map.racks
         .map((r, k) => ({ r, w: this.#sim.weaponIds[k]!, c: this.#sim.weapons[this.#sim.weaponIds[k]! - 1]! }))
-        .filter(({ r, w, c }) => c.costo > 0 && !weapons.includes(w) && kwh >= c.costo && open(map.rooms[r.room]!.zone))
+        .filter(({ r, w, c }) => rackUsable(r) && c.costo > 0 && !weapons.includes(w) && kwh >= c.costo && open(map.rooms[r.room]!.zone))
         .sort((a, c) => a.c.costo - c.c.costo)[0];
       if (cheap) return front(cheap.r, USE.RACK);
     }
@@ -138,6 +140,7 @@ export class Bot {
     // Un'arma migliore, un badge acceso, il pacco se è in una zona aperta.
     if (kwh >= 1500 && weapons[1] && site[S.gift]! < map.gifts.length && open(map.rooms[map.gifts[site[S.gift]!]!.room]!.zone) && site[S.giftState] === 0 && this.#ready('pacco', 60 * 50)) return front(map.gifts[site[S.gift]!]!, USE.GIFT);
     for (const [k, r] of map.racks.entries()) {
+      if (!rackUsable(r)) continue;
       const w = this.#sim.weaponIds[k]!, c = this.#sim.weapons[w - 1]!;
       if (c.costo > 1000 && !weapons.includes(w) && kwh >= c.costo + 300 && !weapons.some((o) => o > 3) && open(map.rooms[r.room]!.zone)) return front(r, USE.RACK);
     }

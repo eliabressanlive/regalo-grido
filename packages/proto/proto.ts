@@ -84,6 +84,7 @@ export interface KillcamClip {
 export interface Summary {
   modo: GameMode;
   ondata: number;
+  durata?: number;
   vincitore?: number;
   squadraVincitrice?: 0 | 1;
   squadre?: [number, number];

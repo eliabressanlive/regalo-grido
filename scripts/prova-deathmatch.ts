@@ -51,7 +51,7 @@ console.log('1) Regole Deathmatch nel core WASM (mappa reale)');
   assert.deepEqual([...floors].sort(), [0, 1], 'spawn casuali devono coprire piano terra e primo piano');
   ok('armi casuali (Schiaccianoci, Abete, Sonaglio) + pistola secondaria + spawn casuale su entrambi i piani');
 
-  // Timbratrici disabilitate, rastrelliere + cassa + trappole attive
+  // Timbratrici disabilitate, rastrelliere (incluse le 6 extra solo DM/TDM) + cassa + trappole attive
   sim.x.start_match(42);
   for (const pt of sim.map.points.filter((q) => q.kind === POINT.timbratrice)) {
     sim.players[P.x] = pt.x + pt.nx * 0.5;
@@ -59,8 +59,60 @@ console.log('1) Regole Deathmatch nel core WASM (mappa reale)');
     sim.players[P.y] = pt.floor * FLOOR_H;
     sim.playersU[P.floor] = pt.floor;
     const [kind] = sim.target(0);
-    assert.notEqual(kind, USE.BADGE, 'le timbratrici non devono essere usabili in Deathmatch');
+    assert.notEqual(kind, USE.BADGE, 'le timbratrici non devono essere usabili in Free for All');
   }
+  const dmRacks = sim.map.racks.map((r, idx) => ({ r, idx })).filter(({ r }) => r.dmOnly);
+  assert.deepEqual(
+    dmRacks.map(({ r }) => r.arma).sort(),
+    ['accumulatore', 'arco', 'eliolancia', 'eliostato', 'fotone', 'mezzogiorno'],
+    'le 6 armi extra devono essere presenti al muro solo in Free for All / Deathmatch a squadre',
+  );
+  // Verifica che in Free for All tutte e 6 le rastrelliere extra siano selezionabili e acquistabili (incluso Mezzogiorno senza riserva!)
+  for (const { r, idx } of dmRacks) {
+    sim.players[P.x] = r.x + r.nx * 0.7;
+    sim.players[P.z] = r.z + r.nz * 0.7;
+    sim.players[P.y] = r.floor * FLOOR_H;
+    sim.playersU[P.floor] = r.floor;
+    const rYaw = Math.round(((Math.atan2(r.nx, r.nz) % TAU + TAU) % TAU) / TAU * 65536) & 0xffff;
+    sim.playersU[P.yaw] = rYaw;
+    assert.deepEqual(sim.target(0), [USE.RACK, idx], `rastrelliera extra ${r.arma} selezionabile in Free for All`);
+  }
+  // Acquista Mezzogiorno al muro e verifica anche ricarica munizioni (caricatore senza riserva)
+  const mezzo = dmRacks.find(({ r }) => r.arma === 'mezzogiorno')!;
+  sim.players[P.x] = mezzo.r.x + mezzo.r.nx * 0.7;
+  sim.players[P.z] = mezzo.r.z + mezzo.r.nz * 0.7;
+  sim.players[P.y] = mezzo.r.floor * FLOOR_H;
+  sim.playersU[P.floor] = mezzo.r.floor;
+  sim.playersU[P.kwh] = 5000;
+  sim.playersU[P.prev] = 0;
+  const mYaw = Math.round(((Math.atan2(mezzo.r.nx, mezzo.r.nz) % TAU + TAU) % TAU) / TAU * 65536) & 0xffff;
+  sim.command(0, BTN.USE, mYaw, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  const mezzoId = sim.weaponIds[mezzo.idx]!;
+  const mezzoSlot = sim.playersU[P.slot]!;
+  assert.equal(sim.playersU[P.weapon + mezzoSlot], mezzoId, 'Mezzogiorno acquistabile al muro in Free for All');
+  sim.playersU[P.mag + mezzoSlot] = 10;
+  sim.playersU[P.prev] = 0;
+  sim.command(0, BTN.USE, mYaw, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.playersU[P.mag + mezzoSlot], 80, 'Mezzogiorno ricarica il serbatoio dalla rastrelliera');
+
+  // Verifica che le 6 rastrelliere extra NON siano usabili in Brinati!
+  const simBrinati = await Sim.load(wasm, cfg);
+  simBrinati.match[M.authority] = 1;
+  simBrinati.x.set_mode(MODE.BRINATI);
+  simBrinati.x.join(0);
+  simBrinati.x.start_match(42);
+  simBrinati.x.open_everything();
+  for (const { r } of dmRacks) {
+    simBrinati.players[P.x] = r.x + r.nx * 0.7;
+    simBrinati.players[P.z] = r.z + r.nz * 0.7;
+    simBrinati.players[P.y] = r.floor * FLOOR_H;
+    simBrinati.playersU[P.floor] = r.floor;
+    simBrinati.playersU[P.yaw] = Math.round(((Math.atan2(r.nx, r.nz) % TAU + TAU) % TAU) / TAU * 65536) & 0xffff;
+    assert.notEqual(simBrinati.target(0)[0], USE.RACK, `rastrelliera extra ${r.arma} non deve essere usabile in Brinati`);
+  }
+  ok('6 armi extra al muro attive solo in Free for All / TDM e disabilitate in Brinati');
   // Cassa (Pacco di Natale) funzionante
   const gift = sim.map.gifts[sim.site[S.gift]!]!;
   sim.players[P.x] = gift.x + gift.nx * 0.7;
@@ -341,7 +393,7 @@ try {
   })()`);
   assert.ok(adminCheck.consoleAperta && adminCheck.sbloccata && adminCheck.riavviaAttivo, `console admin sbloccata: ${JSON.stringify(adminCheck)}`);
   assert.equal(adminCheck.giocatoriLista, 1, 'Beta visibile nella lista admin');
-  assert.deepEqual(adminCheck.visibili, ['Deathmatch', 'Danno delle armi (PvP)', 'Giocatori'], 'solo i gruppi Deathmatch e condivisi visibili');
+  assert.deepEqual(adminCheck.visibili, ['Free for All', 'Danno delle armi (PvP)', 'Giocatori'], 'solo i gruppi Free for All e condivisi visibili');
   assert.ok(adminCheck.nascosti.includes('Brinati') && adminCheck.nascosti.includes('Ondate') && adminCheck.nascosti.includes('Energia') && adminCheck.nascosti.includes('Danno delle armi'), 'gruppi Brinati nascosti');
 
   const timerBefore = sim.matchF[M.timer]!;
@@ -448,9 +500,11 @@ try {
   // Salta alla classifica da Chrome e lascia finire da sola su Edge (o controlla la transizione)
   await c.js('document.querySelector("#kc-salta").click()');
   await sleep(300);
-  const fineC = await c.js('({ visibile: !document.querySelector("#fine").hidden, titolo: document.querySelector("#fine-titolo").textContent, rivedi: !document.querySelector("#rivedi-killcam").hidden })');
+  const fineC = await c.js('({ visibile: !document.querySelector("#fine").hidden, titolo: document.querySelector("#fine-titolo").textContent, rivedi: !document.querySelector("#rivedi-killcam").hidden, rigioca: !document.querySelector("#rigioca").hidden, attesa: document.querySelector("#fine-attesa-host").hidden, intestazione: document.querySelector("#fine-v").textContent })');
   console.log('Classifica finale Chrome:', fineC);
   assert.ok(fineC.visibile && fineC.titolo.includes('Hai vinto') && fineC.rivedi, 'Classifica finale e pulsante Rivedi');
+  assert.ok(fineC.rigioca && fineC.attesa, 'Host vede il pulsante Un\'altra partita e non il messaggio d\'attesa');
+  assert.ok(fineC.intestazione.includes('Free for All'), `intestazione rinominata in Free for All: ${fineC.intestazione}`);
   await c.shot('dist/fine-dm.jpg');
 
   // Attendi che la Killcam su Edge finisca da sola e mostri la classifica
@@ -458,10 +512,11 @@ try {
     if (await e.js('!document.querySelector("#fine").hidden')) break;
     await sleep(150);
   }
-  const fineE = await e.js('({ visibile: !document.querySelector("#fine").hidden, titolo: document.querySelector("#fine-titolo").textContent })');
+  const fineE = await e.js('({ visibile: !document.querySelector("#fine").hidden, titolo: document.querySelector("#fine-titolo").textContent, rigiocaNascosto: document.querySelector("#rigioca").hidden, attesaVisibile: !document.querySelector("#fine-attesa-host").hidden, attesaTesto: document.querySelector("#fine-attesa-host").textContent })');
   console.log('Classifica finale Edge:', fineE);
   assert.ok(fineE.visibile && fineE.titolo.includes('Vince Alpha'), 'transizione automatica Killcam -> classifica su Edge');
-  ok('transizione automatica da Final Killcam a classifica finale e vittoria verificata');
+  assert.ok(fineE.rigiocaNascosto && fineE.attesaVisibile && fineE.attesaTesto.includes('Alpha'), `non-host vede attesa dell'host: ${JSON.stringify(fineE)}`);
+  ok('transizione automatica da Final Killcam a classifica finale, nome Free for All e blocco riavvio solo host verificati');
 
   // Verifica comando admin "Caccia" su Beta in Deathmatch
   await c.js(`(() => {

@@ -180,6 +180,17 @@ const srvWs = await startServer({ port: PORT_WS, udpPort: PORT_WS + 1 });
   assert.ok(srvWs.sim!.matchF[M.timer]! < 215, 'timer prosegue senza reset');
   ok('all\'ingresso di ulteriori giocatori la partita prosegue senza riavvio');
 
+  // Verifica che a fine partita solo l'host possa far ripartire (rigioca)
+  srvWs.sim!.matchF[M.timer] = 0.05;
+  await until('partita finita', () => srvWs.stanze()[0]!.fase === 'fine');
+  b.say({ t: 'rigioca' });
+  await sleep(250);
+  assert.equal(srvWs.stanze()[0]!.fase, 'fine', 'un non-host non può far ripartire la partita');
+  assert.equal(host.viaCount, 2, 'nessun riavvio su rigioca del non-host');
+  host.say({ t: 'rigioca' });
+  await until('host fa ripartire la partita', () => host.viaCount === 3 && srvWs.stanze()[0]!.fase === 'partita');
+  ok('a fine partita solo l\'host può far ripartire la partita (non-host bloccato sul server)');
+
   host.close(); b.close(); cBot.close();
   srvWs.close();
 }
@@ -241,7 +252,7 @@ try {
   })()`);
   await sleep(250);
   const admVis = await c.js('[...document.querySelectorAll("#admin-valori details:not([hidden]) summary")].map((s) => s.textContent)');
-  assert.deepEqual(admVis, ['Deathmatch', 'Danno delle armi (PvP)', 'Giocatori']);
+  assert.deepEqual(admVis, ['Deathmatch a squadre', 'Danno delle armi (PvP)', 'Giocatori']);
   await c.js('document.querySelector("#admin-chiudi").click()');
   await sleep(200);
   ok('console admin TDM allineata ai gruppi Deathmatch');
@@ -273,8 +284,9 @@ try {
   assert.ok(kcActive, 'Final Killcam attiva anche in Deathmatch a squadre');
   await c.js('document.querySelector("#kc-salta").click()');
   await sleep(300);
-  const fineTitle = await c.js('document.querySelector("#fine-titolo").textContent');
-  assert.ok(fineTitle.includes('Squadra Rossa') && fineTitle.includes('1 – 0'), `titolo classifica TDM: ${fineTitle}`);
+  const fineTdm = await c.js('({ titolo: document.querySelector("#fine-titolo").textContent, scontro: !document.querySelector("#fine-tdm-scontro").hidden, griglia: !document.querySelector("#fine-tdm-griglia").hidden, squadreBox: document.querySelectorAll("#fine-tdm-griglia .fine-tdm-box").length, rigioca: !document.querySelector("#rigioca").hidden })');
+  assert.ok(fineTdm.titolo.includes('Squadra Rossa') && fineTdm.titolo.includes('1 – 0'), `titolo classifica TDM: ${fineTdm.titolo}`);
+  assert.ok(fineTdm.scontro && fineTdm.griglia && fineTdm.squadreBox === 2 && fineTdm.rigioca, `layout classifica TDM migliorato: ${JSON.stringify(fineTdm)}`);
   await c.shot('dist/fine-tdm.jpg');
   ok('Final Killcam e classifica finale TDM verificate');
 
