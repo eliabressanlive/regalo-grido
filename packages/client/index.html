@@ -579,6 +579,68 @@
   }
   a:hover { color: #ffd79a; text-decoration-color: #ffd79a; }
   :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
+  body.pad-gioco #vista { cursor: none; }
+  .pad-focus {
+    outline: 2px solid #ffd79a !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 18px rgba(255, 180, 84, 0.48), 0 0 0 3px rgba(92, 225, 255, 0.28) !important;
+  }
+  #pad-guida {
+    position: fixed;
+    right: 1.25rem;
+    bottom: 1rem;
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.36rem 0.72rem;
+    border-radius: 5px;
+    font: 600 0.72rem/1.2 var(--mono);
+    letter-spacing: 0.06em;
+    color: #dbeaf6;
+    background: rgba(6, 14, 24, 0.88);
+    border: 1px solid rgba(110, 174, 218, 0.45);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+  }
+  #pad-guida kbd {
+    display: inline-block;
+    padding: 0.1rem 0.36rem;
+    margin-right: 0.22rem;
+    border-radius: 3px;
+    font: 800 0.68rem/1.1 var(--mono);
+    color: #1c1004;
+    background: #ffd17d;
+    border: 1px solid #ffe7b8;
+  }
+  .pad-stato-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.32rem 0.56rem;
+    border-radius: 4px;
+    font: 600 0.7rem/1.2 var(--mono);
+    letter-spacing: 0.06em;
+    color: #9dc2dc;
+    background: rgba(8, 18, 30, 0.72);
+    border: 1px solid rgba(92, 144, 180, 0.32);
+  }
+  .pad-stato-pill.connesso {
+    color: #c8f5d6;
+    background: rgba(14, 52, 34, 0.58);
+    border-color: rgba(74, 214, 128, 0.55);
+  }
+  .pad-stato-pill i {
+    width: 0.48rem;
+    height: 0.48rem;
+    border-radius: 50%;
+    background: #6c889e;
+    flex: 0 0 auto;
+  }
+  .pad-stato-pill.connesso i {
+    background: #3ee87e;
+    box-shadow: 0 0 8px rgba(62, 232, 126, 0.85);
+  }
 
   .avviso-errore {
     padding: 0.52rem 0.72rem;
@@ -1084,13 +1146,13 @@
     box-shadow: 0 0 12px rgba(92, 225, 255, 0.22);
     filter: none;
   }
-  #comandi-box {
+  #comandi-box, #controller-box {
     background: rgba(4, 10, 17, 0.62);
     border: 1px solid rgba(92, 144, 180, 0.32);
     border-radius: 5px;
     padding: 0.45rem 0.7rem;
   }
-  #comandi-box summary {
+  #comandi-box summary, #controller-box summary {
     cursor: pointer;
     font: 700 0.78rem/1.4 var(--mono);
     letter-spacing: 0.09em;
@@ -1101,11 +1163,11 @@
     align-items: center;
     justify-content: space-between;
   }
-  #comandi-box summary::-webkit-details-marker { display: none; }
-  #comandi-box summary::after { content: "▾"; color: var(--ambra); transition: transform 140ms ease; }
-  #comandi-box[open] summary::after { transform: rotate(180deg); }
-  #comandi-box[open] summary { margin-bottom: 0.55rem; }
-  #pannello-comandi { display: grid; gap: 0.55rem; }
+  #comandi-box summary::-webkit-details-marker, #controller-box summary::-webkit-details-marker { display: none; }
+  #comandi-box summary::after, #controller-box summary::after { content: "▾"; color: var(--ambra); transition: transform 140ms ease; }
+  #comandi-box[open] summary::after, #controller-box[open] summary::after { transform: rotate(180deg); }
+  #comandi-box[open] summary, #controller-box[open] summary { margin-bottom: 0.55rem; }
+  #pannello-comandi, #pannello-controller { display: grid; gap: 0.55rem; }
   .comandi-lista {
     display: grid;
     gap: 0.3rem;
@@ -2218,6 +2280,7 @@
   </nav>
   <p id="menu-messaggio" class="avviso-errore" role="status"></p>
   <div class="menu-piede">
+    <div id="menu-pad-stato" class="pad-stato-pill" hidden><i></i><span id="menu-pad-testo">Controller connesso</span></div>
     <p id="menu-visita" class="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
   </div>
 </aside>
@@ -2388,6 +2451,21 @@
       </div>
     </div>
   </details>
+  <details id="controller-box">
+    <summary>Controller Xbox / Joystick</summary>
+    <div id="pannello-controller">
+      <div id="pausa-pad-stato" class="pad-stato-pill"><i></i><span id="pausa-pad-testo">Nessun controller rilevato · premi un tasto sul pad</span></div>
+      <label class="riga">Sensibilità pad <input id="pad-sens" type="range" min="0.3" max="2.5" step="0.05"><output></output></label>
+      <label class="riga">Zona morta <input id="pad-deadzone" type="range" min="0.05" max="0.35" step="0.01"><output></output></label>
+      <label class="riga toggle-riga">Inverti asse Y <input id="pad-invert-y" type="checkbox"><output id="pad-invert-y-stato"></output></label>
+      <label class="riga toggle-riga">Vibrazione <input id="pad-rumble" type="checkbox"><output id="pad-rumble-stato"></output></label>
+      <label class="riga toggle-riga">Mira assistita <input id="pad-assist" type="checkbox"><output id="pad-assist-stato"></output></label>
+      <div class="comandi-barra">
+        <span id="pad-nota">Funziona via Bluetooth, adattatore Xbox o USB</span>
+        <button id="ripristina-pad" class="btn-secondario" type="button">Ripristina pad</button>
+      </div>
+    </div>
+  </details>
   <div class="azioni-secondarie">
     <button id="apri-console" class="btn-secondario" type="button">Console admin (F2)</button>
     <button id="pausa-menu" class="btn-secondario" type="button">Torna al menu</button>
@@ -2440,6 +2518,12 @@
     <button id="rigioca" type="button">Un'altra partita</button>
     <button id="fine-menu" class="btn-secondario" type="button">Torna al menu</button>
   </div>
+</div>
+
+<div id="pad-guida" aria-hidden="true" hidden>
+  <span><kbd>LS/D-Pad</kbd>Naviga</span>
+  <span><kbd>A</kbd>Conferma</span>
+  <span><kbd>B</kbd>Indietro</span>
 </div>
 
 <script type="module" src="/client.js"></script>
