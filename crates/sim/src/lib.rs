@@ -212,8 +212,11 @@ pub struct Cfg {
     pub last_wait: f32,
     // nemici
     pub slow: f32,
-    pub jog: f32,
     pub run: f32,
+    /// Quota di Brinati veloci alla prima ondata, e ondata da cui sono tutti veloci.
+    pub fast_share: f32,
+    pub fast_wave: f32,
+    pub zampognaro_speed: f32,
     pub hit: f32,
     pub windup: f32,
     pub recover: f32,
@@ -1091,7 +1094,7 @@ pub(crate) mod tests {
             crouch_speed: 0.55, crouch_secs: 0.16, crouch_spread: 0.68, slide_speed: 7.8, slide_secs: 0.55, slide_cost: 0.18,
             base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
             first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
-            slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
+            slow: 1.3, run: 5.6, fast_share: 0.1, fast_wave: 6.0, zampognaro_speed: 2.16, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
             folata_wave: 5.0, zampognaro_wave: 8.0,
             start_kwh: 400.0, k_hit: 8.0, k_kill: 50.0, k_head: 90.0, k_panel: 8.0, k_panel_max: 80.0, fix_secs: 0.7,
             down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
@@ -1213,6 +1216,33 @@ pub(crate) mod tests {
         w.players[MAX_PLAYERS - 1].alive = life::DEAD;
         enemy::tick(&mut w);
         assert_eq!(w.m.phase, phase::OVER);
+    }
+
+    #[test]
+    fn base_enemies_have_two_speeds_and_all_run_from_wave_six() {
+        // Per ondata: quanti Brinati di base nascono e quanti corrono.
+        let count = |wave: u32, players: usize| -> (usize, usize) {
+            let mut w = test_world();
+            for i in 0..players {
+                enemy::join(&mut w, i);
+            }
+            enemy::start_match(&mut w, 42);
+            enemy::begin_wave(&mut w, wave);
+            while w.m.to_spawn > 0 && w.m.alive < MAX_ENEMIES as u32 {
+                w.m.spawn_t = 0.0;
+                enemy::tick(&mut w);
+            }
+            let near = |v: f32, base: f32| (v / base - 1.0).abs() < 0.081;
+            let speeds: Vec<f32> = (0..MAX_ENEMIES).filter(|e| w.en.state[*e] != st::FREE && w.en.kind[*e] == kind::BRINATO).map(|e| w.en.speed[e]).collect();
+            assert!(speeds.iter().all(|v| near(*v, w.cfg.slow) || near(*v, w.cfg.run)), "ondata {wave}: solo due velocità, {speeds:?}");
+            (speeds.len(), speeds.iter().filter(|v| near(**v, w.cfg.run)).count())
+        };
+        for players in [1, 4, 6] {
+            let share: Vec<f32> = (1..=8).map(|wave| count(wave, players)).map(|(all, fast)| fast as f32 / all as f32).collect();
+            assert!(share[0] > 0.0 && share[0] < 0.25, "prima ondata quasi tutta lenta: {share:?}");
+            assert!(share.windows(2).all(|s| s[1] >= s[0]), "i veloci non calano mai: {share:?}");
+            assert!(share[4] < 1.0 && share[5..].iter().all(|s| *s == 1.0), "tutti veloci dalla sesta: {share:?}");
+        }
     }
 
     #[test]

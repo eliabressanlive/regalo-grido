@@ -1,5 +1,21 @@
 # Stato
 
+## Brinati di base: due velocità, più veloci ondata dopo ondata (24/12/2026)
+
+I Brinati di base sono lenti (1,3 m/s) o veloci (4,6 m/s, la massima di prima). La velocità intermedia, 3 m/s, non c'è più.
+
+| Ondata | 1 | 2 | 3 | 4 | 5 | 6 e oltre |
+|---|---|---|---|---|---|---|
+| Quota di veloci | 10% | 28% | 46% | 64% | 82% | 100% |
+| Velocità media, un giocatore | 1,7 m/s | 2,3 | 2,8 | 3,5 | 4,2 | 4,6 |
+| Velocità media di prima | 1,3 m/s | 1,6 | 2,1 | 2,9 | 3,4 | 3,7 |
+
+- **Da sapere:** prima la prima ondata era tutta lenta e alla sesta correva meno di metà. Con la nuova regola le ondate dalla 1 alla 8 sono quindi in media più veloci di prima; dalla 9 in poi non cambia nulla.
+- **Dove si regola:** `nemici` in `config/gioco.json`, anche dalla console: `lento`, `corsa`, `quotaVeloci` (quota alla prima ondata), `ondataVeloci` (da quando corrono tutti).
+- **Non cambiano:** Folata e Zampognaro. La velocità dello Zampognaro ora ha una voce sua (`zampognaro`, 2,16 m/s), perché dipendeva da quella intermedia.
+- **Equilibrio:** in 72 partite simulate l'ondata mediana è 7, 6, 7 e 10 con 1, 2, 4 e 6 giocatori, contro 7, 6, 8 e 9 sulla stessa mappa con le velocità di prima. I bot non sono persone: resta da provare giocando.
+- **Verifiche:** le stesse prove della sezione qui sotto, tutte superate, più una nuova nel core che controlla le due velocità e le quote. `npm run bench` rispetta otto limiti su nove: triangoli al pelo (299.755 su 300.000), avvio oltre (8,0 s su 5; 6,5 nella misura precedente).
+
 ## Stanze più grandi e due finestre murate (24/12/2026)
 
 La superficie calpestabile passa da 1950 a 2774 m². L'atrio (T12) e i suoi ballatoi non si sono mossi: stesse pareti, stesso albero, stessi passaggi.
@@ -134,7 +150,7 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 
 | Categoria | Ingresso | Ruolo e moveset | Modello 3D (`assets/brinati.bin`) |
 |---|---|---|---|
-| **Brinato** | Ondata 1 | Massa base (lento→passo→corsa), artigliata (`40` danni), strappa barricate normalmente | Corpo low-poly chiuso ghiacciato (872 tri, 1,76 m), cristalli CC0 Quaternius, artigli e luminarie multicolore |
+| **Brinato** | Ondata 1 | Massa base (lento o veloce), artigliata (`40` danni), strappa barricate normalmente | Corpo low-poly chiuso ghiacciato (872 tri, 1,76 m), cristalli CC0 Quaternius, artigli e luminarie multicolore |
 | **Folata** | Ondata 5 | Snella e veloce (`0,55×` vita), serpeggia lateralmente in avvicinamento, scavalca più in fretta (`0,65×`), balzo/affondo `LUNGE` (`28` danni) | Corpo scarno e affilato (760 tri, 1,60 m), spine dorsali CC0 rivolte indietro, lunghe lame di ghiaccio, luminarie ciano |
 | **Zampognaro** | Ondata 8 | Raro e imponente (`2,6×` vita, resistente al contraccolpo `0,45×`), sfonda barricate più in fretta (`0,65×`), suona periodicamente (`CHANT`) accelerando i vicini entro 9 m (`+28%` velocità, `+25%` strappo, aura ambra) e colpisce ad area (`55` danni). Udibile fino a 38 m | Colosso (1.166 tri, 2,05 m), spallacci `ShoulderPads.glb` CC0, corona di cristalli, zampogna a 3 canne con otre pulsante e ghiere d'ottone |
 

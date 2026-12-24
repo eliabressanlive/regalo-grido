@@ -20,7 +20,7 @@ export function gruppi(cfg: Config): Gruppo[] {
     ] },
     { nome: 'Brinati', modo: 'brinati', valori: [
       ...righe('ondate', [['vitaIniziale', 'Salute alla prima ondata', 1, 10_000, 1], ['vitaPerOndata', 'Salute in più a ogni ondata', 0, 1000, 1]]),
-      ...righe('nemici', [['danno', 'Danno di un colpo', 0, 500, 1], ['lento', 'Velocità dei lenti (m/s)', 0.2, 10, 0.1], ['passo', 'Velocità al passo (m/s)', 0.2, 10, 0.1], ['corsa', 'Velocità di corsa (m/s)', 0.2, 10, 0.1]]),
+      ...righe('nemici', [['danno', 'Danno di un colpo', 0, 500, 1], ['lento', 'Velocità dei Brinati lenti (m/s)', 0.2, 10, 0.1], ['corsa', 'Velocità dei Brinati veloci (m/s)', 0.2, 10, 0.1], ['quotaVeloci', 'Quota di veloci alla prima ondata (0–1)', 0, 1, 0.05], ['ondataVeloci', 'Ondata da cui sono tutti veloci', 1, 50, 1], ['zampognaro', 'Velocità dello Zampognaro (m/s)', 0.2, 10, 0.1]]),
     ] },
     { nome: 'Ondate', modo: 'brinati', valori: righe('ondate', [
       ['base', 'Brinati di partenza', 0, 60, 1], ['perOndata', 'Brinati in più a ogni ondata', 0, 20, 0.1], ['intervallo', 'Secondi tra un Brinato e l\'altro', 0.1, 10, 0.1], ['pausa', 'Secondi di pausa tra le ondate', 1, 300, 1],

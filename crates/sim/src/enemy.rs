@@ -15,6 +15,11 @@ pub fn wave_count(c: &Cfg, wave: u32, players: u32) -> u32 {
     ((c.base + c.per_wave * wave as f32) * (1.0 + c.per_player * (players.max(1) - 1) as f32)).round() as u32
 }
 
+/// Quanti Brinati di base corrono, da 0 a 1. Hanno due sole velocità: la quota di veloci cresce uguale a ogni ondata finché lo sono tutti.
+fn fast_share(c: &Cfg, wave: f32) -> f32 {
+    if wave >= c.fast_wave { 1.0 } else { c.fast_share + (1.0 - c.fast_share) * (wave - 1.0) / (c.fast_wave - 1.0) }
+}
+
 pub fn wave_hp(c: &Cfg, wave: u32) -> f32 {
     let linear = (wave as f32).min(c.hp_linear);
     (c.hp0 + c.hp_step * (linear - 1.0)) * c.hp_growth.powf(wave as f32 - linear)
@@ -646,15 +651,12 @@ fn spawn_enemy(w: &mut World) {
         kind::BRINATO
     };
 
-    // La quota di veloci cresce con le ondate; la composizione resta la stessa a parità di ondata.
-    let run = ((wave - 3.0) * 0.12).clamp(0.0, 0.8);
-    let jog = ((wave - 1.0) * 0.22).clamp(0.0, 1.0 - run);
-    // Posto nella sequenza dell'ondata, sparpagliato: non arrivano tutti i veloci insieme.
+    // Posto nella sequenza dell'ondata, sparpagliato: non arrivano tutti i veloci insieme. A parità di ondata la composizione è la stessa.
     let mix = (slot_seq as f32 * 0.618_034).fract();
-    let base_speed = if mix < run { w.cfg.run } else if mix < run + jog { w.cfg.jog } else { w.cfg.slow };
+    let base_speed = if mix < fast_share(&w.cfg, wave) { w.cfg.run } else { w.cfg.slow };
     let (hp_mult, speed) = match e_kind {
         kind::FOLATA => (0.55, w.cfg.run * 1.18),
-        kind::ZAMPOGNARO => (2.6, w.cfg.jog * 0.72),
+        kind::ZAMPOGNARO => (2.6, w.cfg.zampognaro_speed),
         _ => (1.0, base_speed),
     };
     let hp = wave_hp(&w.cfg, w.m.wave) * hp_mult;

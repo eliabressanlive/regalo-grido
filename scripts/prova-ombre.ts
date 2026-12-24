@@ -178,7 +178,7 @@ try {
   sim.x.open_zones(0xffffffff, 0xffffffff);
   // Blocca il movimento dei nemici per misure ottiche deterministiche al millimetro
   sim.tune('gioco.nemici.lento', 0);
-  sim.tune('gioco.nemici.passo', 0);
+  sim.tune('gioco.nemici.zampognaro', 0);
   sim.tune('gioco.nemici.corsa', 0);
 
   // Nascondi HUD/pausa così non interferiscono con le misure dei pixel WebGL (usando .hidden si toglie anche #menu-scena)
