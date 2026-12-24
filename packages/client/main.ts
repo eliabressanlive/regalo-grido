@@ -506,8 +506,8 @@ function setModePanel(mode: GameMode | null): void {
     $('modo-kicker').textContent = mode === 'team_deathmatch'
       ? 'Squadra Rossa vs Blu · 5 min · max 5v5'
       : mode === 'deathmatch'
-        ? 'Tutti contro tutti · 5 min · 1–6 giocatori'
-        : 'Modalità cooperativa · 1–6 giocatori';
+        ? `Tutti contro tutti · 5 min · 1–${roomCapacity(mode)} giocatori`
+        : `Modalità cooperativa · 1–${roomCapacity(mode)} giocatori`;
     $('crea-kicker').textContent = `Modalità ${modeLabel(mode)}`;
     $('pannello-brinati').setAttribute('aria-label', `Stanze ${modeLabel(mode)}`);
     $('brinati-messaggio').textContent = '';

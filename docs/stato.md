@@ -1,5 +1,12 @@
 # Stato
 
+## Deathmatch fino a 10 giocatori (24/12/2026)
+
+Il Deathmatch tutti contro tutti passa da 6 a 10 giocatori, come già quello a squadre (5 contro 5). Brinati resta a 6.
+
+- **Dove si regola:** `roomCapacity` in `packages/proto/proto.ts`. Oltre 10 bisogna alzare anche `MAX_PLAYERS`, nel core e in `packages/sim/sim.ts`.
+- **Verifiche:** passano tipi, build, core (55 prove), `test:deathmatch` (con un caso nuovo: dieci in partita, l'undicesimo fuori, nessuno nasce addosso a un altro), `test:tdm` e `test:coop`. Sala d'attesa, pausa, classifica in partita e finale controllate in foto a 1280×720 con dieci giocatori. Resta da provare con dieci persone vere.
+
 ## Brinati più lenti, nei passi e nei gesti (24/12/2026)
 
 La velocità massima di tutti i Brinati scende di circa il 20%, e così il ritmo delle animazioni. Chi cammina fa 4,2 m/s: ora semina il Brinato veloce, non la Folata.

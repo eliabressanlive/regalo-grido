@@ -1,6 +1,6 @@
 # REGALO-GRIDO
 
-Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md). La musica arriva da YouTube e non fa parte del progetto.
+Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. Nelle due modalità Deathmatch si gioca fino in 10. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md). La musica arriva da YouTube e non fa parte del progetto.
 
 Ora è a M3: si gioca fino in sei in tutta la sede, su due piani, con 34 stanze arredate. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo energia. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge e trappole.
 

@@ -22,7 +22,7 @@ const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 
 export type GameMode = 'brinati' | 'deathmatch' | 'team_deathmatch';
 export const isDmMode = (m: GameMode): boolean => m === 'deathmatch' || m === 'team_deathmatch';
-export const roomCapacity = (m: GameMode): number => (m === 'team_deathmatch' ? 10 : 6);
+export const roomCapacity = (m: GameMode): number => (m === 'brinati' ? 6 : 10);
 /** `via`: ha perso la rete, il posto resta suo per un po'. */
 export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean; squadra?: 0 | 1 }
 /** Riepilogo di una stanza attiva, mostrato nel menu principale. */

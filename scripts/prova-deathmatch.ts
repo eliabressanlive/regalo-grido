@@ -1,9 +1,11 @@
 // Prova completa della modalità Deathmatch: regole nel core WASM, trappole, cassa, spareggio e Killcam slow motion in Chrome + Edge.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { WebSocket } from 'ws';
 import ndc from 'node-datachannel';
 import { BTN, EV, EVENT_WORDS, EYE, LIFE, M, MODE, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS, TAU, USE } from '../packages/sim/sim.ts';
 import { FLOOR_H, POINT } from '../packages/sim/mappa.ts';
+import { roomCapacity, type ServerJson } from '../packages/proto/proto.ts';
 import { loadConfig } from '../packages/server/config.ts';
 import { startServer } from '../packages/server/server.ts';
 import { CHROME, EDGE, LAN_IP, Page, sleep } from './browser.ts';
@@ -150,8 +152,51 @@ console.log('1) Regole Deathmatch nel core WASM (mappa reale)');
   ok('trappole Albero/Luminarie (rallentamento + danno moderato) e Tapparella (chiude varco)');
 }
 
-// ---- 2. Prova end-to-end su server vero + Chrome ed Edge (incl. Killcam slow motion!) ----
-console.log('2) Prova end-to-end con server + Chrome ed Edge + Final Killcam slow motion');
+// ---- 2. Stanza piena sul server: dieci giocatori, l'undicesimo resta fuori ----
+console.log('2) Stanza Deathmatch da 10 giocatori sul server');
+{
+  assert.equal(roomCapacity('brinati'), 6, 'Brinati resta a 6');
+  const port = 18_117, srv = await startServer({ port, udpPort: port + 1 });
+  const joinRoom = (opts: object) => new Promise<{ ws: WebSocket; id: number }>((done, ko) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const late = setTimeout(() => ko(new Error('nessuna risposta dal server')), 4000);
+    ws.on('error', ko);
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'ciao', ruolo: 'it', skin: 'sandro', rtc: false, ...opts })));
+    ws.on('message', (data, isBin) => {
+      if (isBin) return;
+      const m = JSON.parse(data.toString()) as ServerJson;
+      if (m.t !== 'benvenuto' && m.t !== 'pieno') return;
+      clearTimeout(late);
+      done({ ws, id: m.t === 'benvenuto' ? m.id : -1 });
+    });
+  });
+  const all = [await joinRoom({ nome: 'G1', crea: true, nomeStanza: 'Dieci', modo: 'deathmatch' })];
+  const room = srv.stanze()[0]!;
+  assert.equal(room.massimo, 10, 'la stanza Deathmatch tiene 10 giocatori');
+  for (let i = 2; i <= 10; i++) all.push(await joinRoom({ nome: `G${i}`, stanza: room.id }));
+  assert.deepEqual(all.map((g) => g.id), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 'dieci posti distinti');
+  const extra = await joinRoom({ nome: 'G11', stanza: room.id });
+  assert.equal(extra.id, -1, 'l\'undicesimo trova la stanza piena');
+  assert.equal(srv.stanze()[0]!.giocatori, 10);
+
+  all[0]!.ws.send(JSON.stringify({ t: 'avvia' }));
+  for (let i = 0; i < 80 && srv.stanze()[0]!.fase !== 'partita'; i++) await sleep(25);
+  assert.equal(srv.stanze()[0]!.fase, 'partita', 'partita avviata in dieci');
+  const s = srv.sim!, at = all.map(({ id }) => {
+    const b = id * PLAYER_WORDS;
+    assert.equal(s.playersU[b + P.alive], LIFE.UP, `giocatore ${id} vivo`);
+    return [s.players[b + P.x]!, s.players[b + P.y]!, s.players[b + P.z]!] as const;
+  });
+  let near = Infinity;
+  for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) near = Math.min(near, Math.hypot(at[i]![0] - at[j]![0], at[i]![1] - at[j]![1], at[i]![2] - at[j]![2]));
+  assert.ok(near > 1, `nessuno nasce addosso a un altro: distanza minima ${near.toFixed(2)} m`);
+  for (const g of [...all, extra]) g.ws.close();
+  srv.close();
+  ok(`dieci giocatori in partita, l'undicesimo resta fuori, nascite distanti almeno ${near.toFixed(1)} m`);
+}
+
+// ---- 3. Prova end-to-end su server vero + Chrome ed Edge (incl. Killcam slow motion!) ----
+console.log('3) Prova end-to-end con server + Chrome ed Edge + Final Killcam slow motion');
 assert.ok(CHROME && EDGE, 'servono Chrome ed Edge installati');
 assert.ok(LAN_IP, 'nessun IP locale attivo');
 const PORT = 18_115;
