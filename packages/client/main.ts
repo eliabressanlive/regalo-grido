@@ -1,4 +1,4 @@
-import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, EYE_SLIDE, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, EYE_SLIDE, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, USE, USE_RANGE, WD, WEAPON_DROP_WORDS, type Config } from '../sim/sim.ts';
 import { energia } from '../sim/energia.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
@@ -1786,6 +1786,24 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       else { sound.at('snocutrice_ritira', x, y, z, 0.75); hud.note(`${mateName(a)} potenzia: ${upName}`, 2.5); }
       break;
     }
+    case EV.WEAPON_DROP: {
+      const up = (b >>> 7) & 1;
+      sound.at('rimbalzo', x, y, z, 0.45, up ? 1.35 : 1.15);
+      if (up) view.burst(x, y, z, calm ? 6 : 14, 2.4, 0.03, 1.85, 1.4, 0.35, 0.7);
+      break;
+    }
+    case EV.WEAPON_TAKE: {
+      const wid = b & 0x7f, up = (b >>> 7) & 1, ammoOnly = (b >>> 8) & 1;
+      const wName = sim.weaponCfg(wid, up)?.nome ?? 'arma';
+      const sfx = up && !ammoOnly ? 'snocutrice_ritira' : 'compra';
+      if (mine) {
+        sound.flat(sfx, 0.7);
+        hud.note(ammoOnly ? `Munizioni: ${wName}` : up ? `Raccolta: ${wName}!` : `Raccolta: ${wName}`, 2);
+      } else {
+        sound.at(sfx, x, y, z, 0.6);
+      }
+      break;
+    }
   }
 }
 
@@ -1977,6 +1995,18 @@ function useText(): string {
     case USE.TAKE: {
       const arma = config.armi[site[S.giftW]! - 1]!.nome;
       return site[S.giftBy] === me ? `${uk}: prendi ${arma}` : `${arma}: è di ${mateName(site[S.giftBy]!)}`;
+    }
+    case USE.WEAPON_DROP: {
+      const wo = k * WEAPON_DROP_WORDS;
+      const wid = sim.wdropsU[wo + WD.weapon]!, up = sim.wdropsU[wo + WD.upgraded]!;
+      const mag = sim.wdropsU[wo + WD.mag]!, res = sim.wdropsU[wo + WD.reserve]!;
+      const w = sim.weaponCfg(wid, up);
+      if (!w) return '';
+      const has = pu[base + P.weapon] === wid ? 0 : pu[base + P.weapon + 1] === wid ? 1 : -1;
+      const myUp = has >= 0 ? pu[base + P.upgraded + has]! : 0;
+      const ammoStr = w.riserva > 0 ? `${mag}/${res}` : `${mag}`;
+      if (has >= 0 && myUp >= up) return `${uk}: munizioni ${w.nome} (+${mag + res})`;
+      return `${uk}: raccogli ${w.nome}${up ? ' (potenziata)' : ''} · ${ammoStr}`;
     }
   }
   return '';
@@ -2745,7 +2775,7 @@ Object.assign(window, {
     },
     musica: () => music.state,
     stato: () => ({
-      id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], accovacciato: pf[base + P.crouch], scivolata: pf[base + P.slideT], occhio: eye, zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
+      id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], accovacciato: pf[base + P.crouch], scivolata: pf[base + P.slideT], occhio: eye, zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]], armiATerra: Array.from({ length: MAX_WEAPON_DROPS }, (_, k) => sim.wdrops[k * WEAPON_DROP_WORDS + WD.ttl]!).filter((v) => v > 0).length,
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, tempo: ring.timer, killcam: kc.active, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, controller: padManager.connected ? padManager.name : null, inputMode, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,

@@ -34,12 +34,15 @@ export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
   OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, SKY: 27, REFUSE: 28, CHANT: 29,
   THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35,
-  SNOC_START: 36, SNOC_READY: 37, SNOC_TAKE: 38, OVERHEAT: 39, RESPAWN: 40,
+  SNOC_START: 36, SNOC_READY: 37, SNOC_TAKE: 38, OVERHEAT: 39, RESPAWN: 40, WEAPON_DROP: 41, WEAPON_TAKE: 42,
 } as const;
 export const MAX_DROPS = 4;
+export const MAX_WEAPON_DROPS = 16;
+export const WEAPON_DROP_WORDS = 9;
+export const WD = { x: 0, y: 1, z: 2, ttl: 3, floor: 4, weapon: 5, upgraded: 6, mag: 7, reserve: 8 } as const;
 export const DROP = { NONE: 0, INSTA: 1, AMMO: 2, DOUBLE: 3 } as const;
 /** Cosa si può usare: `what` in site.rs. */
-export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11, SNOC: 12, SNOC_TAKE: 13 } as const;
+export const USE = { NONE: 0, RACK: 1, GATE: 2, MAIN: 3, SWITCH: 4, BADGE: 5, TRAP: 6, GIFT: 8, TAKE: 9, GRENADE: 10, INVERTER: 11, SNOC: 12, SNOC_TAKE: 13, WEAPON_DROP: 14 } as const;
 export const REFUSED = [
   '', 'Qui non c\'è corrente', 'Non è ancora pronto', 'Hai già tre badge',
   'Prima va attivato il quadro generale, al primo piano', 'Prima avvia l\'Inverter FV nell\'Ala ovest (sala Prodotto)',
@@ -56,7 +59,7 @@ const FIELDS = [
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
   'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
   'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags', 'weaponsUp',
-  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'pvcrouch', 'pthrow', 'size',
+  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'pvcrouch', 'pthrow', 'wdrops', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -176,6 +179,8 @@ export class Sim {
   readonly eventN: Uint32Array;
   readonly grenades: Float32Array;
   readonly grenadesU: Uint32Array;
+  readonly wdrops: Float32Array;
+  readonly wdropsU: Uint32Array;
   readonly blocked: Uint8Array;
   readonly anim: {
     mats: Float32Array; colors: Float32Array; parts: Uint32Array; lightMats: Float32Array; lightColors: Float32Array; lights: Uint32Array;
@@ -270,6 +275,8 @@ export class Sim {
     this.eventN = u('eventN', 1);
     this.grenades = f('grenades', MAX_GRENADES * GRENADE_WORDS);
     this.grenadesU = u('grenades', MAX_GRENADES * GRENADE_WORDS);
+    this.wdrops = f('wdrops', MAX_WEAPON_DROPS * WEAPON_DROP_WORDS);
+    this.wdropsU = u('wdrops', MAX_WEAPON_DROPS * WEAPON_DROP_WORDS);
     this.blocked = new Uint8Array(x.memory.buffer, this.#base + o.blocked, 184 * 100 * 2);
     const bodies = MAX_ENEMIES + MAX_PLAYERS;
     this.anim = {

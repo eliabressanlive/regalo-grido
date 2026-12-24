@@ -8,7 +8,7 @@ import {
 import { energia } from '../sim/energia.ts';
 import { Blasts } from './esplosione.ts';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Point, type Room } from '../sim/mappa.ts';
-import { EYE, isDmModeId, M, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, PLAYER_BONES, S, type Config, type Sim } from '../sim/sim.ts';
+import { EYE, isDmModeId, M, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, PANELS, PLAYER_BONES, S, WD, WEAPON_DROP_WORDS, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { Herd, type FoeArt } from './brinati.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
@@ -351,6 +351,9 @@ export class View {
   readonly #grenadeMesh: InstancedMesh;
   readonly #rocketMesh: InstancedMesh;
   readonly #dropMeshes: InstancedMesh[];
+  readonly #wdropMeshes: { mesh: Mesh; wid: number; up: boolean }[] = [];
+  readonly #wdropMat: ShaderMaterial & { uniforms: GunUniforms };
+  readonly #wdropUpMat: ShaderMaterial & { uniforms: GunUniforms };
   readonly #gData = new Float32Array(MAX_GRENADES * 8);
   #gCount = 0;
   readonly #bg = new Float32Array(BITS);
@@ -600,6 +603,16 @@ export class View {
       this.scene.add(m);
       return m;
     });
+    this.#wdropMat = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1.05 }, uWarm: { value: 0.55 }, uGlow: { value: 1.45 } });
+    this.#wdropUpMat = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1.15 }, uWarm: { value: 0.65 }, uGlow: { value: 2.0 }, uUpgraded: { value: 1 } });
+    for (let k = 0; k < MAX_WEAPON_DROPS; k++) {
+      const m = new Mesh(this.#weaponGeos[0]!, this.#wdropMat);
+      m.frustumCulled = false;
+      m.visible = false;
+      m.scale.setScalar(1.45);
+      this.scene.add(m);
+      this.#wdropMeshes.push({ mesh: m, wid: 1, up: false });
+    }
     this.scene.add(this.#signMesh = this.#signs());
     this.#trails = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending }), TRAILS);
     this.#trails.setColorAt(0, new Color());
@@ -921,6 +934,40 @@ export class View {
       m.count = c;
       m.visible = c > 0;
       if (c > 0) m.instanceMatrix.needsUpdate = true;
+    }
+    this.#wdropUpMat.uniforms.uTime.value = t;
+    const wdf = this.#sim.wdrops, wdu = this.#sim.wdropsU;
+    for (let k = 0; k < MAX_WEAPON_DROPS; k++) {
+      const slot = this.#wdropMeshes[k]!, wo = k * WEAPON_DROP_WORDS;
+      const ttl = wdf[wo + WD.ttl]!, wid = wdu[wo + WD.weapon]!, up = wdu[wo + WD.upgraded]! !== 0;
+      if (ttl <= 0 || wid < 1 || wid > this.#weaponGeos.length) {
+        slot.mesh.visible = false;
+        continue;
+      }
+      const dx = wdf[wo + WD.x]!, dy = wdf[wo + WD.y]!, dz = wdf[wo + WD.z]!;
+      const phase = dx * 1.3 + dz * 0.9;
+      if (ttl < 5.0 && Math.sin(t * (ttl < 2.0 ? (this.#calm ? 10 : 28) : (this.#calm ? 6 : 14)) + phase) < 0) {
+        slot.mesh.visible = false;
+        continue;
+      }
+      if (slot.wid !== wid) {
+        slot.mesh.geometry = this.#weaponGeos[wid - 1]!;
+        slot.wid = wid;
+      }
+      if (slot.up !== up) {
+        slot.mesh.material = up ? this.#wdropUpMat : this.#wdropMat;
+        slot.up = up;
+      }
+      const hy = dy + 0.62 + (this.#calm ? 0 : Math.sin(t * 2.8 + phase) * 0.08);
+      slot.mesh.position.set(dx, hy, dz);
+      slot.mesh.rotation.set(0.1, this.#calm ? phase : t * 1.35 + phase, 0.14);
+      slot.mesh.visible = true;
+      if (up) {
+        const pulse = this.#calm ? 0.5 : 0.5 + 0.5 * Math.sin(t * 4.5 + phase);
+        light(dx, hy, dz, 0.22, 1.85 - pulse * 1.35, 1.35 + pulse * 0.35, 0.35 + pulse * 1.55, 1);
+      } else {
+        light(dx, hy, dz, 0.16, 0.85, 1.2, 1.45, 1);
+      }
     }
     for (let a = 0; a < 2; a++) if (f[S.trapT + a]! > 0) { // la scarica riempie la stanza, da una parete all'altra
       const r = this.#trapRooms[a]!;

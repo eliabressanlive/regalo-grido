@@ -1,5 +1,5 @@
 // Messaggi binari ad alta frequenza. Quelli rari (ingresso, squadra, segnalazione) sono JSON su WebSocket.
-import { EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PLAYER_WORDS, S, ST, type Sim } from '../sim/sim.ts';
+import { EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, P, PLAYER_WORDS, S, ST, WD, WEAPON_DROP_WORDS, type Sim } from '../sim/sim.ts';
 
 export const MSG = { INPUT: 1, PING: 2, SNAP: 3, PONG: 4, EVENTS: 5 } as const;
 
@@ -12,8 +12,9 @@ export const PLAYER_BYTES = PLAYER_WORDS * 4;
 const OTHER_BYTES = 17;
 const ENEMY_BYTES = 10;
 const GRENADE_BYTES = 8;
+const WDROP_BYTES = 10;
 const SITE_BYTES = 80;
-export const SNAP_MAX = 20 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES;
+export const SNAP_MAX = 20 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES + 1 + MAX_WEAPON_DROPS * WDROP_BYTES;
 
 // Posizioni in 1/512 di metro (2 mm), da -20 a 108 m: copre la sede e la tormenta intorno.
 const q = (v: number) => Math.max(0, Math.min(65535, Math.round((v + 20) * 512)));
@@ -254,6 +255,26 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     n++;
   }
   v.setUint8(gCount, n);
+  const wCount = o++;
+  n = 0;
+  for (let k = 0; k < MAX_WEAPON_DROPS; k++) {
+    const wo = k * WEAPON_DROP_WORDS, ttl = sim.wdrops[wo + WD.ttl]!;
+    if (ttl <= 0) continue;
+    const wid = sim.wdropsU[wo + WD.weapon]! & 0x3f;
+    if (wid === 0) continue;
+    const fl = sim.wdropsU[wo + WD.floor]! & 1;
+    const up = sim.wdropsU[wo + WD.upgraded]! ? 1 : 0;
+    v.setUint8(o, wid | (fl << 6) | (up << 7));
+    v.setUint16(o + 1, q(sim.wdrops[wo + WD.x]!), true);
+    v.setUint16(o + 3, q(sim.wdrops[wo + WD.z]!), true);
+    v.setUint8(o + 5, Math.max(0, Math.min(255, Math.floor(sim.wdrops[wo + WD.y]! * 30 + 0.5))));
+    v.setUint8(o + 6, Math.max(1, Math.min(255, Math.ceil(ttl * 8))));
+    v.setUint8(o + 7, Math.min(255, sim.wdropsU[wo + WD.mag]!));
+    v.setUint16(o + 8, Math.min(65535, sim.wdropsU[wo + WD.reserve]!), true);
+    o += WDROP_BYTES;
+    n++;
+  }
+  v.setUint8(wCount, n);
   return o;
 }
 
@@ -350,6 +371,20 @@ export class SnapRing {
       this.gY[at] = uq(v.getUint16(o + 3, true));
       this.gZ[at] = uq(v.getUint16(o + 5, true));
       this.gFuse[at] = v.getUint8(o + 7) / 50;
+    }
+    sim.wdropsU.fill(0);
+    const wn = o < v.byteLength ? v.getUint8(o++) : 0;
+    for (let k = 0; k < wn && k < MAX_WEAPON_DROPS; k++, o += WDROP_BYTES) {
+      const wo = k * WEAPON_DROP_WORDS, meta = v.getUint8(o);
+      sim.wdrops[wo + WD.x] = uq(v.getUint16(o + 1, true));
+      sim.wdrops[wo + WD.z] = uq(v.getUint16(o + 3, true));
+      sim.wdrops[wo + WD.y] = v.getUint8(o + 5) / 30;
+      sim.wdrops[wo + WD.ttl] = v.getUint8(o + 6) / 8;
+      sim.wdropsU[wo + WD.floor] = (meta >>> 6) & 1;
+      sim.wdropsU[wo + WD.weapon] = meta & 0x3f;
+      sim.wdropsU[wo + WD.upgraded] = meta >>> 7;
+      sim.wdropsU[wo + WD.mag] = v.getUint8(o + 7);
+      sim.wdropsU[wo + WD.reserve] = v.getUint16(o + 8, true);
     }
   }
 }

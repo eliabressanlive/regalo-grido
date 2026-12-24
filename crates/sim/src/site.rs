@@ -28,6 +28,7 @@ pub mod what {
     pub const INVERTER: u32 = 11;
     pub const SNOC: u32 = 12;
     pub const SNOC_TAKE: u32 = 13;
+    pub const WEAPON_DROP: u32 = 14;
 }
 
 /// Tipi di `Point`.
@@ -223,8 +224,9 @@ fn upstairs(m: &Map) -> u32 {
 /// Sede com'è all'inizio di una partita.
 pub fn reset(w: &mut World) {
     let (gates, gift) = (w.site.gates, w.site.gift);
-    // SAFETY: `Site` contiene solo numeri: tutti zeri è un valore valido.
+    // SAFETY: `Site` e `WeaponDrop` contengono solo numeri: tutti zeri è un valore valido.
     w.site = unsafe { std::mem::zeroed() };
+    w.wdrops = unsafe { std::mem::zeroed() };
     w.trap_by = [u32::MAX; 3];
     w.trap_cd = [0.0; 3];
     if mode::is_dm(w.m.mode) {
@@ -354,7 +356,84 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             _ => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::TAKE, 0, REACH),
         }
     }
+    if dm {
+        for (k, d) in w.wdrops.iter().enumerate() {
+            if !can_take_weapon_drop(w, p, d) {
+                continue;
+            }
+            let (dx, dz) = (d.x - p.x, d.z - p.z);
+            let dist = dx.hypot(dz);
+            if (p.y - d.y).abs() > SAME || dist > REACH + 0.15 {
+                continue;
+            }
+            let ahead = (-dx * s - dz * c) / dist.max(0.05);
+            let score = dist - 0.7 * ahead.max(0.0);
+            if score < best.0 {
+                best = (score, what::WEAPON_DROP, k);
+            }
+        }
+    }
     (best.1, best.2)
+}
+
+fn can_take_weapon_drop(w: &World, p: &Player, d: &WeaponDrop) -> bool {
+    if d.ttl <= 0.0 || d.weapon == 0 || (d.weapon as usize) >= MAX_WEAPONS {
+        return false;
+    }
+    match p.weapon.iter().position(|x| *x == d.weapon) {
+        None => true,
+        Some(s) => {
+            if d.upgraded > p.upgraded[s] {
+                return true;
+            }
+            let wc = w.weapon_cfg(d.weapon, p.upgraded[s]);
+            p.mag[s] < wc.mag as u32 || p.reserve[s] < wc.reserve as u32
+        }
+    }
+}
+
+/// In Deathmatch / Deathmatch a squadre lascia cadere a terra l'arma impugnata dal giocatore eliminato
+/// (escludendo il Fusibile base non potenziato, con ripiego sull'altro slot), attiva per 30 secondi.
+pub fn drop_weapon(w: &mut World, victim: usize) {
+    if !mode::is_dm(w.m.mode) || w.m.authority == 0 || victim >= MAX_PLAYERS {
+        return;
+    }
+    let p = w.players[victim];
+    let cur = (p.slot as usize).min(1);
+    let eligible = |s: usize| {
+        let wid = p.weapon[s];
+        wid != 0 && (wid as usize) < MAX_WEAPONS && !(wid == 1 && p.upgraded[s] == 0)
+    };
+    let s = if eligible(cur) {
+        cur
+    } else if eligible(1 - cur) {
+        1 - cur
+    } else {
+        return;
+    };
+    let wid = p.weapon[s];
+    let up = p.upgraded[s];
+    let wc = w.weapon_cfg(wid, up);
+    let cap_mag = wc.mag as u32;
+    let cap_res = wc.reserve as u32;
+    let total = p.mag[s] + p.reserve[s];
+    let (mag, reserve) = if total < cap_mag {
+        (cap_mag, 0)
+    } else if p.mag[s] > 0 {
+        (p.mag[s].min(cap_mag), p.reserve[s].min(cap_res))
+    } else {
+        let m = p.reserve[s].min(cap_mag);
+        (m, (p.reserve[s] - m).min(cap_res))
+    };
+    let floor = floor_at(&w.map, p.x, p.z, p.floor);
+    let y = ground(&w.map, p.x, p.z, floor);
+    let slot = (0..MAX_WEAPON_DROPS).find(|&k| w.wdrops[k].ttl <= 0.0).unwrap_or_else(|| {
+        (0..MAX_WEAPON_DROPS)
+            .min_by(|&a, &b| w.wdrops[a].ttl.total_cmp(&w.wdrops[b].ttl))
+            .unwrap_or(0)
+    });
+    w.wdrops[slot] = WeaponDrop { x: p.x, y, z: p.z, ttl: WEAPON_DROP_TTL, floor, weapon: wid, upgraded: up, mag, reserve };
+    w.event(ev::WEAPON_DROP, victim as u32, wid | (up << 7), p.x, y + 0.5, p.z);
 }
 
 fn refuse(w: &mut World, i: usize, p: &Player, why: u32) {
@@ -540,6 +619,69 @@ pub fn activate(w: &mut World, i: usize, p: &mut Player) {
             give(w, p, id, 0, None);
             w.event(ev::TAKE, i as u32, id, p.x, p.y + 1.2, p.z);
             close_gift(w);
+        }
+        what::WEAPON_DROP => {
+            if !mode::is_dm(w.m.mode) || k >= MAX_WEAPON_DROPS {
+                return;
+            }
+            let d = w.wdrops[k];
+            if !can_take_weapon_drop(w, p, &d) {
+                return;
+            }
+            let wid = d.weapon;
+            let (final_up, ammo_only) = if let Some(s) = p.weapon.iter().position(|x| *x == wid) {
+                let was_up = p.upgraded[s];
+                let up = was_up.max(d.upgraded);
+                let wc = w.weapon_cfg(wid, up);
+                let cap_mag = wc.mag as u32;
+                let cap_res = wc.reserve as u32;
+                p.upgraded[s] = up;
+                let total_add = d.mag + d.reserve;
+                if cap_res == 0 {
+                    p.mag[s] = (p.mag[s] + total_add).min(cap_mag);
+                } else {
+                    let mut rem = total_add;
+                    if up > was_up {
+                        let to_mag = rem.min(cap_mag.saturating_sub(p.mag[s]));
+                        p.mag[s] += to_mag;
+                        rem -= to_mag;
+                    }
+                    let to_res = rem.min(cap_res.saturating_sub(p.reserve[s]));
+                    p.reserve[s] += to_res;
+                    rem -= to_res;
+                    if rem > 0 {
+                        let to_mag = rem.min(cap_mag.saturating_sub(p.mag[s]));
+                        p.mag[s] += to_mag;
+                    }
+                }
+                if up > was_up {
+                    p.slot = s as u32;
+                    p.swap = player::SWAP_SECS;
+                    p.reload = 0.0;
+                    p.burst = 0;
+                    p.charge = 0.0;
+                }
+                (up, (up == was_up) as u32)
+            } else {
+                let s = p.weapon.iter().position(|x| *x == 0).unwrap_or(p.slot as usize);
+                let wc = w.weapon_cfg(wid, d.upgraded);
+                p.weapon[s] = wid;
+                p.upgraded[s] = d.upgraded;
+                p.mag[s] = d.mag.min(wc.mag as u32);
+                p.reserve[s] = d.reserve.min(wc.reserve as u32);
+                p.slot = s as u32;
+                p.swap = player::SWAP_SECS;
+                p.reload = 0.0;
+                p.burst = 0;
+                p.charge = 0.0;
+                if wc.overheat > 0.0 || !(0..2).any(|j| p.weapon[j] != 0 && w.weapon_cfg(p.weapon[j], p.upgraded[j]).overheat > 0.0) {
+                    p.heat = 0.0;
+                    p.overheated = 0.0;
+                }
+                (d.upgraded, 0)
+            };
+            w.wdrops[k] = WeaponDrop { x: 0.0, y: 0.0, z: 0.0, ttl: 0.0, floor: 0, weapon: 0, upgraded: 0, mag: 0, reserve: 0 };
+            w.event(ev::WEAPON_TAKE, i as u32, wid | (final_up << 7) | (ammo_only << 8), d.x, d.y + 0.6, d.z);
         }
         _ => {}
     }
@@ -801,6 +943,15 @@ pub fn tick(w: &mut World) {
         }) {
             w.site.drops[k] = [0.0; 5];
             apply_drop(w, by, d[4] as u32, d[0], d[1], d[2]);
+        }
+    }
+    for d in &mut w.wdrops {
+        if d.ttl <= 0.0 {
+            continue;
+        }
+        d.ttl -= DT;
+        if d.ttl <= 0.0 {
+            *d = WeaponDrop { x: 0.0, y: 0.0, z: 0.0, ttl: 0.0, floor: 0, weapon: 0, upgraded: 0, mag: 0, reserve: 0 };
         }
     }
     for t in w.site.switch_t.iter_mut().chain(&mut w.site.trap_wait) {

@@ -470,6 +470,7 @@ pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f3
             vy + 1.0,
             vz,
         );
+        site::drop_weapon(w, victim);
         if let Some((rem, gx, gy, gz)) = dropped {
             grenade::spawn(w, victim, gx, gy, gz, 0.0, 1.0, 0.0, rem);
         }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import ndc from 'node-datachannel';
-import { BTN, EYE, LIFE, M, MAX_PLAYERS, MODE, P, PHASE, PLAYER_WORDS, Sim, TAU, TEAM_MAX } from '../packages/sim/sim.ts';
+import { BTN, EYE, LIFE, M, MAX_PLAYERS, MAX_WEAPON_DROPS, MODE, P, PHASE, PLAYER_WORDS, Sim, TAU, TEAM_MAX, WD, WEAPON_DROP_WORDS } from '../packages/sim/sim.ts';
 import { POINT } from '../packages/sim/mappa.ts';
 import { type ServerJson } from '../packages/proto/proto.ts';
 import { loadConfig } from '../packages/server/config.ts';
@@ -79,6 +79,7 @@ console.log('1) Regole Deathmatch a squadre nel core WASM (5v5)');
   sim.command(0, BTN.FIRE, 0, Math.round((-Math.atan2(EYE - 1.1, 3) / TAU) * 65536), sim.match[M.tick]! * 16);
   sim.x.step_player(0);
   assert.equal(sim.playersU[5 * PLAYER_WORDS + P.alive], LIFE.DEAD);
+  assert.ok(Array.from({ length: MAX_WEAPON_DROPS }, (_, k) => sim.wdrops[k * WEAPON_DROP_WORDS + WD.ttl]!).some((t) => t > 29), 'in TDM la vittima lascia cadere la propria arma a terra per 30 s');
   assert.equal(sim.match[M.teamScore], 1, 'Squadra Rossa sale a 1 punto');
   assert.equal(sim.match[M.teamScore + 1], 0, 'Squadra Blu resta a 0');
   sim.x.leave(0); // l'uccisore esce dalla stanza

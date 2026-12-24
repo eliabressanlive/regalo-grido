@@ -29,6 +29,8 @@ pub const MAX_GATES: usize = 32;
 pub const MAX_POINTS: usize = 32;
 pub const MAX_GIFTS: usize = 20;
 pub const MAX_DROPS: usize = 4;
+pub const MAX_WEAPON_DROPS: usize = 16;
+pub const WEAPON_DROP_TTL: f32 = 30.0;
 pub const MAX_GRENADES: usize = 8;
 /// Altezza di un piano.
 pub const FLOOR: f32 = 4.0;
@@ -166,6 +168,8 @@ pub mod ev {
     pub const SNOC_TAKE: u32 = 38; // a giocatore, b arma: ritirata o restituita potenziata
     pub const OVERHEAT: u32 = 39; // a giocatore, b arma
     pub const RESPAWN: u32 = 40; // a giocatore: rinascita in Deathmatch
+    pub const WEAPON_DROP: u32 = 41; // a vittima, b arma | (potenziata << 7)
+    pub const WEAPON_TAKE: u32 = 42; // a raccoglitore, b arma | (potenziata << 7) | (solo_munizioni << 8)
 }
 
 #[repr(C)]
@@ -780,6 +784,21 @@ pub struct Grenade {
     pub radius: f32,
 }
 
+/// Arma caduta a terra alla morte di un giocatore in Deathmatch / Deathmatch a squadre.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WeaponDrop {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub ttl: f32,
+    pub floor: u32,
+    pub weapon: u32,
+    pub upgraded: u32,
+    pub mag: u32,
+    pub reserve: u32,
+}
+
 #[repr(C)]
 pub struct World {
     pub cfg: Cfg,
@@ -808,6 +827,7 @@ pub struct World {
     /// Chi ha attivato ciascuna trappola (immune alla propria trappola, riceve i punti) e timer dei danni periodici.
     pub trap_by: [u32; 3],
     pub trap_cd: [f32; 3],
+    pub wdrops: [WeaponDrop; MAX_WEAPON_DROPS],
     pub anim: anim::Anim,
     pub nav: nav::Nav,
 }
@@ -856,7 +876,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 78] = [
+    const O: [usize; 79] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -934,6 +954,7 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, pview.alive),
         offset_of!(World, pview.crouch),
         offset_of!(World, anim.pthrow),
+        offset_of!(World, wdrops),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)
@@ -1077,6 +1098,13 @@ pub extern "C" fn state_hash() -> u32 {
     for d in &w.site.drops {
         if d[3] > 0.0 {
             d.iter().for_each(|v| mix(v.to_bits()));
+        }
+    }
+    for d in &w.wdrops {
+        if d.ttl > 0.0 {
+            [d.x.to_bits(), d.y.to_bits(), d.z.to_bits(), d.ttl.to_bits(), d.floor, d.weapon, d.upgraded, d.mag, d.reserve]
+                .iter()
+                .for_each(|v| mix(*v));
         }
     }
     h
@@ -1512,5 +1540,97 @@ pub(crate) mod tests {
         w.pview = cur;
         assert!(ray::player(&w.pview, 1, [15.0, 1.62, 18.0], [0.0, 0.0, -1.0]).is_none(), "colpo a quota testa in piedi passa sopra chi è accovacciato");
         assert!(matches!(ray::player(&w.pview, 1, [15.0, 1.06, 18.0], [0.0, 0.0, -1.0]), Some((_, true))), "colpo a 1,06 m colpisce in testa chi è accovacciato");
+    }
+
+    #[test]
+    fn dm_and_tdm_weapon_drops_on_death_pickup_upgrade_ammo_and_30s_ttl() {
+        let mut w = test_world();
+        w.m.mode = mode::TEAM_DEATHMATCH;
+        enemy::join(&mut w, 0);
+        enemy::join(&mut w, 1);
+        enemy::join(&mut w, 2);
+        w.players[0].team = 0;
+        w.players[1].team = 0;
+        w.players[2].team = 1;
+        enemy::start_match(&mut w, 321);
+
+        // 1) Giocatore 2 (Blu) muore impugnando Schiaccianoci potenziato con munizioni residue (3/40).
+        (w.players[2].x, w.players[2].z, w.players[2].y, w.players[2].floor) = (15.0, 15.0, 0.0, 0);
+        w.players[2].weapon = [2, 1];
+        w.players[2].upgraded = [1, 0];
+        w.players[2].mag = [3, 10];
+        w.players[2].reserve = [40, 90];
+        w.players[2].slot = 0;
+        w.event_n = 0;
+        assert!(enemy::hurt_player(&mut w, 0, 2, 200.0, false, 3, 15.0, 18.0));
+        assert_eq!(w.players[2].alive, life::DEAD);
+        let d = w.wdrops[0];
+        assert_eq!((d.weapon, d.upgraded, d.mag, d.reserve), (2, 1, 3, 40));
+        assert!((d.ttl - WEAPON_DROP_TTL).abs() < 0.01, "attiva per 30 secondi");
+        assert!(w.events[..w.event_n as usize].iter().any(|e| e.kind == ev::WEAPON_DROP && e.a == 2 && e.b == (2 | 128)));
+
+        // Giocatore 0 (Rossa) con Abete + Fusibile guarda l'arma e preme F: sostituisce lo slot attivo con lo Schiaccianoci potenziato!
+        w.players[0].weapon = [3, 1];
+        w.players[0].upgraded = [0, 0];
+        w.players[0].slot = 0;
+        (w.players[0].x, w.players[0].z, w.players[0].y, w.players[0].floor, w.players[0].prev) = (15.0, 15.8, 0.0, 0, 0);
+        assert_eq!(site::target(&w, &w.players[0]), (site::what::WEAPON_DROP, 0));
+        w.event_n = 0;
+        w.cmd[0] = Cmd { buttons: btn::USE, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        assert_eq!((w.players[0].weapon[0], w.players[0].upgraded[0], w.players[0].mag[0], w.players[0].reserve[0]), (2, 1, 3, 40));
+        assert_eq!(w.wdrops[0].ttl, 0.0, "rimossa da terra dopo la raccolta");
+        assert!(w.events[..w.event_n as usize].iter().any(|e| e.kind == ev::WEAPON_TAKE && e.a == 0 && e.b == (2 | 128)));
+
+        // 2) Se la vittima impugnava il Fusibile base, cade l'arma nell'altro slot; se era a secco garantisce almeno 1 caricatore.
+        w.players[1].alive = life::UP;
+        w.players[1].hp = 100.0;
+        (w.players[1].x, w.players[1].z, w.players[1].y, w.players[1].floor) = (16.0, 15.0, 0.0, 0);
+        w.players[1].weapon = [4, 1]; // Sonaglio (mag 32) + Fusibile base
+        w.players[1].upgraded = [0, 0];
+        w.players[1].mag = [2, 10];
+        w.players[1].reserve = [5, 90]; // totale 7 < 32 -> deve garantire 32/0
+        w.players[1].slot = 1; // impugna Fusibile base!
+        assert!(enemy::hurt_player(&mut w, 2, 1, 200.0, false, 3, 16.0, 18.0));
+        assert_eq!((w.wdrops[0].weapon, w.wdrops[0].upgraded, w.wdrops[0].mag, w.wdrops[0].reserve), (4, 0, 32, 0));
+
+        // Un compagno di squadra (giocatore 0, stessa squadra Rossa di 1) che ha già Sonaglio non pieno raccoglie le munizioni!
+        w.players[0].weapon = [4, 1];
+        w.players[0].upgraded = [0, 0];
+        w.players[0].mag = [32, 10];
+        w.players[0].reserve = [100, 90];
+        (w.players[0].x, w.players[0].z, w.players[0].prev) = (16.0, 15.8, 0);
+        w.cmd[0] = Cmd { buttons: btn::USE, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        assert_eq!(w.players[0].reserve[0], 132, "munizioni aggiunte al proprio Sonaglio");
+        assert_eq!(w.wdrops[0].ttl, 0.0);
+
+        // 3) Se la vittima aveva SOLO il Fusibile base non potenziato, non cade nulla; se era potenziato (Cortocircuito) invece cade!
+        w.players[1].alive = life::UP;
+        w.players[1].hp = 100.0;
+        w.players[1].weapon = [1, 0];
+        w.players[1].upgraded = [0, 0];
+        w.players[1].slot = 0;
+        assert!(enemy::hurt_player(&mut w, 2, 1, 200.0, false, 3, 16.0, 18.0));
+        assert!(w.wdrops.iter().all(|d| d.ttl <= 0.0), "Fusibile base non cade");
+
+        w.players[1].alive = life::UP;
+        w.players[1].hp = 100.0;
+        w.players[1].weapon = [1, 0];
+        w.players[1].upgraded = [1, 0]; // Cortocircuito potenziato
+        w.players[1].mag = [12, 0];
+        w.players[1].reserve = [50, 0];
+        assert!(enemy::hurt_player(&mut w, 2, 1, 200.0, false, 3, 16.0, 18.0));
+        assert_eq!((w.wdrops[0].weapon, w.wdrops[0].upgraded, w.wdrops[0].mag, w.wdrops[0].reserve), (1, 1, 12, 50));
+
+        // 4) Dopo 30 secondi l'arma sparisce automaticamente.
+        for _ in 0..(29 * 60) {
+            site::tick(&mut w);
+        }
+        assert!(w.wdrops[0].ttl > 0.5 && w.wdrops[0].ttl < 1.5, "ancora attiva a 29 s");
+        for _ in 0..90 {
+            site::tick(&mut w);
+        }
+        assert_eq!(w.wdrops[0].ttl, 0.0, "sparita dopo 30 s");
     }
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import ndc from 'node-datachannel';
-import { BTN, EV, EVENT_WORDS, EYE, LIFE, M, MODE, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS, TAU, USE } from '../packages/sim/sim.ts';
+import { BTN, EV, EVENT_WORDS, EYE, LIFE, M, MAX_WEAPON_DROPS, MODE, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS, TAU, USE, WD, WEAPON_DROP_WORDS } from '../packages/sim/sim.ts';
 import { FLOOR_H, POINT } from '../packages/sim/mappa.ts';
 import { roomCapacity, type ServerJson } from '../packages/proto/proto.ts';
 import { loadConfig } from '../packages/server/config.ts';
@@ -113,6 +113,12 @@ console.log('1) Regole Deathmatch nel core WASM (mappa reale)');
   assert.equal(sim.playersU[b1 + P.alive], LIFE.DEAD, 'morte istantanea senza stato a terra');
   assert.equal(sim.playersU[b0 + P.score], 1, 'uccisore guadagna 1 punto');
   assert.equal(sim.playersU[b0 + P.kwh], 440, '20 + 20 colpi + 400 headshot = 440 Wh');
+  const droppedIdx = Array.from({ length: MAX_WEAPON_DROPS }, (_, k) => k).find((k) => sim.wdrops[k * WEAPON_DROP_WORDS + WD.ttl]! > 0);
+  assert.ok(droppedIdx !== undefined, 'la vittima lascia cadere la propria arma a terra');
+  const dBase = droppedIdx! * WEAPON_DROP_WORDS;
+  assert.ok(sim.wdrops[dBase + WD.ttl]! > 29, 'arma a terra attiva per 30 s');
+  const droppedW = sim.wdropsU[dBase + WD.weapon]!;
+  assert.notEqual(droppedW, 1, 'non lascia cadere il Fusibile base non potenziato');
 
   for (let t = 0; t < 185; t++) sim.x.tick();
   assert.equal(sim.playersU[b1 + P.alive], LIFE.UP, 'respawn dopo 3 s');
@@ -120,6 +126,79 @@ console.log('1) Regole Deathmatch nel core WASM (mappa reale)');
   assert.equal(sim.playersU[b1 + P.score], 2, 'i punti restano dopo la morte');
   assert.equal(sim.playersU[b1 + P.weapon + 1], 1, 'al respawn secondaria sempre pistola');
   ok('PvP headshot, +1 punto, +energia, morte istantanea, respawn in 3 s e reset inventario/energia');
+
+  // Test completo caduta e raccolta armi: potenziata SNOCUTRICE, munizioni residue/minimo 1 caricatore, fallback da Fusibile, raccolta con F, despawn 30 s
+  const bodyPitch = Math.round((-Math.atan2(EYE - 1.1, 3) / TAU) * 65536);
+  sim.x.start_match(101);
+  sim.players[b0 + P.x] = tx - 2; sim.players[b0 + P.z] = tz + 4; sim.players[b0 + P.y] = 0; sim.playersU[b0 + P.floor] = 0;
+  sim.players[b1 + P.x] = tx - 2; sim.players[b1 + P.z] = tz + 1; sim.players[b1 + P.y] = 0; sim.playersU[b1 + P.floor] = 0;
+  sim.playersU[b0 + P.weapon] = 3; sim.playersU[b0 + P.weapon + 1] = 1; sim.playersU[b0 + P.mag] = 8; sim.playersU[b0 + P.slot] = 0;
+  // Vittima 1 ha Schiaccianoci potenziato (Spaccaghiaccio, mag 4, reserve 96) con 3/40 residui
+  sim.playersU[b1 + P.weapon] = 2; sim.playersU[b1 + P.weapon + 1] = 1;
+  sim.playersU[b1 + P.upgraded] = 1; sim.playersU[b1 + P.upgraded + 1] = 0;
+  sim.playersU[b1 + P.mag] = 3; sim.playersU[b1 + P.reserve] = 40; sim.playersU[b1 + P.slot] = 0;
+  sim.players[b1 + P.hp] = 20;
+  sim.x.tick(); sim.x.tick();
+  sim.players[b0 + P.cooldown] = 0; sim.players[b0 + P.swap] = 0; sim.playersU[b0 + P.prev] = 0;
+  sim.command(0, BTN.FIRE, 0, bodyPitch, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.playersU[b1 + P.alive], LIFE.DEAD);
+  assert.equal(sim.wdropsU[WD.weapon], 2, 'cade lo Schiaccianoci');
+  assert.equal(sim.wdropsU[WD.upgraded], 1, 'mantiene il potenziamento SNOCUTRICE');
+  assert.equal(sim.wdropsU[WD.mag], 3, 'mantiene il caricatore residuo');
+  assert.equal(sim.wdropsU[WD.reserve], 40, 'mantiene la riserva residua');
+  assert.ok(sim.wdrops[WD.ttl]! > 29.9 && sim.wdrops[WD.ttl]! <= 30.0, 'durata iniziale 30 s');
+
+  // Giocatore 0 si avvicina e raccoglie con F: sostituisce lo slot attivo con lo Spaccaghiaccio!
+  sim.players[b0 + P.x] = tx - 2; sim.players[b0 + P.z] = tz + 1.8; sim.playersU[b0 + P.prev] = 0;
+  assert.deepEqual(sim.target(0), [USE.WEAPON_DROP, 0], 'target() seleziona l\'arma a terra');
+  sim.command(0, BTN.USE, 0, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.playersU[b0 + P.weapon], 2, 'raccoglie lo Schiaccianoci nello slot attivo');
+  assert.equal(sim.playersU[b0 + P.upgraded], 1, 'riceve lo stato potenziato SNOCUTRICE');
+  assert.equal(sim.playersU[b0 + P.mag], 3);
+  assert.equal(sim.playersU[b0 + P.reserve], 40);
+  assert.equal(sim.wdrops[WD.ttl], 0, 'arma rimossa da terra dopo la raccolta');
+
+  // Fallback da Fusibile base + minimo 1 caricatore garantito se vittima quasi a secco + ricarica munizioni se già posseduta
+  for (let t = 0; t < 185; t++) sim.x.tick(); // 1 rinasce
+  sim.players[b0 + P.x] = tx - 2; sim.players[b0 + P.z] = tz + 4; sim.players[b0 + P.y] = 0; sim.playersU[b0 + P.floor] = 0;
+  sim.players[b1 + P.x] = tx - 2; sim.players[b1 + P.z] = tz + 1; sim.players[b1 + P.y] = 0; sim.playersU[b1 + P.floor] = 0;
+  sim.playersU[b0 + P.weapon] = 4; sim.playersU[b0 + P.upgraded] = 0; sim.playersU[b0 + P.mag] = 32; sim.playersU[b0 + P.reserve] = 100; sim.playersU[b0 + P.slot] = 0;
+  sim.playersU[b1 + P.weapon] = 4; sim.playersU[b1 + P.weapon + 1] = 1; sim.playersU[b1 + P.upgraded] = 0; sim.playersU[b1 + P.upgraded + 1] = 0;
+  sim.playersU[b1 + P.mag] = 2; sim.playersU[b1 + P.reserve] = 5; // 7 < 32 -> garantito 32/0
+  sim.playersU[b1 + P.slot] = 1; // impugna Fusibile base -> deve cadere Sonaglio dall'altro slot!
+  sim.players[b1 + P.hp] = 10;
+  sim.x.tick(); sim.x.tick();
+  sim.players[b0 + P.cooldown] = 0; sim.players[b0 + P.swap] = 0; sim.players[b0 + P.bloom] = 0; sim.playersU[b0 + P.prev] = 0;
+  sim.command(0, BTN.FIRE, 0, bodyPitch, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.playersU[b1 + P.alive], LIFE.DEAD);
+  assert.equal(sim.wdropsU[WD.weapon], 4, 'ripiega sull\'altro slot se impugnava Fusibile base');
+  assert.equal(sim.wdropsU[WD.mag], 32, 'garantito almeno 1 caricatore pieno');
+  assert.equal(sim.wdropsU[WD.reserve], 0);
+  sim.players[b0 + P.x] = tx - 2; sim.players[b0 + P.z] = tz + 1.8; sim.playersU[b0 + P.prev] = 0;
+  sim.command(0, BTN.USE, 0, 0, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.playersU[b0 + P.reserve], 132, 'se possiedi già l\'arma ricarica le munizioni');
+  assert.equal(sim.wdrops[WD.ttl], 0);
+
+  // Despawn dopo 30 secondi se nessuno la raccoglie
+  for (let t = 0; t < 185; t++) sim.x.tick();
+  sim.players[b0 + P.x] = tx - 2; sim.players[b0 + P.z] = tz + 4; sim.players[b0 + P.y] = 0; sim.playersU[b0 + P.floor] = 0;
+  sim.players[b1 + P.x] = tx - 2; sim.players[b1 + P.z] = tz + 1; sim.players[b1 + P.y] = 0; sim.playersU[b1 + P.floor] = 0;
+  sim.playersU[b1 + P.weapon] = 3; sim.playersU[b1 + P.slot] = 0; sim.players[b1 + P.hp] = 10;
+  sim.x.tick(); sim.x.tick();
+  sim.players[b0 + P.cooldown] = 0; sim.players[b0 + P.swap] = 0; sim.players[b0 + P.bloom] = 0; sim.playersU[b0 + P.prev] = 0;
+  sim.command(0, BTN.FIRE, 0, bodyPitch, sim.match[M.tick]! * 16);
+  sim.x.step_player(0);
+  assert.equal(sim.playersU[b1 + P.alive], LIFE.DEAD);
+  assert.ok(sim.wdrops[WD.ttl]! > 29.5);
+  for (let t = 0; t < 29 * 60; t++) sim.x.tick();
+  assert.ok(sim.wdrops[WD.ttl]! > 0.5 && sim.wdrops[WD.ttl]! < 1.5, 'ancora attiva a 29 s');
+  for (let t = 0; t < 90; t++) sim.x.tick();
+  assert.equal(sim.wdrops[WD.ttl], 0, 'sparisce automaticamente dopo 30 s');
+  ok('armi cadute alla morte: SNOCUTRICE, munizioni residue/minimo 1 caricatore, fallback da Fusibile, raccolta con F e despawn 30 s');
 
   // Trappola Albero (T12) rallenta e danneggia avversario, attivatore immune; Tapparella chiude varco
   const treeTrap = sim.map.points.find((q) => q.kind === POINT.trappola && q.arg === 1)!;
@@ -319,6 +398,7 @@ try {
   const respawnVis = await e.js('!document.querySelector("#dm-respawn").hidden');
   assert.equal(sc1.punti, 1, 'Alpha ha 1 punto dopo l\'uccisione');
   assert.ok(sc1.kwh >= 320, `Alpha ha guadagnato energia: ${sc1.kwh}`);
+  assert.ok(sc1.armiATerra >= 1, `Alpha vede l'arma caduta di Beta nello snapshot: ${sc1.armiATerra}`);
   assert.equal(se1.vita, LIFE.DEAD, 'Beta è eliminato');
   assert.ok(feedItems >= 1, 'Kill feed visibile');
   assert.ok(respawnVis, 'schermata di respawn visibile per Beta');
