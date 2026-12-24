@@ -711,7 +711,9 @@ fn rack(w: &mut World, i: usize, p: &mut Player, k: usize) {
     if full {
         return;
     }
-    if !pay(w, i, p, if owned.is_some() { wc.ammo_cost } else { wc.cost } as u32) {
+    let base = if owned.is_some() { wc.ammo_cost } else { wc.cost };
+    let price = if mode::is_dm(w.m.mode) { (base * w.cfg.dm_rack_price).round() } else { base };
+    if !pay(w, i, p, price as u32) {
         return;
     }
     match owned {
@@ -1539,6 +1541,26 @@ mod tests {
         w.players[0].badges = [0; 3];
         enemy::tick(&mut w);
         assert_eq!(w.players[0].hp, 100.0);
+    }
+
+    #[test]
+    fn racks_cost_less_in_both_deathmatches() {
+        for (m, gun, ammo) in [(mode::BRINATI, 500, 150), (mode::DEATHMATCH, 250, 75), (mode::TEAM_DEATHMATCH, 250, 75)] {
+            let mut w = two_floors();
+            w.m.mode = m;
+            w.map.racks[0] = Rack { x: 12.0, z: 19.8, floor: 0, weapon: 2, dm_only: 0 };
+            w.map.racks[1] = Rack { x: 14.0, z: 19.8, floor: 0, weapon: 1, dm_only: 0 };
+            w.map.n_racks = 2;
+            let mut p = w.players[0];
+            (p.weapon, p.upgraded, p.reserve, p.kwh) = ([1, 0], [0, 0], [0, 0], gun - 1);
+            rack(&mut w, 0, &mut p, 0);
+            assert_eq!((p.weapon[1], p.kwh), (0, gun - 1), "modalità {m}: un Wh in meno non basta");
+            p.kwh = gun + ammo;
+            rack(&mut w, 0, &mut p, 0);
+            assert_eq!((p.weapon[1], p.kwh), (2, ammo), "modalità {m}: arma");
+            rack(&mut w, 0, &mut p, 1);
+            assert_eq!((p.reserve[0], p.kwh), (90, 0), "modalità {m}: munizioni");
+        }
     }
 
     #[test]

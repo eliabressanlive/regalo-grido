@@ -99,7 +99,7 @@ const CFG = {
     'richiamoLuce', 'camminoMassimo', 'trappola', 'attesaTrappola', 'durataLuminarie', 'durataAlbero', 'durataTapparella', 'velocitaRallentato',
     'badgeSicurezza', 'badgeStraordinari', 'badgeSalute', 'rialzoRapido', 'ricaricaRapida', 'snocutrice', 'tempoSnocutrice', 'attesaSnocutrice'],
   granate: ['iniziali', 'massime', 'perOndata', 'costo', 'miccia', 'velocita', 'raggio', 'danno', 'raggioGiocatore', 'dannoGiocatore', 'tempoLancio'],
-  deathmatch: ['durata', 'respawn', 'kColpo', 'kUccisione', 'kTesta', 'dannoTorcia', 'dannoGranata', 'raggioGranata', 'dannoTrappola', 'rallentamentoTrappola'],
+  deathmatch: ['durata', 'respawn', 'kColpo', 'kUccisione', 'kTesta', 'dannoTorcia', 'dannoGranata', 'raggioGranata', 'dannoTrappola', 'rallentamentoTrappola', 'prezzoArmi'],
 } as const;
 /** Le stesse voci in fila, com'è fatta `Cfg` nel core. */
 const CFG_AT = Object.entries(CFG).flatMap(([part, keys]) => keys.map((k) => `${part}.${k}`));
@@ -323,6 +323,12 @@ export class Sim {
   weaponCfg(id: number, upgraded: number): WeaponStats | undefined {
     if (id < 1 || id > this.weapons.length) return undefined;
     return upgraded ? this.weaponsUp[id - 1] : this.weapons[id - 1];
+  }
+
+  /** Quanto si paga un'arma alla rastrelliera, o le sue munizioni: nei due Deathmatch meno che in Brinati. */
+  rackPrice(w: WeaponStats, ammo: boolean, dm = isDmModeId(this.match[M.mode]!)): number {
+    const full = ammo ? w.costoMunizioni : w.costo;
+    return dm ? Math.round(full * this.#cfg.gioco.deathmatch.prezzoArmi) : full;
   }
 
   /** Scrive un comando. `yaw` e `pitch` sono già interi, `view` è l'istante mostrato (tick × 16). */

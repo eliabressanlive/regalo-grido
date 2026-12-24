@@ -15,6 +15,7 @@ import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Music } from './musica.ts';
 import { Net } from './net.ts';
+import { Radar } from './radar.ts';
 import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
@@ -52,10 +53,12 @@ if (visita) sim.x.sync_site(sim.site[S.gates]!, 0xffffffff); // il pacco va trov
 const sound = new Sound(sim, clips!);
 art = clips = site = brinati = skinsArt = null;
 hands.onCue = (name, vol, rate) => sound.flat(name, vol, rate);
-const hud = new Hud();
+const hud = new Hud(), radar = new Radar($<HTMLCanvasElement>('radar-tela'), sim);
 let roomMode: GameMode = 'brinati';
 const isDm = () => isDmMode(roomMode);
 const isTdm = () => roomMode === 'team_deathmatch';
+/** Dalla mia parte: in Brinati tutti, a squadre la mia, in Free for All nessuno. */
+const isAlly = (i: number) => !isDm() || (isTdm() && playerTeams[i] === myTeam);
 const TEAM_LABEL_COLORS = ['#ff8e97', '#7ec6ff'] as const;
 const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squadre' : m === 'deathmatch' ? 'Free for All' : 'Brinati');
 
@@ -1606,6 +1609,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.SHOT: {
       const wid = b & 0x7f, up = (b & 0x80) !== 0;
       if (!mine && wid > 0) {
+        if (!isAlly(a)) radar.shot(a, x, y - EYE, z);
         const sid = config.armi[wid - 1]!.id;
         sound.at(sid, x, y, z, sid === 'tagliabete' ? 0.52 : 0.6, up ? vary * 1.08 : vary);
         if (up) sound.at('sparo_potenziato', x, y, z, sid === 'tagliabete' ? 0.2 : 0.4, vary);
@@ -1689,6 +1693,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       hud.note(b === 255 ? 'La batteria tampone ti ha rimesso in piedi' : b === me ? `Hai rialzato ${mateName(a)}` : mine ? `${mateName(b)} ti ha rialzato` : `${mateName(b)} ha rialzato ${mateName(a)}`, 3);
       break;
     case EV.DEAD:
+      radar.gone(a);
       if (isDm()) {
         const killer = b & 0xff, src = (b >>> 8) & 0xff, head = ((b >>> 16) & 1) !== 0;
         const clip = `cade_${playerSkins[a] ?? 'sandro'}`;
@@ -1973,7 +1978,7 @@ function useText(): string {
       const up = has >= 0 ? pu[base + P.upgraded + has]! : 0;
       const w = sim.weaponCfg(id, up)!;
       const needsAmmo = has >= 0 && (w.riserva === 0 ? pu[base + P.mag + has]! < w.caricatore : pu[base + P.reserve + has]! < w.riserva);
-      return has < 0 ? `${uk}: ${w.nome}, ${energia(w.costo)}` : needsAmmo ? `${uk}: munizioni${up ? ' potenziate' : ''}, ${energia(w.costoMunizioni)}` : '';
+      return has < 0 ? `${uk}: ${w.nome}, ${energia(sim.rackPrice(w, false))}` : needsAmmo ? `${uk}: munizioni${up ? ' potenziate' : ''}, ${energia(sim.rackPrice(w, true))}` : '';
     }
     case USE.GATE: {
       const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
@@ -2317,7 +2322,7 @@ function startKillcam(clip: KillcamClip, summary: Summary): void {
   kc.fakePf.fill(0);
   kc.fakePu.fill(0);
   document.exitPointerLock();
-  for (const id of ['pausa', 'fine', 'console', 'dm-respawn', 'azione', 'terra', 'annuncio', 'direzione']) hud.show(id, false);
+  for (const id of ['pausa', 'fine', 'console', 'dm-respawn', 'azione', 'terra', 'annuncio', 'direzione', 'radar']) hud.show(id, false);
   hud.clearWaveScare();
   hud.show('gioco', true);
   $('killcam').hidden = false;
@@ -2742,6 +2747,8 @@ function frame(now: number): void {
     if (!isDm()) groans(s);
     musicBox(s, x, feet, z);
     refreshHud();
+    hud.show('radar', !visita);
+    if (!visita) radar.draw(x, feet, z, look, isAlly);
     if (!visita && !isDm()) placeCalls(x, z);
     hud.tick(s);
     if (net && now > nextPing) { nextPing = now + 500; ping.setFloat64(1, performance.now(), true); net.send(pingBytes); }

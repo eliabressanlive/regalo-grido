@@ -32,6 +32,16 @@ La partita parte quando entra il primo giocatore. Per girare tutta la sede senza
 
 **Se cade la rete:** il gioco riprova da solo e il posto resta riservato per 60 secondi. Ricaricando la pagina basta premere «Rientra».
 
+## Radar
+
+In alto a sinistra, in tutte le modalità. Gira con lo sguardo e ha gli anelli a 5, 10 e 15 metri.
+
+- **Verde:** compagni entro 15 metri. In Free for All non ce ne sono.
+- **Rosso:** avversari che sparano, segnati per quasi 2 secondi dove hanno sparato. Oltre i 15 metri resta solo la direzione, sul bordo. I Brinati non sparano e non compaiono.
+- **Oro:** la cassa (il Pacco di Natale). Oltre i 15 metri sta sul bordo, nella sua direzione.
+
+Una freccia al posto del tondo indica l'altro piano: in su se è di sopra, in giù se è di sotto.
+
 ## Musica
 
 In tutte le modalità suona «Carol of the Meows» dei Guster, dal player ufficiale di YouTube. La sezione dedicata alla musica compare solo nel menu di pausa (Esc) — in partita resta nascosta mentre la musica continua in sottofondo — e le preferenze restano salvate nel browser:
@@ -66,6 +76,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, ene
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
 | `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita, pacco, console amministratore |
 | `npm run test:deathmatch`, `npm run test:tdm` | Regole delle due modalità Deathmatch, nel core e con Chrome ed Edge |
+| `npm run test:radar` | Radar nelle tre modalità, letto dai colori disegnati, e prezzi delle rastrelliere, con Chrome ed Edge |
 | `npm run test:accovacciamento` | Accovacciata e scivolata: velocità, mira, colpi, comandi, due browser |
 | `npm run test:ombre` | Ombre sui vetri e luce, misurate su immagini vere |
 | `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |

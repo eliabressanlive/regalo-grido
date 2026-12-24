@@ -299,7 +299,7 @@ export class Hud {
     this.#hitT = this.#noteT = this.#hurtT = 0;
     this.clearWaveScare();
     delete $('centro').dataset.colpo;
-    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'tdm-barra', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'calore', 'batteria', 'perso', 'fine-tdm-scontro', 'fine-tdm-griglia', 'fine-attesa-host']) $(id).hidden = true;
+    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'tdm-barra', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'calore', 'batteria', 'perso', 'fine-tdm-scontro', 'fine-tdm-griglia', 'fine-attesa-host', 'radar']) $(id).hidden = true;
     $('fine').classList.remove('dm', 'tdm');
     $('fine-tabella-wrap').hidden = false;
     $('fine-tdm-scontro').replaceChildren();

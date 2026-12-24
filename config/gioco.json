@@ -125,6 +125,7 @@
     "dannoGranata": 110,
     "raggioGranata": 4.5,
     "dannoTrappola": 32,
-    "rallentamentoTrappola": 0.55
+    "rallentamentoTrappola": 0.55,
+    "prezzoArmi": 0.5
   }
 }

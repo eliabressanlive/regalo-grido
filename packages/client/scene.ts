@@ -524,7 +524,10 @@ export class View {
       this.scene.add(m);
       this.#rackGuns.push({ mesh: m, room: r.room, u: look.uniforms, ...(r.dmOnly ? { dmOnly: true } : {}) });
       const w = cfg.armi.find((k) => k.id === r.arma)!;
-      map.signs.push({ text: `${w.nome}  ${w.costo ? energia(w.costo) : `munizioni ${energia(w.costoMunizioni)}`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17, ...(r.dmOnly ? { dmOnly: true } : {}) });
+      for (const dm of r.dmOnly ? [true] : [false, true]) {
+        const price = energia(sim.rackPrice(w, !w.costo, dm));
+        map.signs.push({ text: `${w.nome}  ${w.costo ? price : `munizioni ${price}`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17, brinatiOnly: !dm, dmOnly: dm });
+      }
     }
     const shown = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1 }, uWarm: { value: 0.5 } });
     this.#snocMat = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1.1 }, uWarm: { value: 0.6 }, uGlow: { value: 1.8 } });

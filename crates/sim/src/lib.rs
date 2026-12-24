@@ -294,6 +294,8 @@ pub struct Cfg {
     pub dm_grenade_radius: f32,
     pub dm_trap_dps: f32,
     pub dm_trap_slow: f32,
+    /// Quanto si paga alle rastrelliere, armi e munizioni, rispetto a Brinati.
+    pub dm_rack_price: f32,
 }
 
 #[repr(C)]
@@ -1136,7 +1138,7 @@ pub(crate) mod tests {
             grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
             grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,
             dm_duration: 300.0, dm_respawn: 3.0, dm_k_hit: 20.0, dm_k_kill: 300.0, dm_k_head: 400.0,
-            dm_melee_dmg: 50.0, dm_grenade_dmg: 110.0, dm_grenade_radius: 4.5, dm_trap_dps: 32.0, dm_trap_slow: 0.55,
+            dm_melee_dmg: 50.0, dm_grenade_dmg: 110.0, dm_grenade_radius: 4.5, dm_trap_dps: 32.0, dm_trap_slow: 0.55, dm_rack_price: 0.5,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,

@@ -1,5 +1,13 @@
 # Stato
 
+## Radar e armi a metà prezzo (24/12/2026)
+
+In alto a sinistra c'è un radar, in tutte le modalità: compagni in verde, avversari che sparano in rosso, cassa in oro. Tiene 15 metri; oltre, di chi spara e della cassa resta solo la direzione sul bordo. Le uccisioni stanno ora sotto il radar.
+
+- **Come funziona:** `packages/client/radar.ts`. Uno sparo resta segnato 1,8 s dov'è partito: il radar non segue chi ha smesso di sparare. Una freccia al posto del tondo indica l'altro piano.
+- **Prezzi:** in Free for All e Deathmatch a squadre armi e munizioni alle rastrelliere costano la metà: `prezzoArmi` (0,5) in `deathmatch` di `config/gioco.json`. Le targhe mostrano il prezzo della modalità. Non cambiano il pacco (900 Wh), la SNOCUTRICE, le palline e tutto Brinati.
+- **Verifiche:** sulla versione unita alle sei armi al muro passano tipi, core (57 prove, una nuova sui prezzi), build, il prezzo di ogni rastrelliera nelle tre modalità e un ingresso in Free for All con Chrome. Prima dell'unione passavano anche `test:radar` (nuova), `test:vista`, `test:suoni` e 200 partite simulate. Da rifare sulla versione unita: `test:radar`, `test:deathmatch`, `test:tdm` e `test:browser`.
+
 ## Deathmatch fino a 10 giocatori (24/12/2026)
 
 Il Deathmatch tutti contro tutti passa da 6 a 10 giocatori, come già quello a squadre (5 contro 5). Brinati resta a 6.
