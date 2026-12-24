@@ -43,7 +43,7 @@ export function gruppi(cfg: Config): Gruppo[] {
       ...cfg.armi.map((a) => ({ id: `armi.${a.id}.dannoPvp`, nome: a.nome, min: 0, max: 500, passo: 1 })),
     ] },
     { nome: 'Giocatori', valori: righe('giocatore', [
-      ['vita', 'Salute', 1, 1000, 1], ['curaAlSecondo', 'Salute recuperata al secondo', 0, 500, 1], ['camminata', 'Velocità (m/s)', 1, 10, 0.1], ['scatto', 'Velocità in scatto (m/s)', 1, 10, 0.1], ['altezzaSalto', 'Altezza del salto (m)', 0, 1.5, 0.05],
+      ['vita', 'Salute', 1, 1000, 1], ['curaAlSecondo', 'Salute recuperata al secondo', 0, 500, 1], ['camminata', 'Velocità (m/s)', 1, 10, 0.1], ['scatto', 'Velocità in scatto (m/s)', 1, 10, 0.1], ['velocitaAccovacciato', 'Velocità da accovacciato (×)', 0.25, 1, 0.05], ['velocitaScivolata', 'Velocità scivolata (m/s)', 4, 10, 0.2], ['altezzaSalto', 'Altezza del salto (m)', 0, 1.5, 0.05],
     ]) },
     { nome: 'Energia', modo: 'brinati', valori: [
       ...righe('economia', [['iniziale', 'A inizio partita', 0, 60_000, 50], ['colpo', 'Per un colpo a segno', 0, 1000, 1], ['uccisione', 'Per un Brinato', 0, 1000, 1], ['precisione', 'Per un Brinato alla testa', 0, 1000, 1], ['pannello', 'Per un pannello montato', 0, 1000, 1]]),

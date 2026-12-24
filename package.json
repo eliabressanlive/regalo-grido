@@ -20,6 +20,7 @@
     "test:deathmatch": "node scripts/prova-deathmatch.ts",
     "test:tdm": "node scripts/prova-tdm.ts",
     "test:ombre": "node scripts/prova-ombre.ts",
+    "test:accovacciamento": "node scripts/prova-accovacciamento.ts",
     "test:latenza": "node scripts/prova-latenza.ts",
     "test:browser": "node scripts/prova-browser.ts",
     "test:predizione": "node scripts/prova-predizione.ts",

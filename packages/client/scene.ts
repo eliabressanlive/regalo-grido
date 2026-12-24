@@ -1095,11 +1095,12 @@ export class View {
         mw.mesh.visible = false;
       }
 
-      // Etichetta nome fissa sopra il compagno in piedi: visibile anche attraverso i muri per gli alleati TDM.
+      // Etichetta nome fissa sopra il compagno (si abbassa da accovacciato): visibile anche attraverso i muri per gli alleati TDM.
       if (show === 1 && ml.text !== '') {
         const inView = ml.through || mRoom === map.rooms.length || this.#seen[mRoom] === 1 || this.#sim.x.sight(x, feet, z, mx, my, mz) !== 0;
         ml.mesh.visible = inView;
-        if (inView) ml.anchor.set(mx, my + (this.#skinHeights[sk] ?? 1.80) + 0.14, mz);
+        const cDrop = (a.pflags[i]! & 128) !== 0 ? 0.52 : 0;
+        if (inView) ml.anchor.set(mx, my + (this.#skinHeights[sk] ?? 1.80) - cDrop + 0.14, mz);
       } else {
         ml.mesh.visible = false;
       }

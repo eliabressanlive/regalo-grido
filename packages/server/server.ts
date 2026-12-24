@@ -160,7 +160,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         if (c.len === QUEUE) { c.head = (c.head + 1) % QUEUE; c.len--; }
         const at = (c.head + c.len++) % QUEUE, o = INPUT_HEAD + k * CMD_BYTES;
         c.seqs[at] = seq;
-        c.buttons[at] = b.readUInt16LE(o) & 0x1fff;
+        c.buttons[at] = b.readUInt16LE(o) & 0x3fff;
         c.yaws[at] = b.readUInt16LE(o + 2);
         c.pitches[at] = b.readInt16LE(o + 4);
         c.views[at] = b.readUInt32LE(o + 6);
@@ -299,7 +299,9 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const life = u[b + P.alive]!;
         const yaw = (u[b + P.yaw]! / 65536) * TAU;
         const pitch = ((u[b + P.pitch]! | 0) / 65536) * TAU;
-        const flags = (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0);
+        const sliding = f[b + P.slideT]! > 0;
+        const crouched = sliding || f[b + P.crouch]! > 0.35;
+        const flags = (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | ((u[b + P.running]! || sliding) ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0) | (crouched ? MATE.CROUCH : 0);
         p.push(i, r3(f[b + P.x]!), r3(f[b + P.y]!), r3(f[b + P.z]!), r3(yaw), r3(pitch), flags, u[b + P.weapon + slot]! || 1, life);
       }
       const g: number[] = [];

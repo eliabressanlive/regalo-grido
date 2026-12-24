@@ -35,14 +35,16 @@ pub fn step(w: &mut World, i: usize) {
 
     if on_foot(w, &p, cmd.view) {
         // Uno per pressione: tenere il tasto non fa rimbalzare. Chi rialza un collega resta dov'è.
+        // Saltare da accovacciato o in scivolata interrompe subito la scivolata e rialza in aria.
         if pressed & btn::JUMP != 0 && p.air == 0 && p.helping == 0 && p.stamina >= w.cfg.jump_cost {
             p.vy = (2.0 * site::GRAVITY * w.cfg.jump_h).sqrt();
             p.stamina -= w.cfg.jump_cost;
             p.air = 1;
+            p.slide_t = 0.0;
         }
-        walk(w, &mut p, b);
+        walk(w, &mut p, b, pressed);
     } else {
-        (p.vx, p.vz, p.running, p.run_out) = (0.0, 0.0, 0, 0.0);
+        (p.vx, p.vz, p.running, p.run_out, p.crouch, p.slide_t, p.slide_cd) = (0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0);
     }
     site::stand(&w.map, &mut p);
     if w.m.authority != 0 && cmd.view < w.m.tick.saturating_sub(MAX_REWIND) * 16 {
@@ -60,48 +62,106 @@ fn on_foot(w: &World, p: &Player, view: u32) -> bool {
     (p.alive == life::UP) != unseen
 }
 
-fn walk(w: &World, p: &mut Player, b: u32) {
+fn walk(w: &World, p: &mut Player, b: u32, pressed: u32) {
     let c = &w.cfg;
+    p.slide_cd = (p.slide_cd - DT).max(0.0);
     let axis = |pos: u32, neg: u32| ((b & pos != 0) as i32 - (b & neg != 0) as i32) as f32;
     let (mut f, mut r) = (axis(btn::FWD, btn::BACK), axis(btn::RIGHT, btn::LEFT));
     if f != 0.0 && r != 0.0 {
         f *= FRAC_1_SQRT_2;
         r *= FRAC_1_SQRT_2;
     }
+
+    let crouch_pressed = pressed & btn::CROUCH != 0;
+    let crouch_held = b & btn::CROUCH != 0;
+    let hor_spd = p.vx.hypot(p.vz);
+    // Scivolata (slide): premere accovacciati mentre si scatta a terra con slancio e fiato.
+    if crouch_pressed
+        && p.running != 0
+        && p.air == 0
+        && p.helping == 0
+        && p.slide_t <= 0.0
+        && p.slide_cd <= 0.0
+        && p.slow <= 0.0
+        && p.stamina >= c.slide_cost * 0.5
+        && hor_spd >= c.walk * 1.15
+    {
+        p.slide_x = p.vx / hor_spd;
+        p.slide_z = p.vz / hor_spd;
+        p.slide_t = c.slide_secs.max(0.15);
+        p.slide_cd = p.slide_t + 0.45;
+        p.stamina = (p.stamina - c.slide_cost).max(0.0);
+        p.running = 0;
+        p.run_out = 0.0;
+    }
+
+    // Scatto: iniziare a scattare da accovacciato (senza appena premere accovacciati) rialza automaticamente.
+    let can_sprint = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM) == 0 && p.melee <= 0.0 && p.cook == 0.0 && p.helping == 0;
+    let wants_sprint = p.slide_t <= 0.0 && can_sprint && !crouch_pressed && (!crouch_held || pressed & btn::SPRINT != 0 || p.running != 0);
     // Senza fiato si riparte solo dopo averne recuperato un po': niente scatti a singhiozzo.
-    let wants = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM) == 0 && p.melee <= 0.0 && p.cook == 0.0;
-    p.running = (wants && p.stamina > if p.running != 0 { 0.0 } else { 0.15 }) as u32;
+    p.running = (wants_sprint && p.stamina > if p.running != 0 { 0.0 } else { 0.15 }) as u32;
     let running = p.running != 0;
-    p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
+    if p.slide_t > 0.0 {
+        p.slide_t = (p.slide_t - DT).max(0.0);
+        if p.air != 0 || p.helping != 0 {
+            p.slide_t = 0.0;
+        }
+    } else {
+        p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
+    }
     p.run_out = if running { c.run_out } else { (p.run_out - DT).max(0.0) };
 
-    let s = p.slot as usize;
-    let wid = p.weapon[s];
-    let wc = w.weapon_cfg(wid, p.upgraded[s]);
-    let sawing = wid != 0
-        && wc.heavy > 0.0
-        && b & btn::FIRE != 0
-        && p.mag[s] > 0
-        && p.reload == 0.0
-        && p.swap == 0.0
-        && p.run_out == 0.0
-        && p.overheated == 0.0
-        && p.cook == 0.0
-        && p.helping == 0
-        && p.throw_t == 0.0
-        && p.melee <= c.melee_secs * 0.35;
-    let aim_mult = 1.0 - (1.0 - c.aim_speed) * p.aim;
-    let mut speed = if running { c.sprint } else { c.walk * if sawing { aim_mult.min(wc.heavy) } else { aim_mult } };
-    if p.slow > 0.0 {
-        speed *= c.dm_trap_slow;
-    }
+    let sliding = p.slide_t > 0.0;
+    let wants_crouch = p.air == 0 && p.helping == 0 && !running && (sliding || crouch_held);
+    let crouch_rate = DT / (c.crouch_secs.max(0.04) * if sliding { 0.45 } else { 1.0 });
+    p.crouch = (p.crouch + if wants_crouch { crouch_rate } else { -crouch_rate }).clamp(0.0, 1.0);
+
     let (s, k) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
-    // Angolo 0 guarda verso -Z, come la camera di Three.js.
-    let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
-    // In aria si corregge appena la traiettoria: lo slancio è quello dello stacco.
-    let blend = (c.accel * if p.air != 0 { c.air_control } else { 1.0 } * DT).min(1.0);
-    p.vx += (tx - p.vx) * blend;
-    p.vz += (tz - p.vz) * blend;
+    let slide_expected = if sliding {
+        let frac = (p.slide_t / c.slide_secs.max(0.05)).clamp(0.0, 1.0);
+        let base_crouch = c.walk * c.crouch_speed;
+        let cur_spd = (base_crouch + (c.slide_speed - base_crouch) * frac.powf(1.35)) * if p.slow > 0.0 { c.dm_trap_slow } else { 1.0 };
+        // Leggera sterzata laterale durante la scivolata per aggirare gli spigoli con fluidità.
+        let steer = r * 0.22;
+        let dx = p.slide_x + k * steer;
+        let dz = p.slide_z - s * steer;
+        let dl = dx.hypot(dz).max(0.01);
+        let (tx, tz) = (dx / dl * cur_spd, dz / dl * cur_spd);
+        let blend = (c.accel * 1.4 * DT).min(1.0);
+        p.vx += (tx - p.vx) * blend;
+        p.vz += (tz - p.vz) * blend;
+        cur_spd
+    } else {
+        let sl = p.slot as usize;
+        let wid = p.weapon[sl];
+        let wc = w.weapon_cfg(wid, p.upgraded[sl]);
+        let sawing = wid != 0
+            && wc.heavy > 0.0
+            && b & btn::FIRE != 0
+            && p.mag[sl] > 0
+            && p.reload == 0.0
+            && p.swap == 0.0
+            && p.run_out == 0.0
+            && p.overheated == 0.0
+            && p.cook == 0.0
+            && p.helping == 0
+            && p.throw_t == 0.0
+            && p.melee <= c.melee_secs * 0.35;
+        let aim_mult = 1.0 - (1.0 - c.aim_speed) * p.aim;
+        let crouch_mult = 1.0 - (1.0 - c.crouch_speed) * p.crouch;
+        let stance_mult = aim_mult.min(crouch_mult) * (1.0 - 0.10 * p.aim * p.crouch);
+        let mut speed = if running { c.sprint } else { c.walk * if sawing { stance_mult.min(wc.heavy) } else { stance_mult } };
+        if p.slow > 0.0 {
+            speed *= c.dm_trap_slow;
+        }
+        // Angolo 0 guarda verso -Z, come la camera di Three.js.
+        let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
+        // In aria si corregge appena la traiettoria: lo slancio è quello dello stacco.
+        let blend = (c.accel * if p.air != 0 { c.air_control } else { 1.0 } * DT).min(1.0);
+        p.vx += (tx - p.vx) * blend;
+        p.vz += (tz - p.vz) * blend;
+        0.0
+    };
 
     let (mut x, mut z) = (p.x + p.vx * DT, p.z + p.vz * DT);
     // I Brinati fanno massa: ci si passa a fatica, non attraverso.
@@ -135,6 +195,10 @@ fn walk(w: &World, p: &mut Player, b: u32) {
     p.vz = (z - p.z) / DT;
     p.x = x;
     p.z = z;
+    // Se durante la scivolata si impatta frontalmente un ostacolo, la scivolata termina subito.
+    if sliding && p.vx.hypot(p.vz) < slide_expected * 0.35 {
+        p.slide_t = 0.0;
+    }
 }
 
 fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
@@ -307,7 +371,11 @@ fn step_heat(w: &mut World, i: usize, p: &mut Player, sawing: bool) {
 }
 
 fn eye(p: &Player) -> f32 {
-    p.y + if p.alive == life::DOWN { EYE_DOWN } else { EYE }
+    if p.alive == life::DOWN {
+        return p.y + EYE_DOWN;
+    }
+    let slide_dip = if p.slide_t > 0.0 { (EYE_CROUCH - EYE_SLIDE) * (p.slide_t / 0.22).min(1.0) } else { 0.0 };
+    p.y + EYE - (EYE - EYE_CROUCH) * p.crouch - slide_dip
 }
 
 /// Il compagno a terra più vicino, se è a portata di mano. Il client conosce la sua posizione dagli snapshot.
@@ -364,8 +432,9 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     let o = [p.x, eye(p), p.z];
     let moving = (p.vx.hypot(p.vz) / w.cfg.walk).min(1.0);
     let base = wc.spread + (wc.spread_aim - wc.spread) * p.aim;
-    let spread = base * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim));
-    p.bloom += wc.bloom;
+    let crouch_acc = 1.0 - (1.0 - w.cfg.crouch_spread) * p.crouch;
+    let spread = base * crouch_acc * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim) * (1.0 - 0.45 * p.crouch));
+    p.bloom += wc.bloom * crouch_acc;
 
     // Lanciarazzi fotovoltaico: proiettile fisico dritto senza gravità.
     if wc.rocket > 0.0 {
@@ -571,7 +640,8 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
             if is_ally(w, i, k) || w.pview.alive[k] != life::UP {
                 continue;
             }
-            let v = [w.pview.x[k] - o[0], w.pview.y[k] + 1.1 - o[1], w.pview.z[k] - o[2]];
+            let mid_y = 1.1 - 0.35 * w.pview.crouch[k];
+            let v = [w.pview.x[k] - o[0], w.pview.y[k] + mid_y - o[1], w.pview.z[k] - o[2]];
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.1);
             let d = v.map(|a| a / l);
             let in_arc = if melee_arc {
@@ -586,7 +656,7 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
             if in_arc {
                 damage[k] = wc.pvp_damage;
                 if (w.shot_n as usize) < MAX_SHOTS {
-                    w.shots[w.shot_n as usize] = Shot { x: w.pview.x[k], y: w.pview.y[k] + 1.1, z: w.pview.z[k], kind: 2, enemy: k as u32 };
+                    w.shots[w.shot_n as usize] = Shot { x: w.pview.x[k], y: w.pview.y[k] + mid_y, z: w.pview.z[k], kind: 2, enemy: k as u32 };
                     w.shot_n += 1;
                 }
             }
@@ -655,7 +725,7 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
                 if hit_mask >> k & 1 != 0 || is_ally(w, i, k) || w.pview.alive[k] != life::UP {
                     continue;
                 }
-                let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.1, w.pview.z[k]);
+                let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.1 - 0.35 * w.pview.crouch[k], w.pview.z[k]);
                 if (py - last.2).abs() > 2.0 {
                     continue;
                 }
@@ -683,7 +753,7 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
             if is_ally(w, i, k) || w.pview.alive[k] != life::UP || damage[k] > 0.0 {
                 continue;
             }
-            let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.0, w.pview.z[k]);
+            let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.0 - 0.32 * w.pview.crouch[k], w.pview.z[k]);
             let (dx, dy, dz) = (px - sp[0], py - sp[1], pz - sp[2]);
             let dist = (dx * dx + dy * dy + dz * dz).sqrt();
             if dist <= r_sp {
@@ -873,12 +943,14 @@ fn rewind(w: &mut World, view: u32, most: u32) {
                 w.pview.yaw[k] = hb.yaw[k];
                 w.pview.alive[k] = hb.alive[k];
                 w.pview.generation[k] = hb.generation[k];
+                w.pview.crouch[k] = hb.crouch[k];
             } else if ha.alive[k] == life::UP && hb.alive[k] == life::UP && ha.generation[k] == hb.generation[k] {
                 w.pview.x[k] += (hb.x[k] - ha.x[k]) * f;
                 w.pview.y[k] += (hb.y[k] - ha.y[k]) * f;
                 w.pview.z[k] += (hb.z[k] - ha.z[k]) * f;
                 let dy = hb.yaw[k] - ha.yaw[k];
                 w.pview.yaw[k] = ha.yaw[k] + (dy - (dy / TAU).round() * TAU) * f;
+                w.pview.crouch[k] = ha.crouch[k] + (hb.crouch[k] - ha.crouch[k]) * f;
             }
         }
         return;

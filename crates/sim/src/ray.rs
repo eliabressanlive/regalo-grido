@@ -96,11 +96,19 @@ pub fn enemy(v: &View, e: usize, o: [f32; 3], d: [f32; 3]) -> Option<(f32, bool)
 }
 
 /// Primo punto colpito di un giocatore in Deathmatch: distanza e se è la testa.
+/// Quando il bersaglio è accovacciato (`v.crouch[k] = 1`), busto e testa si abbassano in modo coerente con occhi a 1,05 m e skin 3D.
 pub fn player(v: &PlayerView, k: usize, o: [f32; 3], d: [f32; 3]) -> Option<(f32, bool)> {
     if v.alive[k] != life::UP {
         return None;
     }
-    let (y_bot, y_top, head_y, head_r, body_r) = (v.y[k], v.y[k] + 1.50, v.y[k] + 1.62, 0.21f32, 0.32f32);
+    let cr = v.crouch[k].clamp(0.0, 1.0);
+    let (y_bot, y_top, head_y, head_r, body_r) = (
+        v.y[k],
+        v.y[k] + 1.50 - 0.54 * cr,
+        v.y[k] + 1.62 - 0.56 * cr,
+        0.21f32,
+        0.32f32 + 0.01 * cr,
+    );
     let (px, pz) = (v.x[k] - o[0], v.z[k] - o[2]);
     let hy = head_y - o[1];
     let t = px * d[0] + hy * d[1] + pz * d[2];

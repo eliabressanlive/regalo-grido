@@ -18,6 +18,7 @@ const BODY_HEIGHT: [f32; 3] = [1.76, 1.60, 2.05];
 /// Flag compagno ricevuti dallo snapshot (`MATE` in proto.ts).
 const MATE_AIM: u32 = 2;
 const MATE_RUN: u32 = 4;
+const MATE_CROUCH: u32 = 128;
 
 /// Pivot canonici per le 6 skin dei giocatori (DEVONO coincidere con `scripts/skin.ts` / `assets/skin.bin`).
 /// Braccia a riposo verticali lungo -Y: spalla (y=1.40) -> gomito (y=1.12, L1=0.28) -> mano (y=0.83, L2=0.29).
@@ -226,6 +227,8 @@ pub struct Anim {
     since: [f32; MAX_ENEMIES + MAX_PLAYERS],
     aim_s: [f32; MAX_PLAYERS],
     run_s: [f32; MAX_PLAYERS],
+    crouch_s: [f32; MAX_PLAYERS],
+    slide_s: [f32; MAX_PLAYERS],
     foes: [brinati::Foe; MAX_ENEMIES],
 }
 
@@ -447,6 +450,8 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
                 (an.last_x[b], an.last_z[b], an.pace[b]) = (x, z, 0.0);
                 an.aim_s[i] = 0.0;
                 an.run_s[i] = 0.0;
+                an.crouch_s[i] = 0.0;
+                an.slide_s[i] = 0.0;
             }
             an.seen[b] = key;
             an.since[b] = 0.0;
@@ -464,22 +469,30 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
         let (pace, swing, t) = (an.pace[b], an.stride[b].sin(), an.since[b]);
         let fallen = key == 2;
         let fl = an.pflags[i];
+        let is_crouch = !fallen && (fl & MATE_CROUCH) != 0;
+        let is_slide = is_crouch && (fl & MATE_RUN) != 0;
         let want_aim = if !fallen && (fl & MATE_AIM) != 0 { 1.0 } else { 0.0 };
-        let want_run = if !fallen && (fl & MATE_RUN) != 0 && want_aim < 0.5 && pace > 2.2 { 1.0 } else { 0.0 };
+        let want_run = if !fallen && !is_crouch && (fl & MATE_RUN) != 0 && want_aim < 0.5 && pace > 2.2 { 1.0 } else { 0.0 };
+        let want_crouch = if is_crouch { 1.0 } else { 0.0 };
+        let want_slide = if is_slide { 1.0 } else { 0.0 };
         an.aim_s[i] += (want_aim - an.aim_s[i]) * (dt * 11.0).min(1.0);
         an.run_s[i] += (want_run - an.run_s[i]) * (dt * 8.0).min(1.0);
+        an.crouch_s[i] += (want_crouch - an.crouch_s[i]) * (dt * 12.0).min(1.0);
+        an.slide_s[i] += (want_slide - an.slide_s[i]) * (dt * 14.0).min(1.0);
         let aim = an.aim_s[i];
         let run = an.run_s[i];
+        let cr = an.crouch_s[i];
+        let sl = an.slide_s[i];
 
         let pace_n = (pace / 4.5).min(1.0);
         let idle = 1.0 - (pace / 0.8).min(1.0);
-        let bob = (an.stride[b] * 2.0).cos().abs() * 0.028 * pace.min(4.5);
-        let stride = (0.24 + pace * 0.125).min(0.92) * (pace / 0.55).min(1.0);
+        let bob = (an.stride[b] * 2.0).cos().abs() * 0.028 * pace.min(4.5) * (1.0 - 0.5 * cr) * (1.0 - sl);
+        let stride = (0.24 + pace * 0.125).min(0.92) * (pace / 0.55).min(1.0) * (1.0 - 0.38 * cr) * (1.0 - sl);
         let pp = an.ppitch[i].clamp(-1.3, 1.3);
         let wp = weapon_pose(an.pweapon[i]);
 
-        // Da fermo leggero affondo tattico sulle ginocchia (piedi ben piantati, postura naturale); a terra seduto basso con talloni sul pavimento.
-        let y_off = if fallen { -0.60 } else { bob - 0.018 * idle };
+        // Da fermo leggero affondo tattico; da accovacciato bacino abbassato (-0.44 m) con ginocchia piegate; in scivolata affondo basso (-0.58 m).
+        let y_off = if fallen { -0.60 } else { bob - 0.018 * idle * (1.0 - cr) - 0.44 * cr - 0.14 * sl };
         let p_root = m34_mul(
             m34_trans(x, base + y_off, z),
             m34_rot_scale(0.0, yaw, 0.0, 1.0),
@@ -493,28 +506,34 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
         } else {
             let breath = (t * 2.1 + i as f32).sin() * 0.012;
             let base_twist = if wp.pistol { -0.18 } else { -0.34 } * (1.0 - 0.30 * run);
-            let hip_yaw = swing * 0.08 * stride + idle * (-0.12);
+            let hip_yaw = swing * 0.08 * stride + idle * (-0.12) * (1.0 - sl) + 0.22 * sl;
             let walk_kl = -((an.stride[b] + 1.15).sin().max(0.0) * stride * 1.15).min(1.25);
             let walk_kr = -((-an.stride[b] + 1.15).sin().max(0.0) * stride * 1.15).min(1.25);
-            // Guardia naturale da fermo: piede sinistro leggermente avanti, destro leggermente indietro, ginocchia morbide.
-            let tl = swing * stride + idle * 0.12;
-            let tr = -swing * stride - idle * 0.13;
-            let kl = walk_kl - idle * 0.14;
-            let kr = walk_kr - idle * 0.12;
-            let c_rx = -0.045 - breath - 0.06 * pace_n - 0.05 * run + pp * 0.24;
+            // Guardia naturale da fermo + flessione ginocchia da accovacciato + gamba tesa avanti in scivolata.
+            let stand_tl = swing * stride + idle * 0.12;
+            let stand_tr = -swing * stride - idle * 0.13;
+            let stand_kl = walk_kl - idle * 0.14;
+            let stand_kr = walk_kr - idle * 0.12;
+            let crouch_only = (cr - sl).max(0.0);
+            let tl = stand_tl * (1.0 - sl) + 0.86 * crouch_only + 1.38 * sl;
+            let kl = stand_kl * (1.0 - sl) - 1.42 * crouch_only - 0.22 * sl;
+            let tr = stand_tr * (1.0 - sl) + 0.72 * crouch_only + 0.24 * sl;
+            let kr = stand_kr * (1.0 - sl) - 1.38 * crouch_only - 1.52 * sl;
+            let p_rx = -0.02 * pace_n - 0.10 * crouch_only + 0.42 * sl;
+            let c_rx = -0.045 - breath - 0.06 * pace_n - 0.05 * run - 0.18 * crouch_only - 0.10 * sl + pp * 0.24;
             (
-                -0.02 * pace_n,
+                p_rx,
                 hip_yaw,
                 c_rx,
                 base_twist - hip_yaw * 0.6,
-                pp * 0.68 - (c_rx - pp * 0.24) * 0.5,
+                pp * 0.68 - (p_rx + c_rx - pp * 0.24) * 0.55,
                 -(base_twist + hip_yaw * 0.4),
                 tl,
                 kl,
                 tr,
                 kr,
-                0.048 * idle + 0.015,
-                0.05 + 0.09 * pace_n,
+                0.048 * idle + 0.015 + 0.065 * cr,
+                0.05 + 0.09 * pace_n + 0.08 * sl,
                 swing * 0.07 * pace_n,
             )
         };
@@ -546,7 +565,7 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
             let mz = wp.hip[2] + (wp.aim[2] - wp.hip[2]) * aim + 0.02 * run;
             let w_rx = pp * (1.0 - 0.35 * run) - 0.16 * run;
             let w_ry = if wp.pistol { 0.14 * run } else { 0.28 * run };
-            ([0.0, 1.37, 0.0], mx, my, mz, w_rx, w_ry)
+            ([0.0, 1.37 - 0.08 * cr - 0.04 * sl, -0.05 * cr], mx, my, mz, w_rx, w_ry)
         };
         let pm_aim = m34_mul(
             m34_mul(p_root, m34_trans(aim_origin[0], aim_origin[1], aim_origin[2])),
@@ -586,7 +605,8 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
 
         let d = ((x - cam_x).powi(2) + (z - cam_z).powi(2) + (base - cam_y).powi(2) * 4.0) * 3.0;
         if d > 0.05 && d < near[SHADOWS - 1].0 {
-            near[SHADOWS - 1] = (d, [x, z, if fallen { 1.05 } else { 1.76 }, if fallen { 1.0 } else { 0.0 }], base);
+            let sil_h = if fallen { 1.05 } else { 1.76 - 0.54 * cr - 0.12 * sl };
+            near[SHADOWS - 1] = (d, [x, z, sil_h, if fallen { 1.0 } else { 0.0 }], base);
             let mut k = SHADOWS - 1;
             while k > 0 && near[k].0 < near[k - 1].0 {
                 near.swap(k, k - 1);

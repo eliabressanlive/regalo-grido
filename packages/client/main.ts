@@ -1,10 +1,10 @@
-import { BTN, DROP, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, EYE_SLIDE, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import {
-  ACTIONS, AIM_CANCEL_BTNS, buildCodeMap, defaultBindings, keyLabel, mouseCode,
+  ACTIONS, AIM_CANCEL_BTNS, buildCodeMap, CROUCH_CANCEL_BTNS, defaultBindings, keyLabel, mouseCode,
   rebindAction, resolveButtons, sanitizeBindings, shortKeyLabel, wheelAction,
   type ActionId, type Bindings,
 } from './comandi.ts';
@@ -58,13 +58,14 @@ const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squa
 
 // ---- Opzioni ----
 
-interface ClientOpt { sens: number; fov: number; volume: number; aimToggle: boolean; keys: Bindings }
+interface ClientOpt { sens: number; fov: number; volume: number; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
 const rawOpt = (() => { try { return JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as Record<string, unknown>; } catch { return {}; } })();
 const opt: ClientOpt = {
   sens: typeof rawOpt.sens === 'number' ? rawOpt.sens : 1,
   fov: typeof rawOpt.fov === 'number' ? rawOpt.fov : 80,
   volume: typeof rawOpt.volume === 'number' ? rawOpt.volume : 0.8,
   aimToggle: Boolean(rawOpt.aimToggle),
+  crouchToggle: Boolean(rawOpt.crouchToggle),
   keys: sanitizeBindings(rawOpt.keys),
 };
 const saveOpt = () => localStorage.setItem('regalo-grido', JSON.stringify(opt));
@@ -86,15 +87,27 @@ for (const k of ['sens', 'fov', 'volume'] as const) {
 
 let listening: ActionId | null = null;
 let aimToggled = false;
+let crouchToggled = false;
 const toggleInput = $<HTMLInputElement>('mira-toggle');
 const toggleOut = $('mira-toggle-stato');
+const crouchToggleInput = $<HTMLInputElement>('accovaccia-toggle');
+const crouchToggleOut = $('accovaccia-toggle-stato');
 const syncAimToggleUi = () => {
   toggleInput.checked = opt.aimToggle;
   toggleOut.textContent = opt.aimToggle ? 'Attivo' : 'Tieni premuto';
+  crouchToggleInput.checked = opt.crouchToggle;
+  crouchToggleOut.textContent = opt.crouchToggle ? 'Attivo' : 'Tieni premuto';
 };
 toggleInput.addEventListener('change', () => {
   opt.aimToggle = toggleInput.checked;
   aimToggled = false;
+  syncAimToggleUi();
+  renderSummary();
+  saveOpt();
+});
+crouchToggleInput.addEventListener('change', () => {
+  opt.crouchToggle = crouchToggleInput.checked;
+  crouchToggled = false;
   syncAimToggleUi();
   renderSummary();
   saveOpt();
@@ -105,6 +118,7 @@ const renderSummary = () => {
   const move = [k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ');
   const rows: [string, string][] = [
     [`${move}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
+    [shortKeyLabel(k.accovacciati), opt.crouchToggle ? 'accovacciati (toggle) · in scatto: scivola' : 'accovacciati · in scatto: scivola'],
     [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
     [shortKeyLabel(k.usa), isDm() ? 'compra armi e munizioni alle pareti, attiva trappole, apri il pacco' : 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
     [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
@@ -153,7 +167,9 @@ $('ripristina-comandi').addEventListener('click', () => {
   listening = null;
   opt.keys = defaultBindings();
   opt.aimToggle = false;
+  opt.crouchToggle = false;
   aimToggled = false;
+  crouchToggled = false;
   codeMap = buildCodeMap(opt.keys);
   $('comandi-nota').textContent = 'Comandi predefiniti ripristinati';
   saveOpt();
@@ -602,9 +618,11 @@ function start(id: number, look?: number): void {
   fallen.fill(-1);
   sim.view.state.fill(ST.FREE);
   sim.pview.alive.fill(LIFE.DEAD);
+  sim.pview.crouch.fill(0);
   if (look !== undefined) { yaw = look; pitch = 0; }
   lostAt = 0;
   aimToggled = false;
+  crouchToggled = false;
   pendingJoin = null;
   stopPolling();
   closeCreateModal();
@@ -978,11 +996,17 @@ const onActionDown = (btn: number, repeat: boolean) => {
     if (!repeat) aimToggled = !aimToggled;
     return;
   }
+  if (opt.crouchToggle && btn === BTN.CROUCH) {
+    if (!repeat) crouchToggled = !crouchToggled;
+    return;
+  }
   if (opt.aimToggle && (btn & AIM_CANCEL_BTNS)) aimToggled = false;
+  if (opt.crouchToggle && (btn & CROUCH_CANCEL_BTNS)) crouchToggled = false;
   if (!repeat) press(btn);
 };
 const onActionUp = (btn: number) => {
   if (opt.aimToggle && btn === BTN.AIM) return;
+  if (opt.crouchToggle && btn === BTN.CROUCH) return;
   buttons &= ~btn;
 };
 
@@ -1032,7 +1056,7 @@ addEventListener('keyup', (e) => {
   const btn = codeMap.get(e.code);
   if (btn) onActionUp(btn);
 });
-addEventListener('blur', () => { buttons = 0; aimToggled = false; });
+addEventListener('blur', () => { buttons = 0; aimToggled = false; crouchToggled = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 const locked = () => document.pointerLockElement === canvas;
 addEventListener('mousedown', (e) => {
@@ -1048,8 +1072,10 @@ addEventListener('wheel', (e) => {
   if (!locked() || listening || e.deltaY === 0) return;
   const btn = wheelAction(codeMap, e.deltaY);
   if (opt.aimToggle && btn === BTN.AIM) aimToggled = !aimToggled;
+  else if (opt.crouchToggle && btn === BTN.CROUCH) crouchToggled = !crouchToggled;
   else {
     if (opt.aimToggle && (btn & AIM_CANCEL_BTNS)) aimToggled = false;
+    if (opt.crouchToggle && (btn & CROUCH_CANCEL_BTNS)) crouchToggled = false;
     tapped |= btn;
   }
 }, { passive: true });
@@ -1075,7 +1101,7 @@ async function lock(): Promise<void> {
 canvas.addEventListener('click', () => void lock());
 $('riprendi').addEventListener('click', () => void lock());
 document.addEventListener('pointerlockchange', () => {
-  if (!locked()) { buttons = 0; aimToggled = false; }
+  if (!locked()) { buttons = 0; aimToggled = false; crouchToggled = false; }
   if (me >= 0) {
     if ($('fine').hidden && !kc.active) $('pausa').hidden = locked() || !$('console').hidden;
     $('pausa-titolo').textContent = 'In pausa';
@@ -1090,17 +1116,17 @@ const histB = new Uint16Array(HIST), histYaw = new Uint16Array(HIST), histPitch 
 /** Nemici e giocatori visti a ogni comando: ripetendolo si devono urtare/colpire quelli, non quelli di adesso. Il posto in più conserva il presente. */
 const seen = Array.from({ length: HIST + 1 }, () => ({
   x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), yaw: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES), kind: new Uint32Array(MAX_ENEMIES),
-  px: new Float32Array(MAX_PLAYERS), py: new Float32Array(MAX_PLAYERS), pz: new Float32Array(MAX_PLAYERS), pyaw: new Float32Array(MAX_PLAYERS), palive: new Uint32Array(MAX_PLAYERS),
+  px: new Float32Array(MAX_PLAYERS), py: new Float32Array(MAX_PLAYERS), pz: new Float32Array(MAX_PLAYERS), pyaw: new Float32Array(MAX_PLAYERS), palive: new Uint32Array(MAX_PLAYERS), pcrouch: new Float32Array(MAX_PLAYERS),
 }));
 function keepSeen(k: number): void {
   const s = seen[k]!, v = sim.view, pv = sim.pview;
   s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.yaw.set(v.yaw); s.state.set(v.state); s.kind.set(v.kind);
-  s.px.set(pv.x); s.py.set(pv.y); s.pz.set(pv.z); s.pyaw.set(pv.yaw); s.palive.set(pv.alive);
+  s.px.set(pv.x); s.py.set(pv.y); s.pz.set(pv.z); s.pyaw.set(pv.yaw); s.palive.set(pv.alive); s.pcrouch.set(pv.crouch);
 }
 function showSeen(k: number): void {
   const s = seen[k]!, v = sim.view, pv = sim.pview;
   v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.yaw.set(s.yaw); v.state.set(s.state); v.kind.set(s.kind);
-  pv.x.set(s.px); pv.y.set(s.py); pv.z.set(s.pz); pv.yaw.set(s.pyaw); pv.alive.set(s.palive);
+  pv.x.set(s.px); pv.y.set(s.py); pv.z.set(s.pz); pv.yaw.set(s.pyaw); pv.alive.set(s.palive); pv.crouch.set(s.pcrouch);
 }
 const packet = new Uint8Array(INPUT_HEAD + INPUT_REPEAT * CMD_BYTES);
 const packetView = new DataView(packet.buffer);
@@ -1116,6 +1142,9 @@ let myStep = 0;
 let trigger = false;
 let landed = 0;                 // molleggio delle ginocchia dopo un salto, da 1 a 0
 
+const eyeOffset = (alive: number, crouch: number, slideT: number) =>
+  alive === LIFE.DOWN ? EYE_DOWN : EYE - (EYE - EYE_CROUCH) * crouch - (slideT > 0 ? (EYE_CROUCH - EYE_SLIDE) * Math.min(1, slideT / 0.22) : 0);
+
 function stepLocal(): void {
   seq++;
   if (auto) { yaw += auto.spin; if (auto.mira) takeAim(); }
@@ -1127,8 +1156,9 @@ function stepLocal(): void {
     pf[base + P.cook]! > 0 ||
     pf[base + P.helping]! > 0
   )) aimToggled = false;
+  if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0)) crouchToggled = false;
   const h = seq % HIST;
-  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled);
+  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled, opt.crouchToggle, crouchToggled);
   tapped = 0;
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
@@ -1138,7 +1168,7 @@ function stepLocal(): void {
   prevY = pf[base + P.y]!;
   prevZ = pf[base + P.z]!;
   const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!, air = pu[base + P.air]!;
-  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!, overheated = pf[base + P.overheated]!;
+  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!, overheated = pf[base + P.overheated]!, slideBefore = pf[base + P.slideT]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
   if (opt.aimToggle && aimToggled && (
@@ -1149,12 +1179,17 @@ function stepLocal(): void {
     pf[base + P.cook]! > 0 ||
     pf[base + P.helping]! > 0
   )) aimToggled = false;
+  if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0 || pu[base + P.air]! > 0)) crouchToggled = false;
+  if (slideBefore <= 0 && pf[base + P.slideT]! > 0) {
+    sound.flat('aria', 0.34, 0.72);
+    sound.flat('passo', 0.35, 0.58);
+  }
   if (pu[base + P.shots]! > shots) onMyShot();
   const overNow = pf[base + P.overheated]!;
   if (overheated === 0 && overNow > 0) {
     sound.flat('surriscalda', 0.85);
     hud.note('Tagliabete surriscaldata!', 2.2);
-    const sx = pf[base + P.x]! - Math.sin(yaw) * 0.65, sy = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE) - 0.15, sz = pf[base + P.z]! - Math.cos(yaw) * 0.65;
+    const sx = pf[base + P.x]! - Math.sin(yaw) * 0.65, sy = pf[base + P.y]! + eyeOffset(pu[base + P.alive]!, pf[base + P.crouch]!, pf[base + P.slideT]!) - 0.15, sz = pf[base + P.z]! - Math.cos(yaw) * 0.65;
     view.puff(sx, sy, sz, 0.55, 0.8, 0.85, 0.92, 0.5, 0.85);
     view.burst(sx, sy, sz, 8, 2.4, 0.02, 1.8, 0.7, 0.2, 0.45);
   } else if (overheated > 0 && overNow === 0) {
@@ -1176,11 +1211,11 @@ function stepLocal(): void {
   if (swap === 0 && pf[base + P.swap]! > 0) sound.flat('scatto', 0.5, 0.6);
   if (melee === 0 && pf[base + P.melee]! > 0) sound.flat('torcia', 0.7);
   myStep += Math.hypot(pf[base + P.x]! - prevX, pf[base + P.z]! - prevZ);
-  const flying = pu[base + P.air]!;
+  const flying = pu[base + P.air]!, slidingNow = pf[base + P.slideT]! > 0, crouchedNow = pf[base + P.crouch]! > 0.5;
   if (!air && flying && pf[base + P.vy]! > 0) sound.flat('passo', 0.3, 0.7);
   if (air && !flying) { sound.flat('passo', 0.4, 0.6); myStep = 0; if (!calm) landed = 1; }
-  if (flying) myStep = 0;
-  if (myStep > 1.9) { myStep = 0; sound.flat('passo', 0.22, 0.9 + Math.random() * 0.2); }
+  if (flying || slidingNow) myStep = 0;
+  if (myStep > (crouchedNow ? 1.55 : 1.9)) { myStep = 0; sound.flat('passo', crouchedNow ? 0.11 : 0.22, (crouchedNow ? 0.8 : 0.9) + Math.random() * 0.2); }
   if (!net) return;
 
   const n = Math.min(INPUT_REPEAT, seq);
@@ -1224,7 +1259,7 @@ function onMyShot(): void {
   const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]! > 0;
   const w = sim.weaponCfg(wid, up ? 1 : 0)!;
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
-  kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!);
+  kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!) * (1 - 0.28 * pf[base + P.crouch]!);
   const aim = pf[base + P.aim]!, left = pu[base + P.mag + slot]!, saw = w.id === 'tagliabete', vetro = w.id === 'puntale' || w.id === 'mezzogiorno' || saw;
   hands.fired(wid - 1, aim, up);
   const sawRate = saw ? (up ? 0.98 : 0.92) + pf[base + P.heat]! * 0.26 + Math.random() * 0.05 : (up ? 1.08 : 0.97) + Math.random() * 0.06;
@@ -1232,9 +1267,10 @@ function onMyShot(): void {
   if (up) sound.flat('sparo_potenziato', saw ? 0.2 : 0.45, 0.96 + Math.random() * 0.09);
   if (!vetro && left <= w.caricatore * 0.25) sound.flat('vuoto', 0.3, 1.3); // il caricatore suona vuoto prima di esserlo
   if (!vetro && w.id !== 'schiaccianoci') sound.flat('bossolo', 0.16, 0.9 + Math.random() * 0.3, 0.38 + Math.random() * 0.12);
-  if (!saw) view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE), z - Math.cos(yaw) * 0.8, calm ? 0.5 : up ? 1.7 : 1.3);
+  const eyeY = pf[base + P.y]! + eyeOffset(pu[base + P.alive]!, pf[base + P.crouch]!, pf[base + P.slideT]!);
+  if (!saw) view.flash(x - Math.sin(yaw) * 0.8, eyeY, z - Math.cos(yaw) * 0.8, calm ? 0.5 : up ? 1.7 : 1.3);
   // La scia parte dalla canna che si vede, non dall'occhio.
-  const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE);
+  const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch);
   const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75;
   const trail = saw ? undefined : up ? ([0.32, 0.92, 1.15] as [number, number, number]) : TRAIL[w.id];
   if (w.cono > 0 && !saw) {
@@ -1604,6 +1640,7 @@ function interpolate(now: number): void {
     sim.pview.z[i] = an.pz[i]!;
     sim.pview.yaw[i] = an.pyaw[i]!;
     sim.pview.alive[i] = ring.pHas[ib] === 1 ? LIFE.UP : LIFE.DEAD;
+    sim.pview.crouch[i] = (ring.mates.flags[i]! & MATE.CROUCH) ? 1 : 0;
   }
   const gA = a * MAX_GRENADES, gB = b * MAX_GRENADES, nA = ring.gCount[a]!, nB = ring.gCount[b]!;
   for (let k = 0; k < nB; k++) {
@@ -1878,7 +1915,9 @@ function refreshHud(): void {
   const maxHp = config.gioco.giocatore.vita * (hasHealth ? 2 : 1);
   hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / maxHp).toFixed(2));
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
-  const spread = w ? (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim)) : 0.04;
+  const cr = pf[base + P.crouch]!;
+  const crouchAcc = 1 - (1 - config.gioco.giocatore.precisioneAccovacciato) * cr;
+  const spread = w ? (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * crouchAcc * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim) * (1 - 0.45 * cr)) : 0.04;
   hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
   hud.style('centro', '--mirino', life === LIFE.DEAD || !w || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
 
@@ -2170,7 +2209,7 @@ function stepKillcam(dt: number): void {
           const aimV = byKiller && (kflags & MATE.AIM) ? 1 : 0;
           const side = 0.11 * (1 - aimV), cy = Math.cos(kyaw), sy0 = Math.sin(kyaw), cp = Math.cos(kpitch);
           const mx = byKiller ? kx + cy * side - sy0 * cp * 0.75 : ev.x;
-          const my = byKiller ? ky + EYE - 0.05 - 0.05 * (1 - aimV) + Math.sin(kpitch) * 0.75 : ev.y;
+          const my = byKiller ? ky + eyeOffset(LIFE.UP, kc.fakePf[P.crouch]!, kc.fakePf[P.slideT]!) - 0.05 - 0.05 * (1 - aimV) + Math.sin(kpitch) * 0.75 : ev.y;
           const mz = byKiller ? kz - sy0 * side - cy * cp * 0.75 : ev.z;
           const life = (w.id === 'puntale' || w.id === 'eliostato' ? 0.22 : 0.1) / Math.max(0.25, speed);
           let lastArc: [number, number, number] = [mx, my, mz];
@@ -2206,11 +2245,15 @@ function stepKillcam(dt: number): void {
 
   // Aggiorna le mani del killer in prima persona.
   const aimVal = (kflags & MATE.AIM) ? 1 : 0;
+  const kCrouch = (kflags & MATE.CROUCH) ? 1 : 0;
+  const kSlide = kCrouch && (kflags & MATE.RUN) ? 1 : 0;
   kc.fakePf[P.aim] = kc.fakePf[P.aim]! + (aimVal - kc.fakePf[P.aim]!) * Math.min(1, dt * 10);
+  kc.fakePf[P.crouch] = kc.fakePf[P.crouch]! + (kCrouch - kc.fakePf[P.crouch]!) * Math.min(1, dt * 12);
+  kc.fakePf[P.slideT] = kSlide ? 0.3 : 0;
   kc.fakePf[P.vx] = kvx;
   kc.fakePf[P.vz] = kvz;
   kc.fakePu[P.alive] = LIFE.UP;
-  kc.fakePu[P.running] = (kflags & MATE.RUN) ? 1 : 0;
+  kc.fakePu[P.running] = (!kCrouch && (kflags & MATE.RUN)) ? 1 : 0;
   kc.fakePu[P.slot] = 0;
   kc.fakePu[P.weapon] = kwid;
   const kw = config.armi[kwid - 1];
@@ -2224,7 +2267,8 @@ function stepKillcam(dt: number): void {
   if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
   view.roll = hands.roll;
   sim.x.animate(simDt, kx, ky, kz);
-  view.draw(kx, ky + EYE, kz, ky, kyaw, kpitch + kc.kick, simDt, !scopeOn ? hands : null);
+  const kEye = eyeOffset(LIFE.UP, kc.fakePf[P.crouch]!, kc.fakePf[P.slideT]!);
+  view.draw(kx, ky + kEye, kz, ky, kyaw, kpitch + kc.kick, simDt, !scopeOn ? hands : null);
   sound.listen(kx, ky, kz, kyaw);
   hud.tick(dt);
   $('kc-velocita').textContent = `${speed.toFixed(2)}×`;
@@ -2296,7 +2340,8 @@ function frame(now: number): void {
     let feet = prevY + (pf[base + P.y]! - prevY) * f;
     let lookPitch = pitch + kick;
     const life = pu[base + P.alive]!;
-    let mine = life !== LIFE.DEAD, wantEye = life === LIFE.DOWN ? EYE_DOWN : EYE;
+    const slideT = pf[base + P.slideT]!;
+    let mine = life !== LIFE.DEAD, wantEye = eyeOffset(life, pf[base + P.crouch]!, slideT);
     if (!mine) {
       if (isDm()) {
         wantEye = 0.55;
@@ -2311,17 +2356,18 @@ function frame(now: number): void {
         if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; feet = sim.anim.py[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
       }
     }
-    eye += (wantEye - eye) * Math.min(1, s * 7);
+    eye += (wantEye - eye) * Math.min(1, s * (mine && life === LIFE.UP ? 16 : 7));
     landed *= Math.exp(-s * 11);
     if (visita) mine = false;
     sim.x.animate(s, x, feet, z);
     const slot = pu[base + P.slot]!, w = sim.weaponCfg(pu[base + P.weapon + slot]!, pu[base + P.upgraded + slot]!);
     if (mine) hands.update(s, pf, pu, base, w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
-    view.roll = mine ? hands.roll : 0;
+    const slideVis = mine && !calm && slideT > 0 ? Math.min(1, slideT / 0.22) : 0;
+    view.roll = (mine ? hands.roll : 0) + slideVis * 0.055;
     turnX = turnY = 0;
     const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;
     hud.show('ottica', scopeOn);
-    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : w?.id === 'tagliabete' ? 5 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
+    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : w?.id === 'tagliabete' ? 5 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0) + slideVis * 4.5 * (1 - (mine ? pf[base + P.aim]! : 0));
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
     view.draw(x, feet + eye - landed * 0.07, z, feet, look, lookPitch, s, mine && !scopeOn ? hands : null);
     sound.listen(x, feet, z, look);
@@ -2381,7 +2427,7 @@ Object.assign(window, {
       };
     },
     stato: () => ({
-      id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
+      id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], accovacciato: pf[base + P.crouch], scivolata: pf[base + P.slideT], occhio: eye, zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, tempo: ring.timer, killcam: kc.active, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,

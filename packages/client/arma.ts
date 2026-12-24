@@ -408,19 +408,21 @@ export class Hands {
     const vibY = sawVib ? Math.cos(this.#seen * 215) * sawVib * 0.85 : 0;
     const hotDrop = isSaw && sawHot > 0 ? Math.min(1, sawHot * 1.4) : 0;
     // La motosega si tiene leggermente inclinata verso il centro per esporre barra e denti in movimento.
+    const crouch = f[b + P.crouch]!, slide = f[b + P.slideT]! > 0 ? Math.min(1, f[b + P.slideT]! / 0.22) : 0;
+    const bobScale = (1 - 0.35 * crouch) * (1 - 0.85 * slide);
     const sawShiftX = isSaw ? 0.085 * aim * (1 - lift) : 0;
     const sawPitch = isSaw ? (0.04 + 0.06 * aim + (sawActive ? 0.04 : 0)) * (1 - lift) : 0;
     const sawYaw = isSaw ? (0.14 + 0.06 * aim) * (1 - lift) : 0;
     const sawRoll = isSaw ? (0.14 + 0.2 * aim) * (1 - lift) : 0;
     this.#root.position.set(
-      s.hip[0] * free + sawShiftX - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob - this.#lean.x * 0.008 * free - 0.045 * run + t[0]! + jab * 0.05 + cookDip * 0.04 + vibX,
-      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run + t[1]! - jab * 0.06 - cookDip * 0.12 + vibY - hotDrop * 0.04,
-      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run + cookDip * 0.03 - (sawActive ? 0.03 : 0),
+      s.hip[0] * free + sawShiftX - 0.05 * lift + this.#swayX.x * free * 0.9 + Math.cos(st) * 0.0095 * bob * bobScale - this.#lean.x * 0.008 * free - 0.045 * run - 0.014 * crouch * free - 0.025 * slide * free + t[0]! + jab * 0.05 + cookDip * 0.04 + vibX,
+      s.hip[1] * free - s.low * aim + 0.062 * lift + this.#swayY.x * free * 0.7 - Math.abs(Math.sin(st)) * 0.0125 * bob * bobScale + Math.sin(this.#idle * 1.5) * 0.0016 * sway + this.#drop.x * (0.5 + free * 0.5) - 0.3 * dip - 0.03 * run - 0.010 * crouch * free - 0.028 * slide * free + t[1]! - jab * 0.06 - cookDip * 0.12 + vibY - hotDrop * 0.04,
+      s.hip[2] + s.aim * aim - 0.05 * lift + this.#back.x * kick + t[2]! + 0.05 * run + 0.015 * slide * free + cookDip * 0.03 - (sawActive ? 0.03 : 0),
     );
     this.#root.rotation.set(
-      this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob - 0.9 * dip - 0.3 * run + this.#drop.x * 1.4 + t[3]! - cookDip * 0.35 - hotDrop * 0.18 + sawPitch + vibY * 6,
-      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob + 0.55 * run + t[4]! + jab * 0.25 - cookDip * 0.18 + sawYaw,
-      this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob + 0.16 * run + 0.5 * dip + t[5]! + hotDrop * 0.26 + sawRoll + vibX * 7,
+      this.#up.x * kick * 0.75 + this.#swayY.x * 0.8 * free + Math.sin(st * 2) * 0.008 * bob * bobScale - 0.9 * dip - 0.3 * run + 0.05 * slide * free + this.#drop.x * 1.4 + t[3]! - cookDip * 0.35 - hotDrop * 0.18 + sawPitch + vibY * 6,
+      this.#side.x * kick + this.#swayX.x * 1.3 * (free * 0.8 + 0.2) + 0.03 * free + Math.cos(st) * 0.012 * bob * bobScale + 0.55 * run + 0.06 * slide * free + t[4]! + jab * 0.25 - cookDip * 0.18 + sawYaw,
+      this.#tilt.x * kick - this.#swayX.x * 1.1 * free - this.#lean.x * 0.07 * free + Math.sin(this.#idle * 0.9) * 0.004 * sway + Math.cos(st) * 0.014 * bob * bobScale + 0.16 * run + 0.055 * crouch * free + 0.20 * slide * free + 0.5 * dip + t[5]! + hotDrop * 0.26 + sawRoll + vibX * 7,
     );
 
     // ---- Parti mobili ----

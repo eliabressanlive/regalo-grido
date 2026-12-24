@@ -314,6 +314,7 @@ pub fn remember(w: &mut World) {
             ph.yaw[i] = p.yaw as f32 * (std::f32::consts::TAU / 65536.0);
             ph.alive[i] = p.alive;
             ph.generation[i] = w.pgen[i];
+            ph.crouch[i] = if p.crouch > 0.35 || p.slide_t > 0.0 { 1.0 } else { 0.0 };
         }
         return;
     }
@@ -425,12 +426,13 @@ pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f3
             }
         }
         w.players[attacker].kwh += gain;
+        let cr = w.pview.crouch[victim].clamp(0.0, 1.0);
         w.event(
             ev::HIT,
             attacker as u32,
             head as u32 | (killed as u32) << 1 | gain << 8 | (victim as u32) << 24,
             vx,
-            vy + if head { ray::HEAD_Y } else { 1.1 },
+            vy + if head { ray::HEAD_Y - 0.56 * cr } else { 1.1 - 0.35 * cr },
             vz,
         );
     }
@@ -442,6 +444,9 @@ pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f3
         p.respawn = w.cfg.dm_respawn;
         p.burst = 0;
         p.slow = 0.0;
+        p.crouch = 0.0;
+        p.slide_t = 0.0;
+        p.slide_cd = 0.0;
         let dropped = if p.cook > 0.0 {
             let rem = p.cook;
             p.cook = 0.0;
@@ -520,6 +525,7 @@ fn fall(w: &mut World, i: usize) {
     p.lives -= p.auto;
     p.down = if p.auto != 0 { c.solo_secs } else { c.down_secs };
     (p.fix, p.helping, p.help, p.help_t) = (0.0, 0, 0.0, 0.0); // lo slancio finisce in `player::step`
+    (p.crouch, p.slide_t, p.slide_cd) = (0.0, 0.0, 0.0);
     p.burst = 0;
     if let Some(last) = p.badges.iter().rposition(|b| *b != 0) {
         p.badges[last] = 0;

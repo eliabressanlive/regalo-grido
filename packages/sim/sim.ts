@@ -15,13 +15,15 @@ export const MAX_GRENADES = 8;
 export const GRENADE_WORDS = 13;
 export const TICK_HZ = 60;
 export const EYE = 1.65;
+export const EYE_CROUCH = 1.05;
+export const EYE_SLIDE = 0.90;
 export const EYE_DOWN = 0.6;
 export const LIFE = { DEAD: 0, UP: 1, DOWN: 2 } as const;
 export const PANELS = 5;
 export const USE_RANGE = 1.7;
 export const TAU = Math.PI * 2;
 export const BTN = {
-  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096,
+  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096, CROUCH: 8192,
 } as const;
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
 export const MODE = { BRINATI: 0, DEATHMATCH: 1, TEAM_DEATHMATCH: 2 } as const;
@@ -54,7 +56,7 @@ const FIELDS = [
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
   'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
   'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags', 'weaponsUp',
-  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'size',
+  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'pvcrouch', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -66,8 +68,9 @@ export const P = {
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
   y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50,
   upgraded: 51, heat: 53, overheated: 54, slow: 55, respawn: 56, score: 57, team: 58,
+  crouch: 59, slideT: 60, slideCd: 61, slideX: 62, slideZ: 63,
 } as const;
-export const PLAYER_WORDS = 59;
+export const PLAYER_WORDS = 64;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
@@ -82,7 +85,8 @@ export const EVENT_WORDS = 6;
 
 const CFG = {
   giocatore: ['camminata', 'scatto', 'durataScatto', 'recuperoScatto', 'accelerazione', 'raggio', 'tempoMira', 'velocitaInMira',
-    'daScattoASparo', 'vita', 'attesaCura', 'curaAlSecondo', 'dannoTorcia', 'tempoTorcia', 'portataTorcia', 'altezzaSalto', 'fiatoSalto', 'controlloInAria'],
+    'daScattoASparo', 'vita', 'attesaCura', 'curaAlSecondo', 'dannoTorcia', 'tempoTorcia', 'portataTorcia', 'altezzaSalto', 'fiatoSalto', 'controlloInAria',
+    'velocitaAccovacciato', 'tempoAccovacciato', 'precisioneAccovacciato', 'velocitaScivolata', 'durataScivolata', 'fiatoScivolata'],
   ondate: ['base', 'perOndata', 'perGiocatore', 'vitaIniziale', 'vitaPerOndata', 'ondateLineari', 'crescitaVita', 'pausa',
     'primaPausa', 'intervallo', 'caloIntervallo', 'intervalloMinimo', 'attesaUltimo'],
   nemici: ['lento', 'passo', 'corsa', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco', 'folataOndata', 'zampognaroOndata'],
@@ -157,7 +161,7 @@ export class Sim {
   readonly stats: Uint32Array;
   readonly enemies: { x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; max: Float32Array; state: Uint32Array; gen: Uint32Array; y: Float32Array; slow: Float32Array; kind: Uint32Array; buff: Float32Array };
   readonly view: { y: Float32Array; x: Float32Array; z: Float32Array; yaw: Float32Array; hp: Float32Array; state: Uint32Array; gen: Uint32Array; kind: Uint32Array; buff: Uint32Array };
-  readonly pview: { x: Float32Array; y: Float32Array; z: Float32Array; yaw: Float32Array; alive: Uint32Array };
+  readonly pview: { x: Float32Array; y: Float32Array; z: Float32Array; yaw: Float32Array; alive: Uint32Array; crouch: Float32Array };
   readonly panels: Uint32Array;
   /** Stato della sede, letto come interi o come decimali. */
   readonly site: Uint32Array;
@@ -250,7 +254,7 @@ export class Sim {
     this.stats = u('stats', MAX_PLAYERS * STATS.length);
     this.enemies = { x: f('ex', MAX_ENEMIES), z: f('ez', MAX_ENEMIES), yaw: f('eyaw', MAX_ENEMIES), hp: f('ehp', MAX_ENEMIES), max: f('emax', MAX_ENEMIES), state: u('estate', MAX_ENEMIES), gen: u('egen', MAX_ENEMIES), y: f('ey', MAX_ENEMIES), slow: f('eslow', MAX_ENEMIES), kind: u('ekind', MAX_ENEMIES), buff: f('ebuff', MAX_ENEMIES) };
     this.view = { y: f('vy', MAX_ENEMIES), x: f('vx', MAX_ENEMIES), z: f('vz', MAX_ENEMIES), yaw: f('vyaw', MAX_ENEMIES), hp: f('vhp', MAX_ENEMIES), state: u('vstate', MAX_ENEMIES), gen: u('vgen', MAX_ENEMIES), kind: u('vkind', MAX_ENEMIES), buff: u('vbuff', MAX_ENEMIES) };
-    this.pview = { x: f('pvx', MAX_PLAYERS), y: f('pvy', MAX_PLAYERS), z: f('pvz', MAX_PLAYERS), yaw: f('pvyaw', MAX_PLAYERS), alive: u('pvalive', MAX_PLAYERS) };
+    this.pview = { x: f('pvx', MAX_PLAYERS), y: f('pvy', MAX_PLAYERS), z: f('pvz', MAX_PLAYERS), yaw: f('pvyaw', MAX_PLAYERS), alive: u('pvalive', MAX_PLAYERS), crouch: f('pvcrouch', MAX_PLAYERS) };
     this.panels = u('panels', map.openings.length);
     this.site = u('site', SITE_WORDS);
     this.siteF = f('site', SITE_WORDS);
@@ -345,7 +349,7 @@ export function replayHash(sim: Sim, steps: number): number {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if ((t + i * 7) % 20 === 0) {
         rng ^= rng << 13; rng ^= rng >>> 17; rng ^= rng << 5;
-        sim.command(i, rng & 0x7ff, rng >>> 16, ((rng >>> 8) & 4095) - 2048, sim.match[M.tick]! * 16);
+        sim.command(i, rng & 0x3fff, rng >>> 16, ((rng >>> 8) & 4095) - 2048, sim.match[M.tick]! * 16);
       }
       sim.x.step_player(i);
     }

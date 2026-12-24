@@ -38,6 +38,9 @@ pub const HISTORY: usize = 32;
 pub const PANELS: u32 = 5;
 pub const DT: f32 = 1.0 / 60.0;
 pub const EYE: f32 = 1.65;
+/// Occhi da accovacciato e in scivolata.
+pub const EYE_CROUCH: f32 = 1.05;
+pub const EYE_SLIDE: f32 = 0.90;
 /// Occhi di chi è a terra.
 pub const EYE_DOWN: f32 = 0.6;
 
@@ -55,6 +58,7 @@ pub mod btn {
     pub const SWAP: u32 = 1024;
     pub const JUMP: u32 = 2048;
     pub const GRENADE: u32 = 4096;
+    pub const CROUCH: u32 = 8192;
 }
 
 pub mod phase {
@@ -186,6 +190,12 @@ pub struct Cfg {
     pub jump_h: f32,
     pub jump_cost: f32,
     pub air_control: f32,
+    pub crouch_speed: f32,
+    pub crouch_secs: f32,
+    pub crouch_spread: f32,
+    pub slide_speed: f32,
+    pub slide_secs: f32,
+    pub slide_cost: f32,
     // ondate
     pub base: f32,
     pub per_wave: f32,
@@ -555,6 +565,15 @@ pub struct Player {
     pub score: u32,
     /// Squadra in Deathmatch a squadre: 0 = Rossa, 1 = Blu.
     pub team: u32,
+    /// Fattore accovacciamento fluido (0 = in piedi, 1 = accovacciato).
+    pub crouch: f32,
+    /// Secondi rimanenti di scivolata (0 = fermo/non in scivolata).
+    pub slide_t: f32,
+    /// Attesa prima di poter scivolare di nuovo.
+    pub slide_cd: f32,
+    /// Direzione orizzontale bloccata all'inizio della scivolata.
+    pub slide_x: f32,
+    pub slide_z: f32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -686,6 +705,7 @@ pub struct PlayerView {
     pub yaw: [f32; MAX_PLAYERS],
     pub alive: [u32; MAX_PLAYERS],
     pub generation: [u32; MAX_PLAYERS],
+    pub crouch: [f32; MAX_PLAYERS],
 }
 
 #[repr(C)]
@@ -831,7 +851,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 76] = [
+    const O: [usize; 77] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -907,6 +927,7 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, pview.z),
         offset_of!(World, pview.yaw),
         offset_of!(World, pview.alive),
+        offset_of!(World, pview.crouch),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)
@@ -1031,7 +1052,7 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.upgraded[0], p.upgraded[1], p.heat.to_bits(), p.overheated.to_bits()].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.upgraded[0], p.upgraded[1], p.heat.to_bits(), p.overheated.to_bits(), p.crouch.to_bits(), p.slide_t.to_bits()].iter().for_each(|v| mix(*v));
     }
     for g in &w.grenades {
         if g.fuse > 0.0 {
@@ -1066,6 +1087,7 @@ pub(crate) mod tests {
         w.cfg = Cfg {
             walk: 4.2, sprint: 6.4, sprint_secs: 4.0, rest_secs: 6.0, accel: 14.0, radius: 0.35, aim_secs: 0.2, aim_speed: 0.6,
             run_out: 0.2, hp: 100.0, heal_wait: 5.0, heal_rate: 40.0, melee_dmg: 60.0, melee_secs: 0.7, melee_range: 1.7, jump_h: 0.55, jump_cost: 0.12, air_control: 0.25,
+            crouch_speed: 0.55, crouch_secs: 0.16, crouch_spread: 0.68, slide_speed: 7.8, slide_secs: 0.55, slide_cost: 0.18,
             base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
             first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
             slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
@@ -1385,5 +1407,49 @@ pub(crate) mod tests {
         w.m.timer = 0.01;
         enemy::tick(&mut w);
         assert_eq!(w.m.phase, phase::OVER);
+    }
+
+    #[test]
+    fn crouch_slide_precision_and_pvp_hitbox() {
+        let mut w = test_world();
+        w.m.mode = mode::DEATHMATCH;
+        enemy::join(&mut w, 0);
+        enemy::join(&mut w, 1);
+        enemy::start_match(&mut w, 123);
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (15.0, 18.0, 0);
+        (w.players[1].x, w.players[1].z, w.players[1].yaw) = (15.0, 14.5, 0);
+        w.players[0].weapon[0] = 4; // Sonaglio (spread + bloom)
+        w.players[0].mag[0] = 32;
+
+        // 1) Accovacciamento rallenta e migliora il bloom
+        for _ in 0..30 {
+            w.cmd[0] = Cmd { buttons: btn::FWD | btn::CROUCH, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert!(w.players[0].crouch > 0.99);
+        assert!(w.players[0].vx.hypot(w.players[0].vz) < w.cfg.walk * 0.65);
+
+        // 2) Scatto da accovacciato rialza, poi accovacciati in scatto avvia la scivolata
+        for _ in 0..35 {
+            w.cmd[0] = Cmd { buttons: btn::FWD | btn::SPRINT, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert!(w.players[0].crouch < 0.05 && w.players[0].running != 0);
+        (w.players[0].x, w.players[0].z) = (15.0, 18.0);
+        w.cmd[0] = Cmd { buttons: btn::FWD | btn::SPRINT | btn::CROUCH, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        assert!(w.players[0].slide_t > 0.4, "scivolata avviata da scatto");
+        let slide_spd = w.players[0].vx.hypot(w.players[0].vz);
+        assert!(slide_spd > w.cfg.sprint, "spinta scivolata sopra lo scatto: {slide_spd}");
+
+        // 3) Hitbox PvP abbassata quando 1 è accovacciato
+        (w.players[1].x, w.players[1].z, w.players[1].crouch) = (15.0, 14.5, 1.0);
+        enemy::remember(&mut w);
+        let cur = w.phist[w.m.tick as usize % HISTORY];
+        w.pview = cur;
+        assert!(ray::player(&w.pview, 1, [15.0, 1.62, 18.0], [0.0, 0.0, -1.0]).is_none(), "colpo a quota testa in piedi passa sopra chi è accovacciato");
+        assert!(matches!(ray::player(&w.pview, 1, [15.0, 1.06, 18.0], [0.0, 0.0, -1.0]), Some((_, true))), "colpo a 1,06 m colpisce in testa chi è accovacciato");
     }
 }

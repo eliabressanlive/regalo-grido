@@ -3,7 +3,7 @@ import { BTN } from '../sim/sim.ts';
 
 export type ActionId =
   | 'avanti' | 'indietro' | 'sinistra' | 'destra'
-  | 'scatto' | 'salta' | 'spara' | 'mira'
+  | 'scatto' | 'salta' | 'accovacciati' | 'spara' | 'mira'
   | 'usa' | 'ricarica' | 'torcia' | 'cambia' | 'granata';
 
 export interface ActionDef {
@@ -22,6 +22,7 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: 'destra', label: 'Destra', btn: BTN.RIGHT, def: 'KeyD', alt: 'ArrowRight' },
   { id: 'scatto', label: 'Scatto', btn: BTN.SPRINT, def: 'ShiftLeft', alt: 'ShiftRight' },
   { id: 'salta', label: 'Salta', btn: BTN.JUMP, def: 'Space' },
+  { id: 'accovacciati', label: 'Accovacciati / Scivola', btn: BTN.CROUCH, def: 'ControlLeft', alt: 'KeyC' },
   { id: 'spara', label: 'Spara', btn: BTN.FIRE, def: 'Mouse0' },
   { id: 'mira', label: 'Mira', btn: BTN.AIM, def: 'Mouse2' },
   { id: 'usa', label: 'Usa / Ripara / Rialza', btn: BTN.USE, def: 'KeyF' },
@@ -35,6 +36,7 @@ export type Bindings = Record<ActionId, string>;
 
 export const RESERVED_CODES = new Set(['Escape', 'F2', 'F3']);
 export const AIM_CANCEL_BTNS = BTN.SPRINT | BTN.RELOAD | BTN.SWAP | BTN.MELEE | BTN.GRENADE;
+export const CROUCH_CANCEL_BTNS = BTN.SPRINT | BTN.JUMP;
 
 export function defaultBindings(): Bindings {
   const out = {} as Bindings;
@@ -150,10 +152,14 @@ export function keyLabel(code: string): string {
 }
 
 export function shortKeyLabel(code: string): string {
-  return code === 'ShiftLeft' ? 'Maiusc' : keyLabel(code);
+  if (code === 'ShiftLeft') return 'Maiusc';
+  if (code === 'ControlLeft') return 'Ctrl';
+  return keyLabel(code);
 }
 
-export function resolveButtons(held: number, tapped: number, aimToggle: boolean, toggled: boolean): number {
-  if (!aimToggle) return held | tapped;
-  return (held & ~BTN.AIM) | (tapped & ~BTN.AIM) | (toggled ? BTN.AIM : 0);
+export function resolveButtons(held: number, tapped: number, aimToggle: boolean, aimToggled: boolean, crouchToggle = false, crouchToggled = false): number {
+  let out = held | tapped;
+  if (aimToggle) out = (out & ~BTN.AIM) | (aimToggled ? BTN.AIM : 0);
+  if (crouchToggle) out = (out & ~BTN.CROUCH) | (crouchToggled ? BTN.CROUCH : 0);
+  return out;
 }

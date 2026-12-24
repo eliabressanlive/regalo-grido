@@ -43,8 +43,8 @@ export interface RoomInfo {
 export const MOVED = 4001;
 /** Chiusura del WebSocket: cacciato da un amministratore. */
 export const KICKED = 4002;
-/** Condizione di un compagno nello snapshot. */
-export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32, TEAM_B: 64 } as const;
+/** Condizione di un compagno nello snapshot. `CROUCH | RUN` indica scivolata. */
+export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32, TEAM_B: 64, CROUCH: 128 } as const;
 
 export interface KillcamEvent {
   t: number;
@@ -207,8 +207,10 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint16(o + 5, u[b + P.yaw]!, true);
     v.setInt8(o + 7, (u[b + P.pitch]! | 0) >> 8);
     const life = u[b + P.alive]!;
-    v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
-      | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0) | (u[b + P.team]! ? MATE.TEAM_B : 0));
+    const sliding = f[b + P.slideT]! > 0;
+    const crouched = sliding || f[b + P.crouch]! > 0.35;
+    v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | ((u[b + P.running]! || sliding) ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
+      | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0) | (u[b + P.team]! ? MATE.TEAM_B : 0) | (crouched ? MATE.CROUCH : 0));
     v.setUint8(o + 9, (u[b + P.weapon + slot]! & 0x7f) | (u[b + P.upgraded + slot]! ? 0x80 : 0));
     v.setUint8(o + 10, Math.min(255, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!))); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
