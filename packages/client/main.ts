@@ -1446,7 +1446,19 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     }
     case EV.TORN: sound.at('strappo', x, y, z, 1, vary, true); view.burst(x, y, z, 9, 2.6, 0.05, 0.08, 0.14, 0.3, 1.2); break;
     case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); } else sound.at('monta', x, y, z, 0.7, vary); break;
-    case EV.WAVE: sound.flat('ondata', 0.7); hud.note(`Ondata ${a}`); break;
+    case EV.WAVE: {
+      if (!isDm()) {
+        const variant = (a - 1) % 3;
+        const rate = 0.94 + (((a * 37) % 13) / 100) - Math.min(0.08, (a - 1) * 0.006);
+        sound.flat(`ondata_scare_${variant}`, 0.95, rate);
+        if ($('fine').hidden) hud.waveScare(a);
+        if (!calm) kick += 0.036;
+      } else {
+        sound.flat('ondata', 0.7);
+        hud.note(`Ondata ${a}`);
+      }
+      break;
+    }
     case EV.CLEAR: sound.flat('respiro', 0.6); hud.note('Ondata superata. Riparate, comprate, respirate.', 4); break;
     case EV.DOWN: {
       const clip = `cade_${playerSkins[a] ?? 'sandro'}`;
@@ -2053,6 +2065,7 @@ function startKillcam(clip: KillcamClip, summary: Summary): void {
   kc.fakePu.fill(0);
   document.exitPointerLock();
   for (const id of ['pausa', 'fine', 'console', 'dm-respawn', 'azione', 'terra', 'annuncio', 'direzione']) hud.show(id, false);
+  hud.clearWaveScare();
   hud.show('gioco', true);
   $('killcam').hidden = false;
   const wName = sourceName(clip.source);

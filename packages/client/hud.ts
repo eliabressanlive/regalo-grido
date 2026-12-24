@@ -9,6 +9,7 @@ export class Hud {
   #hitT = 0;
   #noteT = 0;
   #hurtT = 0;
+  #scareT = 0;
 
   text(id: string, value: string): void {
     if (this.#last.get(id) === value) return;
@@ -44,6 +45,32 @@ export class Hud {
     $('direzione').hidden = false;
   }
   note(text: string, secs = 3): void { this.text('annuncio', text); this.#noteT = secs; this.show('annuncio', true); }
+
+  /** Jumpscare a tutto schermo trasparente per l'inizio di una nuova ondata in Brinati. */
+  waveScare(wave: number): void {
+    const el = $('ondata-scare');
+    const num = $('scare-num');
+    const label = String(wave);
+    num.textContent = label;
+    num.dataset.n = label;
+    el.hidden = false;
+    el.classList.remove('attivo');
+    void el.offsetWidth;
+    el.classList.add('attivo');
+    const badge = $('ondata');
+    badge.classList.remove('ondata-lampo');
+    void badge.offsetWidth;
+    badge.classList.add('ondata-lampo');
+    this.#scareT = 1.9;
+  }
+
+  clearWaveScare(): void {
+    this.#scareT = 0;
+    const el = $('ondata-scare');
+    el.classList.remove('attivo');
+    el.hidden = true;
+    $('ondata').classList.remove('ondata-lampo');
+  }
 
   gain(kwh: number): void {
     const li = document.createElement('li');
@@ -91,10 +118,12 @@ export class Hud {
     if (this.#hitT > 0 && (this.#hitT -= dt) <= 0) delete $('centro').dataset.colpo;
     if (this.#hurtT > 0 && (this.#hurtT -= dt) <= 0) $('direzione').hidden = true;
     if (this.#noteT > 0 && (this.#noteT -= dt) <= 0) this.show('annuncio', false);
+    if (this.#scareT > 0 && (this.#scareT -= dt) <= 0) this.clearWaveScare();
   }
 
   summary(s: Summary, me: number): void {
     this.#hurtT = this.#noteT = 0;
+    this.clearWaveScare();
     $('direzione').hidden = true;
     this.show('annuncio', false);
     const fine = $('fine');
@@ -182,6 +211,7 @@ export class Hud {
   reset(): void {
     this.#last.clear();
     this.#hitT = this.#noteT = this.#hurtT = 0;
+    this.clearWaveScare();
     delete $('centro').dataset.colpo;
     for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'tdm-barra', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'calore', 'batteria', 'perso']) $(id).hidden = true;
     $('perso').textContent = '';

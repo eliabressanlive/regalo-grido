@@ -17,7 +17,6 @@ const ring = (t: number, at: number, hz: number, decay: number) => (t < at ? 0 :
 
 export function recipes(): Record<string, [secs: number, gen: Gen]> {
   const a = low(0.5), b = low(0.09), c = high(0.35), d = low(0.18), g = high(0.5), h = low(0.12), i = low(0.03), j = high(0.6), k = low(0.02), n = low(0.3);
-  const bells = Array.from({ length: 34 }, (_, q) => [0.25 + q * 0.085 + ((q * 7) % 5) / 90, 3300 + ((q * 577) % 2100)] as const);
   // Carillon del pacco: dodici battute in tre tempi, scritte per questo gioco. Semitoni sopra il La.
   const tune = [[0, 12], [0.5, 19], [1, 15], [1.5, 14], [2.25, 10], [2.5, 12], [3, 7], [3.75, 8], [4.25, 15], [4.5, 11], [5, 12]] as const;
   const [o, p, q, u, v, w, x, y] = [low(0.35), low(0.06), high(0.45), low(0.14), low(0.4), low(0.07), high(0.2), low(0.02)];
@@ -56,7 +55,58 @@ export function recipes(): Record<string, [secs: number, gen: Gen]> {
     scatto: [0.09, (t, r) => j(r()) * env(t, 0, 0.006) * 0.6 + ring(t, 0.03, 900, 0.012) * 0.4],
     compra: [0.5, (t) => ring(t, 0, 440, 0.1) * 0.3 + ring(t, 0.09, 587, 0.12) * 0.3 + Math.sin(TAU * 100 * t) * env(t, 0, 0.2) * 0.15],
     negato: [0.25, (t) => Math.sign(Math.sin(TAU * 100 * t)) * env(t, 0, 0.06) * 0.22],
-    ondata: [4, (t, r) => bells.reduce((s, [at, hz]) => s + ring(t, at, hz, 0.045) * 0.09, 0) * Math.min(1, t) + (Math.sin(TAU * 100 * t) + Math.sin(TAU * 200 * t) * 0.6 + Math.sin(TAU * 300 * t) * 0.3) * 0.12 * Math.sin(Math.PI * t / 4) ** 2 + i(r()) * Math.sin(Math.PI * t / 4) * 1.2],
+    ondata: [2.3, (t, r) => {
+      // Jumpscare horror base: slam sub-bass + stridio dissonante + urlo distorto.
+      const slam = Math.sin(TAU * (38 * t + 11 * (1 - Math.exp(-t * 36)))) * env(t, 0, 0.24) * 1.15
+        + b(r()) * env(t, 0, 0.16) * 3.2;
+      const screechEnv = Math.min(1, t * 55) * env(t, 0.015, 0.62);
+      const gliss = 1 + 0.08 * Math.sin(t * 28) + 0.12 * Math.min(1, t * 1.4);
+      const strings = (saw(t * 622 * gliss) + saw(t * 659 * gliss) + saw(t * 932 * gliss) * 0.85 + saw(t * 1245 * gliss) * 0.6) * 0.26 * screechEnv;
+      const screamPitch = 440 + 360 * Math.exp(-t * 2.8) + 55 * Math.sin(TAU * 34 * t);
+      const scream = Math.tanh((saw(t * screamPitch) * 1.4 + ring(t, 0.01, 2380, 0.38) * 0.7 + g(r()) * 0.6) * 2.4) * Math.min(1, t * 40) * env(t, 0.02, 0.42) * 0.55;
+      const tail = (Math.sin(TAU * 46 * t) + Math.sin(TAU * 49.5 * t)) * 0.22 * Math.sin(Math.PI * Math.min(1, t / 2.3)) * env(t, 0.2, 0.85)
+        + ring(t, 0.004, 415, 0.34) * 0.35 + ring(t, 0.008, 622, 0.28) * 0.28;
+      const fadeOut = Math.min(1, Math.max(0, (2.3 - t) / 0.28));
+      return Math.tanh((slam + strings + scream + tail) * 1.35) * fadeOut;
+    }],
+    ondata_scare_0: [2.35, (t, r) => {
+      // Variante 1: botta viscerale sub-bass + violini stridenti in seconda minore + urlo graffiato.
+      const slam = Math.sin(TAU * (34 * t + 14 * (1 - Math.exp(-t * 42)))) * env(t, 0, 0.28) * 1.25
+        + b(r()) * env(t, 0, 0.18) * 3.6 + q(r()) * env(t, 0, 0.035) * 1.4;
+      const vib = 1 + 0.035 * Math.sin(TAU * 19 * t) + 0.14 * Math.min(1, t * 0.9);
+      const strings = (saw(t * 587 * vib) + saw(t * 622 * vib) + saw(t * 831 * vib) * 0.9 + saw(t * 1175 * vib) * 0.7) * 0.28 * Math.min(1, t * 60) * env(t, 0.012, 0.68);
+      const shriekHz = 520 + 410 * Math.exp(-t * 3.4) + 70 * Math.sin(TAU * 43 * t);
+      const shriek = Math.tanh((saw(t * shriekHz) * 1.6 + Math.sin(TAU * 2640 * t) * 0.55 + j(r()) * 0.75) * 2.8) * Math.min(1, t * 48) * env(t, 0.018, 0.44) * 0.58;
+      const metal = (ring(t, 0.003, 392, 0.42) + ring(t, 0.007, 554, 0.34) + ring(t, 0.012, 1660, 0.22)) * 0.28;
+      const drone = (Math.sin(TAU * 43 * t) + Math.sin(TAU * 46.2 * t) * 0.8 + i(r()) * 1.5) * 0.22 * env(t, 0.18, 0.95);
+      const fadeOut = Math.min(1, Math.max(0, (2.35 - t) / 0.3));
+      return Math.tanh((slam + strings + shriek + metal + drone) * 1.35) * fadeOut;
+    }],
+    ondata_scare_1: [2.45, (t, r) => {
+      // Variante 2: colpo metallico spezzato + glissando acuto stile archi horror + ruggito distorto.
+      const slam = Math.sin(TAU * (42 * t + 16 * (1 - Math.exp(-t * 38)))) * env(t, 0, 0.25) * 1.2
+        + w(r()) * env(t, 0, 0.2) * 3.4 + ring(t, 0, 148, 0.22) * 0.75;
+      const rise = 1 + 0.32 * (1 - Math.exp(-t * 2.2)) + 0.025 * Math.sin(TAU * 27 * t);
+      const strings = (saw(t * 740 * rise) + saw(t * 784 * rise) + saw(t * 1046 * rise) * 0.85 + saw(t * 1480 * rise) * 0.65) * 0.26 * Math.min(1, t * 50) * env(t, 0.02, 0.72);
+      const growlHz = 185 + 290 * Math.exp(-t * 2.2) + 48 * Math.sin(TAU * 29 * t);
+      const scream = Math.tanh((saw(t * growlHz) * 1.5 + saw(t * growlHz * 2.97) * 0.9 + g(r()) * 0.9) * 3.1) * Math.min(1, t * 35) * env(t, 0.025, 0.56) * 0.56;
+      const sting = (ring(t, 0.005, 1975, 0.26) + ring(t, 0.015, 2093, 0.24) + ring(t, 0.06, 988, 0.35)) * 0.24;
+      const sub = (Math.sin(TAU * 39 * t) + Math.sin(TAU * 41.8 * t)) * 0.25 * env(t, 0.22, 0.95);
+      const fadeOut = Math.min(1, Math.max(0, (2.45 - t) / 0.32));
+      return Math.tanh((slam + strings + scream + sting + sub) * 1.35) * fadeOut;
+    }],
+    ondata_scare_2: [2.5, (t, r) => {
+      // Variante 3: doppio battito/slam ravvicinato + cluster dissonante tagliente + urlo spezzato.
+      const slam1 = Math.sin(TAU * (36 * t + 13 * (1 - Math.exp(-t * 45)))) * env(t, 0, 0.22) * 1.2 + b(r()) * env(t, 0, 0.14) * 3.2;
+      const slam2 = t < 0.16 ? 0 : (Math.sin(TAU * (31 * (t - 0.16) + 10 * (1 - Math.exp(-(t - 0.16) * 40)))) * env(t, 0.16, 0.26) * 1.05 + b(r()) * env(t, 0.16, 0.16) * 2.6);
+      const trem = 0.65 + 0.35 * Math.sin(TAU * 22 * t);
+      const strings = (saw(t * 698) + saw(t * 740) + saw(t * 988) * 0.9 + saw(t * 1397) * 0.75) * 0.27 * trem * Math.min(1, t * 65) * env(t, 0.01, 0.78);
+      const shriekHz = 610 - 260 * Math.min(1, t * 1.1) + 85 * Math.sin(TAU * 38 * t);
+      const shriek = Math.tanh((saw(t * shriekHz) * 1.7 + ring(t, 0.015, 2960, 0.32) * 0.8 + x(r()) * 0.85) * 2.9) * Math.min(1, t * 45) * env(t, 0.02, 0.52) * 0.56;
+      const scrape = (ring(t, 0.004, 466, 0.45) + ring(t, 0.165, 659, 0.36) + i(r()) * 1.6 * env(t, 0.16, 0.85)) * 0.25;
+      const fadeOut = Math.min(1, Math.max(0, (2.5 - t) / 0.34));
+      return Math.tanh((slam1 + slam2 + strings + shriek + scrape) * 1.35) * fadeOut;
+    }],
     cade: [1.1, (t, r) => Math.sin(TAU * (150 * t - 52 * t * t)) * env(t, 0, 0.35) * 0.6 + b(r()) * env(t, 0.32, 0.1) * 3 + ring(t, 0.34, 71, 0.16) * 0.7],
     rialza: [0.9, (t, r) => ring(t, 0, 262, 0.16) * 0.3 + ring(t, 0.12, 392, 0.2) * 0.32 + ring(t, 0.26, 659, 0.3) * 0.26 + g(r()) * env(t, 0.26, 0.05) * 0.5 + Math.sin(TAU * 100 * t) * env(t, 0.26, 0.2) * 0.2],
     battito: [0.5, (t) => ring(t, 0, 54, 0.06) * 0.8 + ring(t, 0.19, 47, 0.07) * 0.6],
@@ -370,7 +420,7 @@ export class Sound {
     v.busy = true;
     src.onended = () => { v.busy = false; src.disconnect(); };
     src.connect(v.gain);
-    if (v.pan === null && name in BLEND) v.gain.connect(this.#hall); else if (v.pan === null) try { v.gain.disconnect(this.#hall); } catch { /* non era collegato */ }
+    if (v.pan === null && (name in BLEND || name.startsWith('ondata'))) v.gain.connect(this.#hall); else if (v.pan === null) try { v.gain.disconnect(this.#hall); } catch { /* non era collegato */ }
     src.start(delay ? this.#ctx!.currentTime + delay : 0);
   }
 }
