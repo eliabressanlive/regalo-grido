@@ -81,7 +81,7 @@ export class Net {
     ruolo: string,
     skin: string,
     wantRtc: boolean,
-    opts: { chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string; modo?: GameMode } = {},
+    opts: { chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string; modo?: GameMode; squadra?: 0 | 1 } = {},
   ): void {
     const rtc = wantRtc && 'RTCPeerConnection' in window;
     if (!rtc) this.rtcNote = wantRtc ? 'non supportato dal browser' : 'disattivato';

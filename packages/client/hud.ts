@@ -1,5 +1,6 @@
 // Interfaccia: tocca il DOM solo quando un valore cambia.
-import type { Summary } from '../proto/proto.ts';
+import { isDmMode, type Summary } from '../proto/proto.ts';
+import { TEAM_COLORS, TEAM_NAMES, TEAM_SHORT } from '../sim/sim.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -53,12 +54,13 @@ export class Hud {
     li.addEventListener('animationend', () => li.remove());
   }
 
-  feed(killer: string | null, weapon: string, victim: string, head: boolean, highlight: boolean): void {
+  feed(killer: string | null, weapon: string, victim: string, head: boolean, highlight: boolean, killerCol?: string, victimCol?: string): void {
     const li = document.createElement('li');
     if (highlight) li.className = 'io';
     if (killer) {
       const k = document.createElement('span');
       k.textContent = killer;
+      if (killerCol) k.style.color = killerCol;
       const w = document.createElement('span');
       w.className = 'kf-arma';
       w.textContent = weapon;
@@ -71,10 +73,12 @@ export class Hud {
       }
       const v = document.createElement('span');
       v.textContent = victim;
+      if (victimCol) v.style.color = victimCol;
       li.append(v);
     } else {
       const s = document.createElement('span');
       s.textContent = `${victim} si è eliminato`;
+      if (victimCol) s.style.color = victimCol;
       li.append(s);
     }
     const ul = $('dm-feed');
@@ -94,10 +98,46 @@ export class Hud {
     $('direzione').hidden = true;
     this.show('annuncio', false);
     const fine = $('fine');
-    const dm = s.modo === 'deathmatch';
+    const dm = isDmMode(s.modo), tdm = s.modo === 'team_deathmatch';
     fine.classList.toggle('dm', dm);
     $('rivedi-killcam').hidden = !dm || !s.killcam;
-    if (dm) {
+    if (tdm) {
+      const [s0, s1] = s.squadre ?? [0, 0];
+      const myRow = s.righe.find((r) => r.id === me);
+      const wt = s.squadraVincitrice;
+      $('fine-pill').innerHTML = '<span class="led-ambra"></span>Gara conclusa';
+      $('fine-v').textContent = `Rossa ${s0} – ${s1} Blu · 5:00`;
+      $('fine-badge').innerHTML = '<span class="led-ambra"></span>Deathmatch a squadre &middot; Classifica finale';
+      $('fine-titolo').textContent = wt !== undefined
+        ? myRow && myRow.squadra === wt
+          ? `Vittoria ${TEAM_NAMES[wt]}! (${s0} – ${s1})`
+          : `Vince la ${TEAM_NAMES[wt]}! (${s0} – ${s1})`
+        : 'Partita terminata · Nessuna uccisione';
+      $('fine-testa').innerHTML = '<tr><th>Squadra</th><th>Nome</th><th>Punti</th><th>Morti</th><th>Alla testa</th><th>Precisione</th><th>kWh spesi</th></tr>';
+      const sorted = [...s.righe].sort((a, b) => {
+        const wa = wt !== undefined ? (a.squadra === wt ? 0 : 1) : (a.squadra ?? 0);
+        const wb = wt !== undefined ? (b.squadra === wt ? 0 : 1) : (b.squadra ?? 0);
+        return (wa - wb) || ((b.punti ?? b.uccisioni) - (a.punti ?? a.uccisioni)) || ((a.morti ?? 0) - (b.morti ?? 0));
+      });
+      $('fine-righe').replaceChildren(...sorted.map((r) => {
+        const tr = document.createElement('tr');
+        if (r.id === me) tr.className = 'io';
+        const sq = r.squadra ?? 0;
+        const tdSq = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = 'tdm-pill';
+        pill.style.setProperty('--tc', TEAM_COLORS[sq]!);
+        pill.textContent = TEAM_SHORT[sq]!;
+        tdSq.append(pill);
+        tr.append(tdSq);
+        for (const v of [r.nome, r.punti ?? r.uccisioni, r.morti ?? 0, r.teste, `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`, r.spesi]) {
+          const td = document.createElement('td');
+          td.textContent = String(v);
+          tr.append(td);
+        }
+        return tr;
+      }));
+    } else if (dm) {
       $('fine-pill').innerHTML = '<span class="led-ambra"></span>Gara conclusa';
       $('fine-v').textContent = 'Deathmatch · 5:00';
       $('fine-badge').innerHTML = '<span class="led-ambra"></span>Fine tempo &middot; Classifica finale';
@@ -143,7 +183,7 @@ export class Hud {
     this.#last.clear();
     this.#hitT = this.#noteT = this.#hurtT = 0;
     delete $('centro').dataset.colpo;
-    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'calore', 'batteria', 'perso']) $(id).hidden = true;
+    for (const id of ['direzione', 'annuncio', 'fine', 'azione', 'terra', 'dm-respawn', 'dm-timer', 'tdm-barra', 'dm-feed', 'dm-classifica', 'killcam', 'ottica', 'miccia', 'calore', 'batteria', 'perso']) $(id).hidden = true;
     $('perso').textContent = '';
     $('guadagni').replaceChildren();
     $('dm-feed').replaceChildren();

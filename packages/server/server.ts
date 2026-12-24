@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs';
 import { join as path } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
-import { EV, EVENT_WORDS, GRENADE_WORDS, M, MAX_GRENADES, MAX_PLAYERS, MODE, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TICK_HZ } from '../sim/sim.ts';
+import { EV, EVENT_WORDS, GRENADE_WORDS, M, MAX_GRENADES, MAX_PLAYERS, MODE, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TEAM_COLORS, TEAM_MAX, TICK_HZ } from '../sim/sim.ts';
 import { Bot } from '../sim/bot.ts';
 import { gruppi } from '../sim/valori.ts';
-import { CMD_BYTES, INPUT_HEAD, KICKED, MATE, MOVED, MSG, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type GameMode, type KillcamClip, type KillcamEvent, type KillcamFrame, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, isDmMode, KICKED, MATE, MOVED, MSG, roomCapacity, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type GameMode, type KillcamClip, type KillcamEvent, type KillcamFrame, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
 import { loadConfig, ROOT } from './config.ts';
 
 const STEP_MS = 1000 / TICK_HZ;
@@ -27,7 +27,7 @@ const SILENCE_MS = 6000;
 const MAX_ROOMS = 12;
 
 /** Posto tenuto a chi ha perso la rete, con il suo stato di quel momento. */
-interface Seat { chiave: string; nome: string; ruolo: string; skin: string; until: number; partita: number; bytes: Uint8Array; stats: Uint32Array }
+interface Seat { chiave: string; nome: string; ruolo: string; skin: string; squadra: 0 | 1; until: number; partita: number; bytes: Uint8Array; stats: Uint32Array }
 
 interface Client {
   id: number;
@@ -39,6 +39,7 @@ interface Client {
   nome: string;
   ruolo: string;
   skin: string;
+  squadra: 0 | 1;
   ws: WebSocket;
   pc: PeerConnection | null;
   dc: DataChannel | null;
@@ -98,6 +99,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     id: string;
     nome: string;
     modo: GameMode;
+    maxPlayers: number;
     sim: Sim;
     clients: (Client | null)[];
     bots: (Bot | null)[];
@@ -108,11 +110,13 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     autoStart: boolean;
     keepEmpty: boolean;
     present: (i: number) => boolean;
+    teamCount: (t: 0 | 1) => number;
+    pickTeam: (wanted?: number) => 0 | 1 | -1;
     info: () => RoomInfo;
     valori: () => ServerJson;
     pickHost: () => void;
     roster: () => void;
-    begin: (riavvio?: boolean) => void;
+    begin: (riavvio?: boolean, motivo?: 'squadre') => void;
     enter: (id: number) => void;
     drop: (c: Client, code?: number) => void;
     leave: (c: Client) => void;
@@ -188,13 +192,16 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
 
   async function createRoom(nome: string, opts: { modo?: GameMode; autoStart?: boolean; keepEmpty?: boolean; id?: string; roomBot?: number; roomProva?: ServerOptions['prova'] } = {}): Promise<Room> {
     const id = opts.id ?? String(++nextRoomId);
-    const modo: GameMode = opts.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+    const modo: GameMode = opts.modo === 'team_deathmatch' ? 'team_deathmatch' : opts.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+    const maxPlayers = roomCapacity(modo);
+    const dmLike = isDmMode(modo);
     // Ogni stanza ha la sua copia di gioco e armi così la console amministratore resta isolata alla stanza.
     const roomCfg = { ...cfg, gioco: structuredClone(cfg.gioco), armi: structuredClone(cfg.armi) };
     const sim = await Sim.load(wasm, roomCfg);
     sim.match[M.authority] = 1;
     sim.match[M.god] = opts.roomProva ? 1 : 0;
-    if (modo === 'deathmatch') sim.x.set_mode(MODE.DEATHMATCH);
+    if (modo === 'team_deathmatch') sim.x.set_mode(MODE.TEAM_DEATHMATCH);
+    else if (modo === 'deathmatch') sim.x.set_mode(MODE.DEATHMATCH);
 
     const knobs = [...new Map(gruppi(roomCfg).flatMap((g) => g.valori).map((k) => [k.id, k])).values()];
     const initial = new Map(knobs.map((k) => [k.id, sim.tune(k.id)]));
@@ -205,16 +212,33 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     const roomProva = opts.roomProva;
     const autoStart = opts.autoStart ?? false;
     const keepEmpty = opts.keepEmpty ?? false;
+    /** In Deathmatch a squadre: true appena la partita ha avuto almeno un giocatore per squadra. */
+    let tdmHadBoth = false;
 
     const present = (i: number) => clients[i] !== null || bots[i] !== null;
+    const teamOf = (i: number): 0 | 1 => clients[i]?.squadra ?? seats[i]?.squadra ?? ((i & 1) as 0 | 1);
+    const teamCount = (t: 0 | 1): number => {
+      let n = 0;
+      for (let i = 0; i < maxPlayers; i++) if ((clients[i] || seats[i] || bots[i]) && teamOf(i) === t) n++;
+      return n;
+    };
+    const pickTeam = (wanted?: number): 0 | 1 | -1 => {
+      if (modo !== 'team_deathmatch') return 0;
+      const c0 = teamCount(0), c1 = teamCount(1);
+      if ((wanted === 0 || wanted === 1) && (wanted === 0 ? c0 : c1) < TEAM_MAX) return wanted;
+      if (c0 <= c1 && c0 < TEAM_MAX) return 0;
+      if (c1 < TEAM_MAX) return 1;
+      return -1;
+    };
 
-    // Registrazione circolare degli ultimi ~4,5 s per il filmato dell'ultima uccisione (solo Deathmatch).
+    // Registrazione circolare degli ultimi ~4,5 s per il filmato dell'ultima uccisione (Deathmatch / Deathmatch a squadre).
     const KC_KEEP = 270;
     const KC_PRE = 192;
     const KC_POST = 48;
     const KC_EVENTS = new Set<number>([EV.SHOT, EV.HIT, EV.HURT, EV.DEAD, EV.BOOM, EV.THROW, EV.BOUNCE, EV.MELEE, EV.TRAP]);
     const r3 = (v: number) => Math.round(v * 1000) / 1000;
     const roleColor = (ruolo: string) => squadra.find((r) => r.id === ruolo)?.colore ?? '#ffb454';
+    const playerColor = (ruolo: string, team: 0 | 1) => (modo === 'team_deathmatch' ? TEAM_COLORS[team]! : roleColor(ruolo));
     let kcFrames: KillcamFrame[] = [];
     let kcEvents: KillcamEvent[] = [];
     let kcLast: KillcamClip | null = null;
@@ -235,11 +259,11 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     const resetKillcam = () => { kcFrames = []; kcEvents = []; kcPending = null; kcLast = null; };
     const snapshotCast = () => {
       const out: { id: number; nome: string; skin: string; colore: string }[] = [];
-      for (let i = 0; i < MAX_PLAYERS; i++) {
+      for (let i = 0; i < maxPlayers; i++) {
         const c = clients[i];
-        if (c) out.push({ id: i, nome: c.nome, skin: c.skin, colore: roleColor(c.ruolo) });
-        else if (seats[i]) out.push({ id: i, nome: seats[i]!.nome, skin: seats[i]!.skin, colore: roleColor(seats[i]!.ruolo) });
-        else if (bots[i]) out.push({ id: i, nome: `Bot ${i}`, skin: skinList[i % skinList.length]!.id, colore: squadra[i % squadra.length]!.colore });
+        if (c) out.push({ id: i, nome: c.nome, skin: c.skin, colore: playerColor(c.ruolo, c.squadra) });
+        else if (seats[i]) out.push({ id: i, nome: seats[i]!.nome, skin: seats[i]!.skin, colore: playerColor(seats[i]!.ruolo, seats[i]!.squadra) });
+        else if (bots[i]) out.push({ id: i, nome: `Bot ${i}`, skin: skinList[i % skinList.length]!.id, colore: playerColor(squadra[i % squadra.length]!.id, teamOf(i)) });
       }
       return out;
     };
@@ -291,6 +315,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       id,
       nome,
       modo,
+      maxPlayers,
       sim,
       clients,
       bots,
@@ -301,19 +326,22 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       autoStart,
       keepEmpty,
       present,
+      teamCount,
+      pickTeam,
       info(): RoomInfo {
         let giocatori = 0;
-        for (let i = 0; i < MAX_PLAYERS; i++) if (clients[i] || seats[i] || bots[i]) giocatori++;
+        for (let i = 0; i < maxPlayers; i++) if (clients[i] || seats[i] || bots[i]) giocatori++;
         const ph = sim.match[M.phase]!;
         return {
           id,
           nome,
           modo,
           giocatori,
-          massimo: MAX_PLAYERS,
+          massimo: maxPlayers,
           fase: ph === PHASE.IDLE ? 'attesa' : ph === PHASE.OVER ? 'fine' : 'partita',
           ondata: sim.match[M.wave]!,
-          tempo: modo === 'deathmatch' && ph !== PHASE.IDLE && ph !== PHASE.OVER ? Math.ceil(sim.matchF[M.timer]!) : 0,
+          tempo: dmLike && ph !== PHASE.IDLE && ph !== PHASE.OVER ? Math.ceil(sim.matchF[M.timer]!) : 0,
+          ...(modo === 'team_deathmatch' ? { squadre: [teamCount(0), teamCount(1)] as [number, number] } : {}),
         };
       },
       valori: () => ({ t: 'valori', valori: Object.fromEntries(knobs.map((k) => [k.id, sim.tune(k.id)])) }),
@@ -325,23 +353,26 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       },
       roster(): void {
         const giocatori: RosterEntry[] = [];
-        for (let i = 0; i < MAX_PLAYERS; i++) {
+        for (let i = 0; i < maxPlayers; i++) {
           const c = clients[i];
-          if (c) giocatori.push({ id: i, nome: c.nome, ruolo: c.ruolo, skin: c.skin });
-          else if (seats[i]) giocatori.push({ id: i, nome: seats[i]!.nome, ruolo: seats[i]!.ruolo, skin: seats[i]!.skin, via: true });
-          else if (bots[i]) giocatori.push({ id: i, nome: `Bot ${i}`, ruolo: squadra[i % squadra.length]!.id, skin: skinList[i % skinList.length]!.id });
+          const sq = modo === 'team_deathmatch' ? { squadra: teamOf(i) } : {};
+          if (c) giocatori.push({ id: i, nome: c.nome, ruolo: c.ruolo, skin: c.skin, ...sq });
+          else if (seats[i]) giocatori.push({ id: i, nome: seats[i]!.nome, ruolo: seats[i]!.ruolo, skin: seats[i]!.skin, via: true, ...sq });
+          else if (bots[i]) giocatori.push({ id: i, nome: `Bot ${i}`, ruolo: squadra[i % squadra.length]!.id, skin: skinList[i % skinList.length]!.id, ...sq });
         }
         for (const c of clients) if (c) sendJson(c.ws, { t: 'squadra', giocatori, host: room.hostId });
       },
-      begin(riavvio = false): void {
+      begin(riavvio = false, motivo?: 'squadre'): void {
         room.announced = false;
         room.partita++;
         resetKillcam();
         if (roomBot > 0) {
-          for (let i = 0, n = roomBot - bots.filter(Boolean).length; i < MAX_PLAYERS && n > 0; i++) {
-            if (!present(i) && !seats[i]) { bots[i] = new Bot(sim, i); sim.x.join(i); n--; }
+          for (let i = 0, n = roomBot - bots.filter(Boolean).length; i < maxPlayers && n > 0; i++) {
+            if (!present(i) && !seats[i]) { bots[i] = new Bot(sim, i); sim.x.set_team(i, (i & 1) as 0 | 1); sim.x.join(i); n--; }
           }
         }
+        for (let i = 0; i < maxPlayers; i++) if (clients[i] || bots[i]) sim.x.set_team(i, teamOf(i));
+        tdmHadBoth = modo === 'team_deathmatch' && teamCount(0) > 0 && teamCount(1) > 0;
         sim.x.start_match((Math.random() * 0xffffffff) >>> 0);
         if (roomProva && modo === 'brinati') {
           if (roomProva.aperta) sim.x.open_zones((1 << cfg.mappa.zone.length) - 1, 0b1000101);
@@ -349,11 +380,15 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
           const wid = roomProva.arma ? cfg.armi.findIndex((a) => a.id === roomProva.arma) + 1 : 2, { caricatore, riserva } = cfg.armi[wid - 1]!;
           for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU.set([wid, sim.playersU[i * PLAYER_WORDS + P.mag]!, caricatore, sim.playersU[i * PLAYER_WORDS + P.reserve]!, riserva], i * PLAYER_WORDS + P.weapon + 1);
         }
-        for (const c of clients) if (c) sendJson(c.ws, { t: 'via', riavvio });
+        for (const c of clients) if (c) sendJson(c.ws, { t: 'via', riavvio, ...(motivo ? { motivo } : {}) });
       },
       enter(playerId: number): void {
+        sim.x.set_team(playerId, teamOf(playerId));
         sim.x.join(playerId);
         if (autoStart && sim.match[M.phase] === PHASE.IDLE) room.begin();
+        else if (modo === 'team_deathmatch' && sim.match[M.phase] === PHASE.WAVE && !tdmHadBoth && teamCount(0) > 0 && teamCount(1) > 0) {
+          room.begin(false, 'squadre');
+        }
       },
       vacate(playerId: number, keepRoom = false): void {
         seats[playerId] = null;
@@ -370,7 +405,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const phase = sim.match[M.phase];
         if (phase === PHASE.PAUSE || phase === PHASE.WAVE) {
           seats[c.id] = {
-            chiave: c.chiave, nome: c.nome, ruolo: c.ruolo, skin: c.skin, until: performance.now() + posto, partita: room.partita,
+            chiave: c.chiave, nome: c.nome, ruolo: c.ruolo, skin: c.skin, squadra: c.squadra, until: performance.now() + posto, partita: room.partita,
             bytes: sim.playerBytes[c.id]!.slice(), stats: sim.stats.slice(c.id * STATS.length, (c.id + 1) * STATS.length),
           };
           sim.x.away(c.id);
@@ -409,7 +444,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
           const v = wanted === null ? initial.get(k.id)! : Object.hasOwn(wanted, k.id) ? wanted[k.id] : undefined;
           if (typeof v === 'number' && Number.isFinite(v)) sim.tune(k.id, Math.max(k.min, Math.min(k.max, k.passo >= 1 ? Math.round(v) : v)));
         }
-        if (modo === 'deathmatch' && sim.match[M.phase] === PHASE.WAVE) {
+        if (dmLike && sim.match[M.phase] === PHASE.WAVE) {
           const newDur = sim.tune('gioco.deathmatch.durata');
           if (newDur !== prevDur) sim.matchF[M.timer] = Math.max(1, Math.min(newDur, sim.matchF[M.timer]! + (newDur - prevDur)));
         }
@@ -417,19 +452,29 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       },
       finish(only?: Client): void {
         room.announced = true;
-        if (modo === 'deathmatch' && kcPending) freezeKillcam(sim.match[M.tick]!);
-        const rows = clients.filter((c) => c !== null).map(({ id: pid, nome: pnome }) => {
+        if (dmLike && kcPending) freezeKillcam(sim.match[M.tick]!);
+        const rows = clients.filter((c) => c !== null).map(({ id: pid, nome: pnome, squadra: psq }) => {
           const s = (k: (typeof STATS)[number]) => sim.stats[pid * STATS.length + STATS.indexOf(k)]!;
           return {
             id: pid, nome: pnome, uccisioni: s('uccisioni'), teste: s('teste'), colpi: s('colpi'), centri: s('centri'), pannelli: s('pannelli'),
             rialzi: s('rialzi'), spesi: s('spesi'), morti: s('cadute'), punti: sim.playersU[pid * PLAYER_WORDS + P.score]!,
+            ...(modo === 'team_deathmatch' ? { squadra: psq } : {}),
             ultima: s('ultimaUccisione'),
           };
         });
         let vincitore: number | undefined;
-        if (modo === 'deathmatch') {
+        let squadraVincitrice: 0 | 1 | undefined;
+        let squadreScore: [number, number] | undefined;
+        if (dmLike) {
           rows.sort((a, b) => (b.punti - a.punti) || (b.ultima - a.ultima) || (a.morti - b.morti));
-          if (rows.length > 0 && rows[0]!.punti > 0) vincitore = rows[0]!.id;
+          if (modo === 'team_deathmatch') {
+            const s0 = sim.match[M.teamScore]!, s1 = sim.match[M.teamScore + 1]!;
+            const lk0 = sim.match[M.teamLastKill]!, lk1 = sim.match[M.teamLastKill + 1]!;
+            squadreScore = [s0, s1];
+            if (s0 > 0 || s1 > 0) squadraVincitrice = (s0 > s1 || (s0 === s1 && lk0 >= lk1)) ? 0 : 1;
+          } else if (rows.length > 0 && rows[0]!.punti > 0) {
+            vincitore = rows[0]!.id;
+          }
         }
         const righe = rows.map(({ ultima: _, ...r }) => r);
         const payload: ServerJson = {
@@ -437,7 +482,9 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
           modo,
           ondata: sim.match[M.wave]!,
           ...(vincitore !== undefined ? { vincitore } : {}),
-          ...(modo === 'deathmatch' && kcLast ? { killcam: kcLast } : {}),
+          ...(squadraVincitrice !== undefined ? { squadraVincitrice } : {}),
+          ...(squadreScore ? { squadre: squadreScore } : {}),
+          ...(dmLike && kcLast ? { killcam: kcLast } : {}),
           righe,
         };
         for (const c of only ? [only] : clients) if (c) sendJson(c.ws, payload);
@@ -457,7 +504,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         // Nessuno collegato ma qualcuno può rientrare: la partita lo aspetta.
         if (seats.some(Boolean) && !clients.some(Boolean)) return { botMs: 0, simMs: 0, netMs: 0 };
         const t0 = performance.now();
-        const dmRec = modo === 'deathmatch' && sim.match[M.phase] === PHASE.WAVE;
+        const dmRec = dmLike && sim.match[M.phase] === PHASE.WAVE;
         const tickShots: { player: number; shots: number[] }[] = [];
         for (const c of clients) {
           if (!c) continue;
@@ -512,7 +559,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
                 const killerName = kc?.nome ?? seats[killer]?.nome ?? `Collega ${killer + 1}`;
                 const victimName = vc?.nome ?? seats[ea]?.nome ?? `Collega ${ea + 1}`;
                 const killerSkin = kc?.skin ?? seats[killer]?.skin ?? 'sandro';
-                const killerColor = roleColor(kc?.ruolo ?? seats[killer]?.ruolo ?? squadra[0]!.id);
+                const killerColor = playerColor(kc?.ruolo ?? seats[killer]?.ruolo ?? squadra[0]!.id, teamOf(killer));
                 kcPending = {
                   killer, victim: ea, source, head, killTick: curTick, endTick: curTick + KC_POST,
                   killerName, victimName, killerSkin, killerColor, cast: snapshotCast(),
@@ -614,7 +661,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
             const roomNum = ++nextRoomId;
             const cleanRoom = String(m.nomeStanza ?? '').replace(/\p{C}/gu, '').trim().slice(0, 24);
             const roomName = cleanRoom || (rawNome ? `Stanza di ${rawNome}` : `Stanza ${roomNum}`);
-            const roomMode: GameMode = m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+            const roomMode: GameMode = m.modo === 'team_deathmatch' ? 'team_deathmatch' : m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
             try {
               room = await createRoom(roomName, { id: String(roomNum), modo: roomMode });
               created = true;
@@ -637,30 +684,37 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const old = mia ? room.clients.find((c) => c?.chiave === mia) : null;
         if (old) room.drop(old, MOVED);
         const mine = mia ? room.seats.findIndex((s) => s?.chiave === mia) : -1, seat = mine >= 0 ? room.seats[mine]! : null;
-        const id = seat ? mine : room.clients.findIndex((_, i) => !room.present(i) && !room.seats[i]);
+        let id = seat ? mine : -1;
+        if (id < 0) {
+          for (let i = 0; i < room.maxPlayers; i++) if (!room.present(i) && !room.seats[i]) { id = i; break; }
+        }
         if (id < 0) { sendJson(ws, { t: 'pieno' }); ws.close(); return; }
+        const assignedTeam = seat ? seat.squadra : room.pickTeam(m.squadra);
+        if (assignedTeam === -1) { sendJson(ws, { t: 'pieno' }); ws.close(); return; }
+        const team: 0 | 1 = assignedTeam;
         const nome = seat?.nome ?? (rawNome || `Collega ${id + 1}`);
         const ruolo = seat?.ruolo ?? (ruoli.has(m.ruolo) ? m.ruolo : squadra[id % squadra.length]!.id);
         const skin = seat?.skin ?? (m.skin && skinIds.has(m.skin) ? m.skin : 'sandro');
         const out = new Uint8Array(SNAP_MAX);
         myRoom = room;
-        me = room.clients[id] = {
-          id, nome, ruolo, skin, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'),
+        const joined: Client = {
+          id, nome, ruolo, skin, squadra: team, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'),
           joinedAt: ++joinSeq, heard: performance.now(),
           seqs: new Uint32Array(QUEUE), buttons: new Uint16Array(QUEUE), yaws: new Uint16Array(QUEUE), pitches: new Int16Array(QUEUE), views: new Uint32Array(QUEUE),
           head: 0, len: 0, admin: false, lastQueued: 0, ack: 0, budget: BURST, msgs: 0, out, outView: new DataView(out.buffer),
         };
+        me = room.clients[id] = joined;
         room.pickHost();
         if (seat) room.restore(id, seat);
         const yaw = seat ? (room.sim.playersU[id * PLAYER_WORDS + P.yaw]! / 65536) * TAU : undefined;
         const nextPhase = !seat && room.autoStart && room.sim.match[M.phase] === PHASE.IDLE ? PHASE.PAUSE : room.sim.match[M.phase]!;
         sendJson(ws, room.valori()); // prima di tutto: la predizione parte già con quelli giusti
-        sendJson(ws, { t: 'benvenuto', id, chiave: me.chiave, yaw, stanza: room.id, nomeStanza: room.nome, modo: room.modo, host: room.hostId, fase: nextPhase });
+        sendJson(ws, { t: 'benvenuto', id, chiave: joined.chiave, yaw, stanza: room.id, nomeStanza: room.nome, modo: room.modo, host: room.hostId, fase: nextPhase, ...(room.modo === 'team_deathmatch' ? { squadra: joined.squadra } : {}) });
         if (!seat) room.enter(id);
         room.roster();
-        if (room.sim.match[M.phase] === PHASE.OVER) room.finish(me);
+        if (room.sim.match[M.phase] === PHASE.OVER) room.finish(joined);
         if (m.rtc === true) {
-          try { openRtc(room, me); } catch (e) { console.error('WebRTC non disponibile:', (e as Error).message); closeRtc(me); }
+          try { openRtc(room, joined); } catch (e) { console.error('WebRTC non disponibile:', (e as Error).message); closeRtc(joined); }
         }
       } else if (me?.pc && m.t === 'sdp' && m.tipo === 'answer' && typeof m.sdp === 'string') {
         try { me.pc.setRemoteDescription(m.sdp, 'answer'); } catch { closeRtc(me); }
@@ -670,10 +724,16 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const nextName = String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16) || `Collega ${me.id + 1}`;
         const nextRole = ruoli.has(m.ruolo) ? m.ruolo : me.ruolo;
         const nextSkin = m.skin && skinIds.has(m.skin) ? m.skin : me.skin;
-        if (nextName !== me.nome || nextRole !== me.ruolo || nextSkin !== me.skin) {
+        let nextTeam = me.squadra;
+        if (myRoom.modo === 'team_deathmatch' && (m.squadra === 0 || m.squadra === 1) && m.squadra !== me.squadra && myRoom.teamCount(m.squadra) < TEAM_MAX) {
+          nextTeam = m.squadra;
+        }
+        if (nextName !== me.nome || nextRole !== me.ruolo || nextSkin !== me.skin || nextTeam !== me.squadra) {
           me.nome = nextName;
           me.ruolo = nextRole;
           me.skin = nextSkin;
+          me.squadra = nextTeam;
+          if (myRoom.modo === 'team_deathmatch') myRoom.sim.x.set_team(me.id, me.squadra);
           myRoom.roster();
         }
       } else if (me && myRoom && m.t === 'avvia' && myRoom.sim.match[M.phase] === PHASE.IDLE && me.id === myRoom.hostId) {

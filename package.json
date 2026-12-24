@@ -18,6 +18,7 @@
     "test:rete": "node scripts/prova-rete.ts",
     "test:coop": "node scripts/prova-coop.ts",
     "test:deathmatch": "node scripts/prova-deathmatch.ts",
+    "test:tdm": "node scripts/prova-tdm.ts",
     "test:latenza": "node scripts/prova-latenza.ts",
     "test:browser": "node scripts/prova-browser.ts",
     "test:predizione": "node scripts/prova-predizione.ts",

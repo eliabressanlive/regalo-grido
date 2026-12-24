@@ -105,7 +105,7 @@ fn walk(w: &World, p: &mut Player, b: u32) {
 
     let (mut x, mut z) = (p.x + p.vx * DT, p.z + p.vz * DT);
     // I Brinati fanno massa: ci si passa a fatica, non attraverso.
-    if w.m.mode != mode::DEATHMATCH {
+    if !mode::is_dm(w.m.mode) {
         for e in 0..MAX_ENEMIES {
             if w.view.state[e] < st::CHASE {
                 continue;
@@ -189,7 +189,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         return;
     }
     // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica (solo in Brinati).
-    let who = if w.m.mode != mode::DEATHMATCH && up && b & btn::USE != 0 && p.cook == 0.0 {
+    let who = if !mode::is_dm(w.m.mode) && up && b & btn::USE != 0 && p.cook == 0.0 {
         fallen_near(w, i, p).map_or(0, |k| k as u32 + 1)
     } else {
         0
@@ -276,7 +276,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     if pressed & btn::USE != 0 {
         site::activate(w, i, p);
     }
-    if w.m.mode != mode::DEATHMATCH {
+    if !mode::is_dm(w.m.mode) {
         fix(w, i, p, b & btn::USE != 0);
     }
 }
@@ -372,7 +372,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         if w.m.authority != 0 {
             let ahead = (ray::map(&w.map, o, f, 0.55) - 0.14).max(0.0);
             let spd = wc.rocket;
-            let (r_rad, r_dmg) = if w.m.mode == mode::DEATHMATCH {
+            let (r_rad, r_dmg) = if mode::is_dm(w.m.mode) {
                 (wc.splash.min(4.2).max(2.5), wc.pvp_damage)
             } else {
                 (wc.splash.max(2.5), wc.damage)
@@ -390,7 +390,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         return;
     }
 
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         fire_pvp(w, i, p, wc, o, f, r, u, spread);
         return;
     }
@@ -568,7 +568,7 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
         let (sy, cy) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
         let fh = [-sy, -cy];
         for k in 0..MAX_PLAYERS {
-            if k == i || w.pview.alive[k] != life::UP {
+            if is_ally(w, i, k) || w.pview.alive[k] != life::UP {
                 continue;
             }
             let v = [w.pview.x[k] - o[0], w.pview.y[k] + 1.1 - o[1], w.pview.z[k] - o[2]];
@@ -608,7 +608,7 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
         for _ in 0..(wc.pierce as u32).max(1) {
             let mut next = (wall, 0, 0);
             for target in 0..MAX_PLAYERS {
-                if target != i
+                if !is_ally(w, i, target)
                     && hit_p >> target & 1 == 0
                     && let Some((tp, head)) = ray::player(&w.pview, target, o, d)
                     && tp < next.0
@@ -652,7 +652,7 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
         for _ in 0..(wc.chain as usize).min(MAX_PLAYERS) {
             let mut best = (chain_r, None);
             for k in 0..MAX_PLAYERS {
-                if hit_mask >> k & 1 != 0 || w.pview.alive[k] != life::UP {
+                if hit_mask >> k & 1 != 0 || is_ally(w, i, k) || w.pview.alive[k] != life::UP {
                     continue;
                 }
                 let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.1, w.pview.z[k]);
@@ -680,7 +680,7 @@ fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f
     {
         let r_sp = wc.splash.max(0.2);
         for k in 0..MAX_PLAYERS {
-            if k == i || w.pview.alive[k] != life::UP || damage[k] > 0.0 {
+            if is_ally(w, i, k) || w.pview.alive[k] != life::UP || damage[k] > 0.0 {
                 continue;
             }
             let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.0, w.pview.z[k]);
@@ -731,10 +731,10 @@ fn melee(w: &mut World, i: usize, p: &mut Player) {
         return;
     }
     let (f, ..) = facing(p);
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         let mut best = (w.cfg.melee_range, None);
         for k in 0..MAX_PLAYERS {
-            if k == i || w.pview.alive[k] != life::UP {
+            if is_ally(w, i, k) || w.pview.alive[k] != life::UP {
                 continue;
             }
             let (dx, dz) = (w.pview.x[k] - p.x, w.pview.z[k] - p.z);
@@ -859,7 +859,7 @@ fn rewind(w: &mut World, view: u32, most: u32) {
     let a = (view >> 4) & !1;
     let b = if a + 2 > now { a } else { a + 2 };
     let f = if b > a { (view - a * 16) as f32 / 32.0 } else { 0.0 };
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         let (ha, hb) = (w.phist[a as usize % HISTORY], &w.phist[b as usize % HISTORY]);
         w.pview = ha;
         if b == a {

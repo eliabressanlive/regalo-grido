@@ -17,7 +17,7 @@ mod site;
 use std::cell::UnsafeCell;
 use std::mem::offset_of;
 
-pub const MAX_PLAYERS: usize = 6;
+pub const MAX_PLAYERS: usize = 10;
 pub const MAX_ENEMIES: usize = 32;
 pub const MAX_BOXES: usize = 768;
 pub const MAX_OPENINGS: usize = 32;
@@ -68,6 +68,17 @@ pub mod phase {
 pub mod mode {
     pub const BRINATI: u32 = 0;
     pub const DEATHMATCH: u32 = 1;
+    pub const TEAM_DEATHMATCH: u32 = 2;
+    #[inline]
+    pub const fn is_dm(m: u32) -> bool {
+        m == DEATHMATCH || m == TEAM_DEATHMATCH
+    }
+}
+
+/// Due giocatori sono alleati (stesso slot o stessa squadra in Deathmatch a squadre).
+#[inline]
+pub(crate) fn is_ally(w: &World, a: usize, b: usize) -> bool {
+    a < MAX_PLAYERS && b < MAX_PLAYERS && (a == b || (w.m.mode == mode::TEAM_DEATHMATCH && w.players[a].team == w.players[b].team))
 }
 
 /// Condizione di un giocatore (`Player::alive`).
@@ -542,6 +553,8 @@ pub struct Player {
     pub respawn: f32,
     /// Punti uccisione in Deathmatch (persistono alla morte).
     pub score: u32,
+    /// Squadra in Deathmatch a squadre: 0 = Rossa, 1 = Blu.
+    pub team: u32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -715,8 +728,12 @@ pub struct Match {
     /// Per le prove: i giocatori non subiscono danni.
     pub god: u32,
     pub rescued: u32,
-    /// 0 = Brinati (cooperativa), 1 = Deathmatch (tutti contro tutti).
+    /// 0 = Brinati (cooperativa), 1 = Deathmatch (tutti contro tutti), 2 = Deathmatch a squadre.
     pub mode: u32,
+    /// Punteggio delle due squadre in Deathmatch a squadre (0 = Rossa, 1 = Blu).
+    pub team_score: [u32; 2],
+    /// Tick dell'ultima uccisione di ciascuna squadra (spareggio).
+    pub team_last_kill: [u32; 2],
 }
 
 #[repr(C)]
@@ -964,8 +981,14 @@ pub extern "C" fn start_match(seed: u32) {
 pub extern "C" fn set_mode(m: u32) {
     let w = world();
     w.m.mode = m;
-    if m == mode::DEATHMATCH {
+    if mode::is_dm(m) {
         site::reset(w);
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn set_team(i: usize, team: u32) {
+    if i < MAX_PLAYERS {
+        world().players[i].team = team & 1;
     }
 }
 #[unsafe(no_mangle)]
@@ -1089,7 +1112,10 @@ pub(crate) mod tests {
         w.map.n_racks = 1;
         w.map.rooms[0] = Room { x1: 10.0, z1: 10.0, x2: 20.0, z2: 20.0, floor: 0, zone: 0 };
         w.map.n_rooms = 1;
-        w.map.spawn = [[15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0], [14.0, 17.0], [14.0, 18.0]];
+        w.map.spawn = [
+            [15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0], [14.0, 17.0],
+            [14.0, 18.0], [17.0, 17.0], [17.0, 18.0], [13.0, 17.0], [13.0, 18.0],
+        ];
         w.nav.build(&w.map);
         w.site.gift = u32::MAX;
         site::reset(&mut w);

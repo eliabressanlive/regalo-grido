@@ -69,13 +69,13 @@ export class Page {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result?.value;
   }
-  /** Apre il gioco, apre Brinati o Deathmatch dal menu laterale, crea o sceglie una stanza ed entra in partita. */
-  async enter(url: string, opts: { crea?: boolean; nomeStanza?: string; modo?: 'brinati' | 'deathmatch' } = {}): Promise<void> {
+  /** Apre il gioco, apre Brinati, Deathmatch o Deathmatch a squadre dal menu laterale, crea o sceglie una stanza ed entra in partita. */
+  async enter(url: string, opts: { crea?: boolean; nomeStanza?: string; modo?: 'brinati' | 'deathmatch' | 'team_deathmatch' } = {}): Promise<void> {
     await this.load(url);
     if (url.includes('visita')) {
       await this.js('document.querySelector("#entra-visita").click()');
     } else {
-      const btnId = opts.modo === 'deathmatch' ? '#voce-deathmatch' : '#voce-brinati';
+      const btnId = opts.modo === 'team_deathmatch' ? '#voce-tdm' : opts.modo === 'deathmatch' ? '#voce-deathmatch' : '#voce-brinati';
       await this.js(`document.querySelector(${JSON.stringify(btnId)}).click()`);
       for (let i = 0; i < 60; i++) {
         if (await this.js('document.querySelector("#stanze-vuote").textContent !== "Caricamento…" || document.querySelector("#stanze-lista button") !== null')) break;

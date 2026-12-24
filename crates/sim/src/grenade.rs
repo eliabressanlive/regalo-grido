@@ -25,8 +25,8 @@ pub fn spawn(w: &mut World, owner: usize, x: f32, y: f32, z: f32, vx: f32, vy: f
     if w.grenade_seq == 0 {
         w.grenade_seq = 1;
     }
-    let dmg = if w.m.mode == mode::DEATHMATCH { w.cfg.dm_grenade_dmg } else { w.cfg.grenade_dmg };
-    let radius = if w.m.mode == mode::DEATHMATCH { w.cfg.dm_grenade_radius } else { w.cfg.grenade_radius };
+    let dmg = if mode::is_dm(w.m.mode) { w.cfg.dm_grenade_dmg } else { w.cfg.grenade_dmg };
+    let radius = if mode::is_dm(w.m.mode) { w.cfg.dm_grenade_radius } else { w.cfg.grenade_radius };
     w.grenades[slot] = Grenade {
         x, y, z, vx, vy, vz, fuse: fuse.max(DT), owner: owner as u32, id: w.grenade_seq, bounce_cd: 0.0,
         kind: 0, dmg, radius,
@@ -88,9 +88,9 @@ pub fn tick(w: &mut World) {
                     hit = true;
                     break;
                 }
-                if w.m.mode == mode::DEATHMATCH {
+                if mode::is_dm(w.m.mode) {
                     for p_idx in 0..MAX_PLAYERS {
-                        if p_idx == g.owner as usize || w.players[p_idx].alive != life::UP {
+                        if is_ally(w, g.owner as usize, p_idx) || w.players[p_idx].alive != life::UP {
                             continue;
                         }
                         let p = w.players[p_idx];
@@ -247,7 +247,7 @@ pub fn tick(w: &mut World) {
 
 pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
     let c = w.cfg;
-    let (radius, dmg) = if w.m.mode == mode::DEATHMATCH { (c.dm_grenade_radius, c.dm_grenade_dmg) } else { (c.grenade_radius, c.grenade_dmg) };
+    let (radius, dmg) = if mode::is_dm(w.m.mode) { (c.dm_grenade_radius, c.dm_grenade_dmg) } else { (c.grenade_radius, c.grenade_dmg) };
     detonate_at(w, owner, x, y, z, radius, dmg, c.grenade_self_radius, c.grenade_self_dmg, 21);
 }
 
@@ -258,9 +258,9 @@ pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: 
     let r = radius.max(0.1);
     let c = w.cfg;
 
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         for k in 0..MAX_PLAYERS {
-            if k == owner || w.players[k].alive != life::UP {
+            if is_ally(w, owner, k) || w.players[k].alive != life::UP {
                 continue;
             }
             let p = w.players[k];
@@ -350,7 +350,7 @@ pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: 
             if d < 0.6 || clear(p.y + 0.9) || clear(p.y + 1.5) {
                 let dmg = self_dmg * (1.0 - d / self_r);
                 if dmg >= 1.0 {
-                    if w.m.mode == mode::DEATHMATCH {
+                    if mode::is_dm(w.m.mode) {
                         enemy::hurt_player(w, owner, owner, dmg, false, source, x, z);
                     } else {
                         enemy::strike_dmg(w, owner, x, z, dmg);

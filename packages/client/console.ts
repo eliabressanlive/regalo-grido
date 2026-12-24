@@ -1,5 +1,5 @@
 // Console degli amministratori: riavvio, espulsioni e valori di gioco. Chi può usarla lo decide il server: qui ci sono solo i pulsanti.
-import type { ClientJson, GameMode, RosterEntry } from '../proto/proto.ts';
+import { isDmMode, type ClientJson, type GameMode, type RosterEntry } from '../proto/proto.ts';
 import type { Config } from '../sim/sim.ts';
 import { gruppi } from '../sim/valori.ts';
 
@@ -52,13 +52,16 @@ export class Console {
 
   /** Mostra solo i gruppi di valori pertinenti alla modalità della stanza corrente. */
   mode(m: GameMode, inMatch = true): void {
-    for (const g of this.#groups) g.el.hidden = g.modo !== undefined && g.modo !== m;
+    const key = isDmMode(m) ? 'deathmatch' : 'brinati';
+    for (const g of this.#groups) g.el.hidden = g.modo !== undefined && g.modo !== key;
     $<HTMLButtonElement>('admin-riavvia').disabled = !inMatch;
     const nota = document.getElementById('admin-valori-nota');
     if (nota) {
-      nota.textContent = m === 'deathmatch'
-        ? 'Valgono subito e per tutti nella stanza Deathmatch, finché resta aperta.'
-        : 'Valgono subito e per tutti, finché il server resta acceso. La salute dei Brinati cambia per quelli che devono ancora arrivare.';
+      nota.textContent = m === 'team_deathmatch'
+        ? 'Valgono subito e per tutti nella stanza Deathmatch a squadre, finché resta aperta.'
+        : m === 'deathmatch'
+          ? 'Valgono subito e per tutti nella stanza Deathmatch, finché resta aperta.'
+          : 'Valgono subito e per tutti, finché il server resta acceso. La salute dei Brinati cambia per quelli che devono ancora arrivare.';
     }
   }
 

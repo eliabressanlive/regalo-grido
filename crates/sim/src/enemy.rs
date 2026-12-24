@@ -57,7 +57,7 @@ fn pick_dm_spawn(w: &mut World, me: usize) -> (f32, f32, u32) {
         let y = rm.floor as f32 * FLOOR;
         let mut score = 40.0f32;
         for k in 0..MAX_PLAYERS {
-            if k == me || w.players[k].alive != life::UP {
+            if is_ally(w, me, k) || w.players[k].alive != life::UP {
                 continue;
             }
             let q = w.players[k];
@@ -112,7 +112,8 @@ fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     p.alive = life::UP;
     p.shots = keep.shots;
     p.prev = keep.prev;
-    if w.m.mode == mode::DEATHMATCH {
+    p.team = keep.team;
+    if mode::is_dm(w.m.mode) {
         let (sx, sz, floor) = pick_dm_spawn(w, i);
         let primary = roll_dm_primary(w);
         let wp = w.weapons[primary as usize];
@@ -155,7 +156,7 @@ pub fn join(w: &mut World, i: usize) {
     w.joined[i] = 1;
     // SAFETY: come sopra.
     w.stats[i] = unsafe { std::mem::zeroed() };
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         if w.m.rng == 0 {
             w.m.rng = (w.m.tick.wrapping_mul(0x9E37_79B1) ^ (i as u32 + 1) * 0x85EB_CA77) | 1;
         }
@@ -190,7 +191,7 @@ pub fn away(w: &mut World, i: usize) {
 pub fn back(w: &mut World, i: usize) {
     w.joined[i] = 1;
     let p = &mut w.players[i];
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         p.safe = 0.0;
         (p.help, p.help_t, p.helping, p.fix) = (0.0, 0.0, 0, 0.0);
         if p.alive == life::DEAD && p.respawn <= 0.0 && w.m.phase == phase::WAVE {
@@ -218,7 +219,7 @@ pub fn start_match(w: &mut World, seed: u32) {
     site::reset(w);
     grenade::reset(w);
     w.en.state = [st::FREE; MAX_ENEMIES];
-    if cur_mode == mode::DEATHMATCH {
+    if mode::is_dm(cur_mode) {
         w.m.phase = phase::WAVE;
         w.m.timer = w.cfg.dm_duration;
         for i in 0..MAX_PLAYERS {
@@ -243,7 +244,7 @@ pub fn start_match(w: &mut World, seed: u32) {
         }
     }
     remember(w);
-    if cur_mode == mode::DEATHMATCH {
+    if mode::is_dm(cur_mode) {
         let cur = w.phist[w.m.tick as usize % HISTORY];
         w.phist = [cur; HISTORY];
         w.pview = cur;
@@ -275,7 +276,7 @@ pub fn tick(w: &mut World) {
         remember(w);
         return;
     }
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         heal(w);
         dm_respawn(w);
         site::tick(w);
@@ -303,7 +304,7 @@ pub fn tick(w: &mut World) {
 pub fn remember(w: &mut World) {
     let seen = |v: f32| ((v + 20.0) * 512.0 + 0.5).floor() / 512.0 - 20.0;
     let slot = w.m.tick as usize % HISTORY;
-    if w.m.mode == mode::DEATHMATCH {
+    if mode::is_dm(w.m.mode) {
         let ph = &mut w.phist[slot];
         for i in 0..MAX_PLAYERS {
             let p = &w.players[i];
@@ -360,6 +361,15 @@ pub fn dm_winner(w: &World) -> Option<usize> {
     best.map(|b| b.2)
 }
 
+/// Squadra vincitrice in Deathmatch a squadre (0 = Rossa, 1 = Blu); in parità vince l'ultima uccisione.
+pub fn tdm_winner(w: &World) -> Option<usize> {
+    let (s0, s1) = (w.m.team_score[0], w.m.team_score[1]);
+    if s0 == 0 && s1 == 0 {
+        return None;
+    }
+    if (s0, w.m.team_last_kill[0]) >= (s1, w.m.team_last_kill[1]) { Some(0) } else { Some(1) }
+}
+
 fn run_dm_match(w: &mut World) {
     if w.m.phase != phase::WAVE {
         return;
@@ -367,7 +377,11 @@ fn run_dm_match(w: &mut World) {
     w.m.timer = (w.m.timer - DT).max(0.0);
     if w.m.timer <= 0.0 {
         w.m.phase = phase::OVER;
-        let winner = dm_winner(w).map_or(255, |i| i as u32);
+        let winner = if w.m.mode == mode::TEAM_DEATHMATCH {
+            tdm_winner(w).map_or(255, |t| t as u32)
+        } else {
+            dm_winner(w).map_or(255, |i| i as u32)
+        };
         w.event(ev::OVER, winner, 0, 0.0, 0.0, 0.0);
     }
 }
@@ -376,6 +390,9 @@ fn run_dm_match(w: &mut World) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f32, head: bool, source: u32, from_x: f32, from_z: f32) -> bool {
     if victim >= MAX_PLAYERS || w.players[victim].alive != life::UP || w.m.god != 0 {
+        return false;
+    }
+    if attacker < MAX_PLAYERS && attacker != victim && is_ally(w, attacker, victim) {
         return false;
     }
     let p = &mut w.players[victim];
@@ -395,6 +412,11 @@ pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f3
             w.players[attacker].score += 1;
             w.stats[attacker].kills += 1;
             w.stats[attacker].last_kill = w.m.tick;
+            if w.m.mode == mode::TEAM_DEATHMATCH {
+                let tm = (w.players[attacker].team & 1) as usize;
+                w.m.team_score[tm] += 1;
+                w.m.team_last_kill[tm] = w.m.tick;
+            }
             if head {
                 w.stats[attacker].heads += 1;
                 w.stats[attacker].k_heads += k;

@@ -1,6 +1,6 @@
-import { BTN, DROP, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
-import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import {
@@ -51,7 +51,10 @@ art = clips = site = brinati = skinsArt = null;
 hands.onCue = (name, vol, rate) => sound.flat(name, vol, rate);
 const hud = new Hud();
 let roomMode: GameMode = 'brinati';
-const isDm = () => roomMode === 'deathmatch';
+const isDm = () => isDmMode(roomMode);
+const isTdm = () => roomMode === 'team_deathmatch';
+const TEAM_LABEL_COLORS = ['#ff8e97', '#7ec6ff'] as const;
+const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squadre' : m === 'deathmatch' ? 'Deathmatch' : 'Brinati');
 
 // ---- Opzioni ----
 
@@ -211,12 +214,13 @@ const bad = params.has('ritardo') || params.has('perdita')
   ? { ritardo: Number(params.get('ritardo') ?? 0), jitter: Number(params.get('jitter') ?? 0), perdita: Number(params.get('perdita') ?? 0) / 100 } : null;
 /** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto nella stessa stanza. */
 const SEAT = 'regalo-grido-posto';
-interface SavedSeat { chiave: string; stanza: string; nomeStanza: string; modo?: GameMode; nome: string; ruolo: string; skin?: string }
+interface SavedSeat { chiave: string; stanza: string; nomeStanza: string; modo?: GameMode; nome: string; ruolo: string; skin?: string; squadra?: 0 | 1 }
 let seat: SavedSeat | null = (() => {
   try {
     const s = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null') as Partial<SavedSeat> | null;
+    const m: GameMode = s?.modo === 'team_deathmatch' ? 'team_deathmatch' : s?.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
     return s && typeof s.chiave === 'string' && typeof s.stanza === 'string' && typeof s.nome === 'string' && typeof s.ruolo === 'string'
-      ? { chiave: s.chiave, stanza: s.stanza, nomeStanza: s.nomeStanza ?? 'Stanza', modo: s.modo === 'deathmatch' ? 'deathmatch' : 'brinati', nome: s.nome, ruolo: s.ruolo, skin: s.skin } : null;
+      ? { chiave: s.chiave, stanza: s.stanza, nomeStanza: s.nomeStanza ?? 'Stanza', modo: m, nome: s.nome, ruolo: s.ruolo, skin: s.skin, squadra: s.squadra === 1 ? 1 : 0 } : null;
   } catch { return null; }
 })();
 if (seat && !visita) {
@@ -274,6 +278,9 @@ let base = 0; // dove comincia il mio giocatore nella memoria del core
 const names: string[] = [];
 const playerSkins: string[] = Array(MAX_PLAYERS).fill('sandro');
 const playerColors: string[] = Array(MAX_PLAYERS).fill('#ffb454');
+const playerTeams: (0 | 1)[] = Array(MAX_PLAYERS).fill(0);
+let myTeam: 0 | 1 = 0;
+let pendingTeam: 0 | 1 = 0;
 const away: boolean[] = [];
 const mateName = (i: number) => names[i] ?? 'Un collega';
 let lastKillerId = -1;
@@ -285,30 +292,55 @@ function stopPolling(): void {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
 }
 
-function sendProfileNow(): void {
+function sendProfileNow(teamOverride?: 0 | 1): void {
   if (profileTimer) { clearTimeout(profileTimer); profileTimer = 0; }
   if (!inAttesa || !net) return;
   const typed = $<HTMLInputElement>('nome').value;
-  net.json({ t: 'profilo', nome: typed, ruolo: role.value, skin: selectedSkin });
+  const sq = isTdm() ? (teamOverride ?? myTeam) : undefined;
+  net.json({ t: 'profilo', nome: typed, ruolo: role.value, skin: selectedSkin, ...(sq !== undefined ? { squadra: sq } : {}) });
   if (seat) {
     seat.nome = typed.trim() || lastRoster.find((g) => g.id === waitingId)?.nome || `Collega ${waitingId + 1}`;
     seat.ruolo = role.value;
     seat.skin = selectedSkin;
+    if (sq !== undefined) seat.squadra = sq;
   }
 }
 
 function scheduleProfile(): void {
   if (!inAttesa || !net) return;
   if (profileTimer) clearTimeout(profileTimer);
-  profileTimer = window.setTimeout(sendProfileNow, 150);
+  profileTimer = window.setTimeout(() => sendProfileNow(), 150);
 }
 
 role.addEventListener('change', () => { syncRoleColor(); sendProfileNow(); });
 $<HTMLInputElement>('nome').addEventListener('input', scheduleProfile);
-$<HTMLInputElement>('nome').addEventListener('change', sendProfileNow);
+$<HTMLInputElement>('nome').addEventListener('change', () => sendProfileNow());
 $<HTMLInputElement>('nome').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && pendingJoin && !net) { e.preventDefault(); joinOngoingMatch(); }
 });
+
+function renderTeamPicker(c0: number, c1: number, chosen: 0 | 1): void {
+  $('tdm-cnt-rossa').textContent = `${c0}/${TEAM_MAX}`;
+  $('tdm-cnt-blu').textContent = `${c1}/${TEAM_MAX}`;
+  const b0 = $<HTMLButtonElement>('tdm-btn-rossa'), b1 = $<HTMLButtonElement>('tdm-btn-blu');
+  b0.classList.toggle('attiva', chosen === 0);
+  b1.classList.toggle('attiva', chosen === 1);
+  b0.disabled = chosen !== 0 && c0 >= TEAM_MAX;
+  b1.disabled = chosen !== 1 && c1 >= TEAM_MAX;
+}
+
+function pickTeamClick(target: 0 | 1): void {
+  if (inAttesa && isTdm()) {
+    sendProfileNow(target);
+  } else if (pendingJoin && pendingJoin.modo === 'team_deathmatch') {
+    const [c0, c1] = pendingJoin.squadre ?? [0, 0];
+    if ((target === 0 ? c0 : c1) >= TEAM_MAX) return;
+    pendingTeam = target;
+    renderTeamPicker(c0, c1, pendingTeam);
+  }
+}
+$('tdm-btn-rossa').addEventListener('click', () => pickTeamClick(0));
+$('tdm-btn-blu').addEventListener('click', () => pickTeamClick(1));
 
 function setModePanel(mode: GameMode | null): void {
   panelMode = mode;
@@ -317,12 +349,17 @@ function setModePanel(mode: GameMode | null): void {
   $('voce-brinati').setAttribute('aria-expanded', String(mode === 'brinati'));
   $('voce-deathmatch').classList.toggle('attiva', mode === 'deathmatch');
   $('voce-deathmatch').setAttribute('aria-expanded', String(mode === 'deathmatch'));
+  $('voce-tdm').classList.toggle('attiva', mode === 'team_deathmatch');
+  $('voce-tdm').setAttribute('aria-expanded', String(mode === 'team_deathmatch'));
   if (mode !== null) {
-    const dm = mode === 'deathmatch';
-    $('modo-titolo').textContent = dm ? 'Deathmatch' : 'Brinati';
-    $('modo-kicker').textContent = dm ? 'Tutti contro tutti · 5 min · 1–6 giocatori' : 'Modalità cooperativa · 1–6 giocatori';
-    $('crea-kicker').textContent = dm ? 'Modalità Deathmatch' : 'Modalità Brinati';
-    $('pannello-brinati').setAttribute('aria-label', dm ? 'Stanze Deathmatch' : 'Stanze Brinati');
+    $('modo-titolo').textContent = modeLabel(mode);
+    $('modo-kicker').textContent = mode === 'team_deathmatch'
+      ? 'Squadra Rossa vs Blu · 5 min · max 5v5'
+      : mode === 'deathmatch'
+        ? 'Tutti contro tutti · 5 min · 1–6 giocatori'
+        : 'Modalità cooperativa · 1–6 giocatori';
+    $('crea-kicker').textContent = `Modalità ${modeLabel(mode)}`;
+    $('pannello-brinati').setAttribute('aria-label', `Stanze ${modeLabel(mode)}`);
     $('brinati-messaggio').textContent = '';
     renderRooms();
     roomsCache = '';
@@ -370,18 +407,26 @@ function openOngoingRoom(r: RoomInfo): void {
   $('menu-principale').hidden = true;
   $('pannello-brinati').hidden = true;
   $('attesa-messaggio').textContent = '';
-  const dm = r.modo === 'deathmatch';
-  $('attesa-kicker').textContent = `${r.fase === 'fine' ? 'Fine partita' : 'Partita in corso'} · ${dm ? 'Deathmatch' : 'Brinati'}`;
+  const dm = isDmMode(r.modo), tdm = r.modo === 'team_deathmatch';
+  $('attesa-kicker').textContent = `${r.fase === 'fine' ? 'Fine partita' : 'Partita in corso'} · ${modeLabel(r.modo)}`;
   $('attesa-nome').textContent = r.nome;
   $('attesa-conteggio').textContent = `${r.giocatori} / ${r.massimo}`;
-  $('attesa-lista-etichetta').textContent = dm ? 'Giocatori' : 'Squadra';
+  $('attesa-lista-etichetta').textContent = tdm ? 'Scegli squadra' : dm ? 'Giocatori' : 'Squadra';
   $('squadra-stato').textContent = r.fase === 'fine' ? 'Riepilogo' : dm ? fmtClock(r.tempo) : r.ondata > 0 ? `Ondata ${r.ondata}` : 'In avvio';
+  $('tdm-scelta').hidden = !tdm;
+  if (tdm) {
+    const [c0, c1] = r.squadre ?? [0, 0];
+    pendingTeam = (c0 <= c1 && c0 < TEAM_MAX) ? 0 : (c1 < TEAM_MAX ? 1 : 0);
+    renderTeamPicker(c0, c1, pendingTeam);
+  }
   $('attesa-squadra').replaceChildren();
   $('attesa-nota').textContent = r.fase === 'fine'
     ? 'La partita è appena terminata. Scegli nome, reparto e personaggio per unirti alla prossima.'
-    : dm
-      ? 'Il Deathmatch è già avviato. Scegli nome, reparto e personaggio per entrare subito da 0 punti.'
-      : 'La partita è già avviata. Scegli nome, reparto e personaggio per entrare subito.';
+    : tdm
+      ? 'Scegli la tua squadra (pre-selezionata quella con meno giocatori), nome e personaggio per entrare subito.'
+      : dm
+        ? 'Il Deathmatch è già avviato. Scegli nome, reparto e personaggio per entrare subito da 0 punti.'
+        : 'La partita è già avviata. Scegli nome, reparto e personaggio per entrare subito.';
   $('avvia-partita').hidden = true;
   $('entra-partita').hidden = false;
   $('sala-attesa').hidden = false;
@@ -392,9 +437,11 @@ function renderRooms(): void {
   const mode = panelMode ?? 'brinati';
   const filtered = roomsList.filter((r) => (r.modo ?? 'brinati') === mode);
   $('stanze-conteggio').textContent = String(filtered.length);
-  $('stanze-vuote').textContent = mode === 'deathmatch'
-    ? 'Nessuna stanza Deathmatch attiva al momento. Creane una nuova per sfidare gli altri.'
-    : 'Nessuna stanza attiva al momento. Creane una nuova per iniziare.';
+  $('stanze-vuote').textContent = mode === 'team_deathmatch'
+    ? 'Nessuna stanza Deathmatch a squadre attiva al momento. Creane una nuova per sfidarvi in squadra.'
+    : mode === 'deathmatch'
+      ? 'Nessuna stanza Deathmatch attiva al momento. Creane una nuova per sfidare gli altri.'
+      : 'Nessuna stanza attiva al momento. Creane una nuova per iniziare.';
   $('stanze-vuote').hidden = filtered.length > 0;
   $('stanze-lista').replaceChildren(...filtered.map((r) => {
     const li = document.createElement('li');
@@ -409,10 +456,11 @@ function renderRooms(): void {
       ? 'In attesa'
       : r.fase === 'fine'
         ? 'Fine partita'
-        : r.modo === 'deathmatch'
+        : isDmMode(r.modo)
           ? `In corso · ${fmtClock(r.tempo)}`
           : r.ondata > 0 ? `Ondata ${r.ondata}` : 'In avvio';
-    meta.textContent = `${r.giocatori}/${r.massimo} giocatori · ${status}`;
+    const teamTag = r.modo === 'team_deathmatch' && r.squadre ? ` · R ${r.squadre[0]}/5 vs B ${r.squadre[1]}/5` : '';
+    meta.textContent = `${r.giocatori}/${r.massimo} giocatori${teamTag} · ${status}`;
     info.append(title, meta);
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -474,13 +522,14 @@ function showMainMenu(msg = '', openPanel: GameMode | null = null): void {
 }
 
 function renderWaitingRoom(): void {
-  const dm = isDm();
-  $('attesa-kicker').textContent = `Sala d'attesa · ${dm ? 'Deathmatch' : 'Brinati'}`;
+  const dm = isDm(), tdm = isTdm(), cap = roomCapacity(roomMode);
+  $('attesa-kicker').textContent = `Sala d'attesa · ${modeLabel(roomMode)}`;
   $('attesa-nome').textContent = roomName;
-  $('attesa-conteggio').textContent = `${lastRoster.length} / ${MAX_PLAYERS}`;
-  $('attesa-lista-etichetta').textContent = dm ? 'Giocatori' : 'Squadra';
+  $('attesa-conteggio').textContent = `${lastRoster.length} / ${cap}`;
+  $('attesa-lista-etichetta').textContent = tdm ? 'Squadre (scegli la tua)' : dm ? 'Giocatori' : 'Squadra';
   $('squadra-stato').textContent = 'In attesa';
-  $('attesa-squadra').replaceChildren(...lastRoster.map((g) => {
+  $('tdm-scelta').hidden = !tdm;
+  const makeRow = (g: RosterEntry) => {
     const r = config.squadra.find((s) => s.id === g.ruolo);
     const sk = config.skin.find((s) => s.id === (g.skin ?? 'sandro'));
     const li = document.createElement('li');
@@ -489,7 +538,7 @@ function renderWaitingRoom(): void {
     left.className = 'attesa-giocatore-sx';
     const dot = document.createElement('span');
     dot.className = 'attesa-dot';
-    dot.style.setProperty('--colore', r?.colore ?? '#ffb454');
+    dot.style.setProperty('--colore', tdm ? TEAM_COLORS[g.squadra ?? 0]! : (r?.colore ?? '#ffb454'));
     const txt = document.createElement('div');
     const name = document.createElement('strong');
     name.textContent = `${g.nome}${g.id === waitingId ? ' (tu)' : ''}`;
@@ -505,13 +554,29 @@ function renderWaitingRoom(): void {
       li.append(badge);
     }
     return li;
-  }));
+  };
+  if (tdm) {
+    const t0 = lastRoster.filter((g) => (g.squadra ?? 0) === 0);
+    const t1 = lastRoster.filter((g) => g.squadra === 1);
+    renderTeamPicker(t0.length, t1.length, myTeam);
+    const items: HTMLElement[] = [];
+    for (const [idx, list] of [[0, t0], [1, t1]] as const) {
+      const hd = document.createElement('li');
+      hd.className = 'tdm-gruppo-titolo';
+      hd.style.setProperty('--tc', TEAM_COLORS[idx]!);
+      hd.textContent = `${TEAM_NAMES[idx]} · ${list.length}/${TEAM_MAX}`;
+      items.push(hd, ...list.map(makeRow));
+    }
+    $('attesa-squadra').replaceChildren(...items);
+  } else {
+    $('attesa-squadra').replaceChildren(...lastRoster.map(makeRow));
+  }
   const isHost = waitingId >= 0 && waitingId === roomHost;
   $('avvia-partita').hidden = !isHost;
   $('entra-partita').hidden = true;
   const hostEntry = lastRoster.find((g) => g.id === roomHost);
   $('attesa-nota').textContent = isHost
-    ? 'Sei l\'host della stanza. Avvia la partita quando siete pronti.'
+    ? (tdm ? 'Sei l\'host: puoi avviare quando vuoi. Ogni giocatore sceglie liberamente la propria squadra.' : 'Sei l\'host della stanza. Avvia la partita quando siete pronti.')
     : hostEntry ? `In attesa che ${hostEntry.nome} avvii la partita…` : 'In attesa dell\'avvio della partita…';
 }
 
@@ -524,8 +589,9 @@ function start(id: number, look?: number): void {
   lastKillerName = '';
   lastKillerWeapon = '';
   dmBoardKey = '';
-  sim.x.set_mode(isDm() ? MODE.DEATHMATCH : MODE.BRINATI);
+  sim.x.set_mode(isTdm() ? MODE.TEAM_DEATHMATCH : isDm() ? MODE.DEATHMATCH : MODE.BRINATI);
   for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU[i * PLAYER_WORDS + P.alive] = LIFE.DEAD;
+  if (isTdm()) sim.x.set_team(me, myTeam);
   sim.x.join(me);
   // Collegamento nuovo: comandi, snapshot e orologio ripartono da zero.
   seq = lastTick = clockOffset = ring.len = ring.ack = gap = 0;
@@ -543,10 +609,11 @@ function start(id: number, look?: number): void {
   stopPolling();
   closeCreateModal();
   hud.show('perso', false);
-  const dm = isDm();
+  const dm = isDm(), tdm = isTdm();
   renderSummary();
   hud.text('ondata-label', dm ? 'punti' : 'ondata');
-  hud.show('dm-timer', dm && !visita);
+  hud.show('dm-timer', dm && !tdm && !visita);
+  hud.show('tdm-barra', tdm && !visita);
   hud.show('dm-feed', dm && !visita);
   hud.show('dm-classifica', dm && !visita);
   for (const id of ['menu-principale', 'pannello-brinati', 'sala-attesa', 'visita-scheda']) $(id).hidden = true;
@@ -593,6 +660,8 @@ function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
   away.length = 0;
   playerSkins.fill('sandro');
   playerColors.fill('#ffb454');
+  playerTeams.fill(0);
+  myTeam = pendingTeam = 0;
   fallen.fill(-1);
   roomNow = litNow = -1;
   stormNow = false;
@@ -631,7 +700,7 @@ function showConnectError(msg: string): void {
   else showMainMenu(msg, panelMode);
 }
 
-interface ConnectProfile { nome: string; ruolo: string; skin: string; chiave?: string }
+interface ConnectProfile { nome: string; ruolo: string; skin: string; chiave?: string; squadra?: 0 | 1 }
 function connect(target: ConnectTarget, profile: ConnectProfile): void {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
   const n = net = new Net(`ws://${location.host}`, bad);
@@ -640,10 +709,11 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
     if (m.t === 'benvenuto') {
       roomId = m.stanza;
       roomName = m.nomeStanza;
-      roomMode = m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+      roomMode = m.modo === 'team_deathmatch' ? 'team_deathmatch' : m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
       roomHost = m.host;
+      myTeam = m.squadra === 1 ? 1 : 0;
       pendingJoin = null;
-      seat = { chiave: m.chiave, stanza: m.stanza, nomeStanza: m.nomeStanza, modo: roomMode, nome: profile.nome.trim() || `Collega ${m.id + 1}`, ruolo: profile.ruolo, skin: profile.skin };
+      seat = { chiave: m.chiave, stanza: m.stanza, nomeStanza: m.nomeStanza, modo: roomMode, nome: profile.nome.trim() || `Collega ${m.id + 1}`, ruolo: profile.ruolo, skin: profile.skin, squadra: myTeam };
       $('brinati-messaggio').textContent = '';
       $('menu-messaggio').textContent = '';
       $('attesa-messaggio').textContent = '';
@@ -673,7 +743,10 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
       roomHost = m.host;
       lastRoster = m.giocatori;
       const mine = m.giocatori.find((g) => g.id === (me >= 0 ? me : waitingId));
-      if (mine && seat) { seat.nome = mine.nome; seat.ruolo = mine.ruolo; seat.skin = mine.skin; }
+      if (mine) {
+        if (mine.squadra === 0 || mine.squadra === 1) myTeam = mine.squadra;
+        if (seat) { seat.nome = mine.nome; seat.ruolo = mine.ruolo; seat.skin = mine.skin; if (mine.squadra !== undefined) seat.squadra = mine.squadra; }
+      }
       roster(m.giocatori);
       if (me >= 0 || inAttesa) admin.roster(m.giocatori, me >= 0 ? me : waitingId);
       if (inAttesa) renderWaitingRoom();
@@ -683,7 +756,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
       document.exitPointerLock();
       hud.show('pausa', false);
       lastSummary = m;
-      if (m.modo === 'deathmatch' && m.killcam) startKillcam(m.killcam, m);
+      if (isDmMode(m.modo) && m.killcam) startKillcam(m.killcam, m);
       else hud.summary(m, me);
     } else if (m.t === 'via') {
       stopKillcam(false);
@@ -700,6 +773,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
           seat.nome = mine?.nome || $<HTMLInputElement>('nome').value.trim() || seat.nome;
           seat.ruolo = role.value;
           seat.skin = selectedSkin;
+          if (isTdm()) seat.squadra = myTeam;
           sessionStorage.setItem(SEAT, JSON.stringify(seat));
         }
         $('sala-attesa').hidden = true;
@@ -714,12 +788,13 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
         hud.show('fine', false);
         $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
         if (m.riavvio) hud.note('Un amministratore ha riavviato la partita', 4);
+        else if (m.motivo === 'squadre') hud.note('Entrambe le squadre sono in campo: la partita riparte!', 4);
       }
     } else if (m.t === 'pieno') {
       n.onClose = () => {};
       net = null;
       if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la stanza è al completo.');
-      else showConnectError('La stanza è al completo: sono già in sei.');
+      else showConnectError('La stanza (o la squadra scelta) è al completo.');
     } else if (m.t === 'stanza-mancante') {
       n.onClose = () => {};
       net = null;
@@ -753,7 +828,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
   };
   const roomOpts = target.crea
     ? { crea: true, nomeStanza: target.nomeStanza, modo: target.modo }
-    : { stanza: target.id, chiave: profile.chiave };
+    : { stanza: target.id, chiave: profile.chiave, ...(profile.squadra !== undefined ? { squadra: profile.squadra } : {}) };
   n.hello(profile.nome, profile.ruolo, profile.skin, params.get('trasporto') !== 'ws', roomOpts);
 }
 
@@ -763,7 +838,8 @@ function joinOngoingMatch(): void {
   $('attesa-messaggio').textContent = 'Collegamento…';
   seat = null;
   sessionStorage.removeItem(SEAT);
-  connect({ crea: false, id: pendingJoin.id, nome: pendingJoin.nome }, { nome: $<HTMLInputElement>('nome').value, ruolo: role.value, skin: selectedSkin });
+  const sq = pendingJoin.modo === 'team_deathmatch' ? pendingTeam : undefined;
+  connect({ crea: false, id: pendingJoin.id, nome: pendingJoin.nome }, { nome: $<HTMLInputElement>('nome').value, ruolo: role.value, skin: selectedSkin, ...(sq !== undefined ? { squadra: sq } : {}) });
 }
 
 $('voce-brinati').addEventListener('click', () => {
@@ -773,6 +849,10 @@ $('voce-brinati').addEventListener('click', () => {
 $('voce-deathmatch').addEventListener('click', () => {
   if (net || me >= 0 || inAttesa) return;
   setModePanel(panelMode === 'deathmatch' ? null : 'deathmatch');
+});
+$('voce-tdm').addEventListener('click', () => {
+  if (net || me >= 0 || inAttesa) return;
+  setModePanel(panelMode === 'team_deathmatch' ? null : 'team_deathmatch');
 });
 $('apri-crea-stanza').addEventListener('click', openCreateModal);
 $('annulla-crea-stanza').addEventListener('click', closeCreateModal);
@@ -828,29 +908,36 @@ if (visita) {
 } else {
   $<HTMLButtonElement>('voce-brinati').disabled = false;
   $<HTMLButtonElement>('voce-deathmatch').disabled = false;
+  $<HTMLButtonElement>('voce-tdm').disabled = false;
   showMainMenu('', null);
 }
 
 function roster(list: RosterEntry[]): void {
   const selfId = me >= 0 ? me : waitingId;
+  const tdm = isTdm();
+  const mineEntry = list.find((g) => g.id === selfId);
+  if (mineEntry && (mineEntry.squadra === 0 || mineEntry.squadra === 1)) myTeam = mineEntry.squadra;
   names.length = 0; // chi è uscito non ha più la sua riga
   const present = new Set(list.map((g) => g.id));
   for (let i = 0; i < MAX_PLAYERS; i++) if (!present.has(i)) view.name(i, '');
   $('pausa-squadra-box').hidden = visita || list.length === 0;
-  $('pausa-squadra-conteggio').textContent = `${list.length} / ${MAX_PLAYERS}`;
+  $('pausa-squadra-conteggio').textContent = `${list.length} / ${roomCapacity(roomMode)}`;
   $('pausa-squadra').replaceChildren(...list.map((g) => {
     const r = config.squadra.find((s) => s.id === g.ruolo);
     const sk = g.skin ?? 'sandro';
     const skDef = config.skin.find((s) => s.id === sk);
-    const col = r?.colore ?? '#ffb454';
+    const tm: 0 | 1 = g.squadra === 1 ? 1 : 0;
+    const col = tdm ? TEAM_COLORS[tm]! : (r?.colore ?? '#ffb454');
     names[g.id] = g.nome;
     playerSkins[g.id] = sk;
     playerColors[g.id] = col;
+    playerTeams[g.id] = tm;
+    sim.x.set_team(g.id, tm);
     view.color(g.id, col);
     view.skin(g.id, sk);
-    view.name(g.id, g.nome);
+    view.name(g.id, g.nome, tdm ? TEAM_LABEL_COLORS[tm]! : '#f4f8fc', tdm && tm === myTeam && g.id !== selfId);
     if (g.id === selfId) {
-      if (r) hands.color(r.colore);
+      hands.color(col);
       hands.skin(sk);
     }
     const li = document.createElement('li');
@@ -859,12 +946,12 @@ function roster(list: RosterEntry[]): void {
     left.className = 'attesa-giocatore-sx';
     const dot = document.createElement('span');
     dot.className = 'attesa-dot';
-    dot.style.setProperty('--colore', r?.colore ?? '#ffb454');
+    dot.style.setProperty('--colore', col);
     const txt = document.createElement('div');
     const title = document.createElement('strong');
     title.textContent = `${g.nome}${g.id === selfId ? ' (tu)' : ''}`;
     const sub = document.createElement('small');
-    sub.textContent = `${skDef?.nome ?? 'Sandro'} · ${r?.nome ?? ''}`;
+    sub.textContent = tdm ? `${TEAM_SHORT[tm]} · ${skDef?.nome ?? 'Sandro'}` : `${skDef?.nome ?? 'Sandro'} · ${r?.nome ?? ''}`;
     txt.append(title, sub);
     left.append(dot, txt);
     const stato = document.createElement('span');
@@ -1231,6 +1318,7 @@ function onBinary(v: DataView): void {
     pf[b + P.y] = ring.pY[at]!;
     pf[b + P.z] = ring.pZ[at]!;
     pu[b + P.floor] = ring.pY[at]! > FLOOR_H - 0.1 ? 1 : 0;
+    pu[b + P.team] = (ring.mates.flags[i]! & MATE.TEAM_B) ? 1 : 0;
   }
   reconcile(ring.ack);
 }
@@ -1343,7 +1431,9 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
         view.burst(x, y, z, calm ? 10 : 22, 4.0, 0.032, 0.95, 0.35, 0.25, 0.95);
         const wName = sourceName(src);
         const killerName = killer < MAX_PLAYERS && killer !== a ? mateName(killer) : null;
-        hud.feed(killerName, wName, mateName(a), head, mine || killer === me);
+        const kCol = isTdm() && killer < MAX_PLAYERS ? TEAM_LABEL_COLORS[playerTeams[killer]!] : undefined;
+        const vCol = isTdm() ? TEAM_LABEL_COLORS[playerTeams[a]!] : undefined;
+        hud.feed(killerName, wName, mateName(a), head, mine || killer === me, kCol, vCol);
         if (mine) {
           lastKillerId = killer < MAX_PLAYERS && killer !== a ? killer : -1;
           lastKillerName = killerName ?? '';
@@ -1661,10 +1751,23 @@ function refreshHud(): void {
   let hasHealth = false;
   if (dm) {
     const rem = ring.timer;
-    hud.text('dm-timer', fmtClock(rem));
-    const tEl = $('dm-timer');
-    tEl.classList.toggle('urgente', rem > 0 && rem <= 15);
-    tEl.classList.toggle('poco', rem > 15 && rem <= 60);
+    if (isTdm()) {
+      hud.text('tdm-timer-val', fmtClock(rem));
+      const tEl = $('tdm-timer-val');
+      tEl.classList.toggle('urgente', rem > 0 && rem <= 15);
+      tEl.classList.toggle('poco', rem > 15 && rem <= 60);
+      const s0 = $('tdm-score-0'), s1 = $('tdm-score-1');
+      s0.querySelector('strong')!.textContent = String(ring.teamScore[0]);
+      s1.querySelector('strong')!.textContent = String(ring.teamScore[1]);
+      const tmMe = pu[base + P.team]! ? 1 : 0;
+      s0.classList.toggle('mia', tmMe === 0);
+      s1.classList.toggle('mia', tmMe === 1);
+    } else {
+      hud.text('dm-timer', fmtClock(rem));
+      const tEl = $('dm-timer');
+      tEl.classList.toggle('urgente', rem > 0 && rem <= 15);
+      tEl.classList.toggle('poco', rem > 15 && rem <= 60);
+    }
     const board: { id: number; nome: string; pt: number; col: string }[] = [];
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if (!names[i]) continue;
@@ -2278,7 +2381,7 @@ Object.assign(window, {
       };
     },
     stato: () => ({
-      id: me, stanza: roomId, modo: roomMode, attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
+      id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, tempo: ring.timer, killcam: kc.active, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,

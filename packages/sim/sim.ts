@@ -1,7 +1,11 @@
 // Caricatore del core WASM, uguale per server, client e prove.
 import { buildMap, type GameMap, type MapJson } from './mappa.ts';
 
-export const MAX_PLAYERS = 6;
+export const MAX_PLAYERS = 10;
+export const TEAM_MAX = 5;
+export const TEAM_NAMES = ['Squadra Rossa', 'Squadra Blu'] as const;
+export const TEAM_SHORT = ['Rossa', 'Blu'] as const;
+export const TEAM_COLORS = ['#e84855', '#3b9eff'] as const;
 export const MAX_ENEMIES = 32;
 /** Ossa di un Brinato: le stesse di scripts/brinati.ts e crates/sim/src/foe_data.rs. */
 export const FOE_BONES = 21;
@@ -20,7 +24,8 @@ export const BTN = {
   FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096,
 } as const;
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
-export const MODE = { BRINATI: 0, DEATHMATCH: 1 } as const;
+export const MODE = { BRINATI: 0, DEATHMATCH: 1, TEAM_DEATHMATCH: 2 } as const;
+export const isDmModeId = (m: number) => m === MODE.DEATHMATCH || m === MODE.TEAM_DEATHMATCH;
 export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6, DROP: 7, LUNGE: 8, CHANT: 9 } as const;
 export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
@@ -60,9 +65,9 @@ export const P = {
   prev: 26, shots: 27, fixed: 28, yaw: 29, pitch: 30,
   down: 31, help: 32, helpT: 33, safe: 34, helping: 35, lives: 36, auto: 37,
   y: 38, vy: 39, floor: 40, burst: 41, charge: 42, badges: 43, air: 46, grenades: 47, cook: 48, throwT: 49, lifeAt: 50,
-  upgraded: 51, heat: 53, overheated: 54, slow: 55, respawn: 56, score: 57,
+  upgraded: 51, heat: 53, overheated: 54, slow: 55, respawn: 56, score: 57, team: 58,
 } as const;
-export const PLAYER_WORDS = 58;
+export const PLAYER_WORDS = 59;
 /** Parole di `Site`: lo stato della sede. */
 export const S = {
   zones: 0, lit: 1, gates: 2, paid: 3, due: 4, grid: 5, storm: 6, stormT: 7, gift: 8, giftState: 9, giftT: 10, giftBy: 11, giftW: 12,
@@ -71,7 +76,7 @@ export const S = {
   snocState: 59, snocT: 60, snocBy: 61, snocW: 62, snocSlot: 63,
 } as const;
 export const SITE_WORDS = 64;
-export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12, mode: 13 } as const;
+export const M = { tick: 0, phase: 1, wave: 2, timer: 3, toSpawn: 4, alive: 5, authority: 10, god: 11, rescued: 12, mode: 13, teamScore: 14, teamLastKill: 16 } as const;
 export const STATS = ['uccisioni', 'teste', 'colpi', 'centri', 'pannelli', 'kColpi', 'kUccisioni', 'kTeste', 'kPannelli', 'ferite', 'rialzi', 'cadute', 'spesi', 'ultimaUccisione'] as const;
 export const EVENT_WORDS = 6;
 
@@ -112,6 +117,7 @@ interface Exports {
   back(i: number): void;
   start_match(seed: number): void;
   set_mode(m: number): void;
+  set_team(i: number, team: number): void;
   step_player(i: number): void;
   tick(): void;
   jump_to_wave(n: number): void;
@@ -226,8 +232,9 @@ export class Sim {
     f('stairs', 6).set(map.stairs);
     f('hole', 4).set(map.hole);
     f('jump', 4).set(map.jump);
-    if (map.spawns.length < MAX_PLAYERS) throw new Error(`mappa.json: servono almeno ${MAX_PLAYERS} partenze`);
-    f('spawn', MAX_PLAYERS * 2).set(map.spawns.slice(0, MAX_PLAYERS).flat());
+    if (map.spawns.length < 6) throw new Error('mappa.json: servono almeno 6 partenze');
+    const spawns = Array.from({ length: MAX_PLAYERS }, (_, i) => map.spawns[i % map.spawns.length]!);
+    f('spawn', MAX_PLAYERS * 2).set(spawns.flat());
     u('mapN', 8).set([map.boxes.length, map.boxes.filter((b) => b.flags & 1).length, map.openings.length, map.racks.length, lived.length, map.gates.length, map.points.length, map.gifts.length]);
     this.weapons = cfg.armi;
     this.rata = cfg.gioco.sede.rata;
@@ -247,8 +254,8 @@ export class Sim {
     this.panels = u('panels', map.openings.length);
     this.site = u('site', SITE_WORDS);
     this.siteF = f('site', SITE_WORDS);
-    this.match = u('match', 14);
-    this.matchF = f('match', 14);
+    this.match = u('match', 18);
+    this.matchF = f('match', 18);
     this.shots = f('shots', 16 * 5);
     this.shotsU = u('shots', 16 * 5);
     this.shotN = u('shotN', 1);

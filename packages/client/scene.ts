@@ -6,7 +6,7 @@ import {
   PlaneGeometry, Points, Quaternion, RGBAFormat, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Point, type Room } from '../sim/mappa.ts';
-import { EYE, M, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, MODE, PANELS, PLAYER_BONES, S, type Config, type Sim } from '../sim/sim.ts';
+import { EYE, isDmModeId, M, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, PANELS, PLAYER_BONES, S, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { Herd, type FoeArt } from './brinati.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
@@ -364,7 +364,7 @@ export class View {
   readonly #tPBones: DataTexture;
   readonly #weaponGeos: BufferGeometry[];
   readonly #mateWeapons: { mesh: Mesh; u: GunUniforms; wid: number }[] = [];
-  readonly #mateLabels: { mesh: Mesh; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: CanvasTexture; anchor: Vector3; text: string }[] = [];
+  readonly #mateLabels: { mesh: Mesh; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: CanvasTexture; anchor: Vector3; text: string; color: string; through: boolean }[] = [];
   readonly #herd: Herd;
   readonly #bulbs: InstancedMesh;
   readonly #planks: InstancedMesh;
@@ -549,7 +549,7 @@ export class View {
       labelMesh.visible = false;
       labelMesh.renderOrder = 4;
       this.scene.add(labelMesh);
-      this.#mateLabels.push({ mesh: labelMesh, canvas: c, ctx, tex, anchor, text: '' });
+      this.#mateLabels.push({ mesh: labelMesh, canvas: c, ctx, tex, anchor, text: '', color: '#f4f8fc', through: false });
     }
     const e = cfg.gioco.sede!, prices = [0, e.badgeSicurezza, e.badgeStraordinari, e.badgeSalute];
     for (const q of map.points) {
@@ -716,10 +716,19 @@ export class View {
     this.#mateSkin[i] = idx < 0 ? 0 : idx;
   }
   setMateUpgraded(i: number, upgraded: boolean): void { this.#mateUpgraded[i] = upgraded ? 1 : 0; }
-  name(i: number, text: string): void {
+  name(i: number, text: string, color = '#f4f8fc', throughWalls = false): void {
     const L = this.#mateLabels[i];
-    if (!L || L.text === text) return;
+    if (!L) return;
+    if (L.through !== throughWalls) {
+      L.through = throughWalls;
+      const mat = L.mesh.material as ShaderMaterial;
+      mat.depthTest = !throughWalls;
+      mat.needsUpdate = true;
+      L.mesh.renderOrder = throughWalls ? 6 : 4;
+    }
+    if (L.text === text && L.color === color) return;
     L.text = text;
+    L.color = color;
     const g = L.ctx;
     g.clearRect(0, 0, LABEL_W, LABEL_H);
     if (text) {
@@ -732,7 +741,7 @@ export class View {
       g.lineWidth = 9;
       g.strokeStyle = 'rgba(4, 10, 18, 0.88)';
       g.strokeText(text, LABEL_W / 2, LABEL_H / 2 + 2);
-      g.fillStyle = '#f4f8fc';
+      g.fillStyle = color;
       g.fillText(text, LABEL_W / 2, LABEL_H / 2 + 2);
     }
     L.tex.needsUpdate = true;
@@ -759,7 +768,7 @@ export class View {
     this.#passable.fill(1);
     for (const g of this.#gates) if (g.open === 0) this.#passable[g.gate] = 0;
     this.#fresh = false;
-    const curMode = this.#sim.match[M.mode]!, dm = curMode === MODE.DEATHMATCH;
+    const curMode = this.#sim.match[M.mode]!, dm = isDmModeId(curMode);
     if (gates !== this.#gatesShown || curMode !== this.#modeShown) {
       this.#gatesShown = gates;
       this.#modeShown = curMode;
@@ -1005,7 +1014,7 @@ export class View {
     }
     for (; lamps < LAMPS; lamps++) u.uLamps.value[lamps]!.set(0, -50, 0, 0);
 
-    const dm = this.#sim.match[M.mode] === MODE.DEATHMATCH;
+    const dm = isDmModeId(this.#sim.match[M.mode]!);
     for (const g of this.#gates) { const q = map.gates[g.gate]!; g.mesh.visible = g.open < 1 && (this.#seen[q.rooms[0]] === 1 || this.#seen[q.rooms[1]] === 1); }
     for (const b of this.#badges) { b.mesh.visible = !dm && this.#seen[b.room] === 1; }
     for (const g of this.#rackGuns) { g.mesh.visible = this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
@@ -1079,9 +1088,9 @@ export class View {
         mw.mesh.visible = false;
       }
 
-      // Etichetta nome fissa sopra il compagno in piedi: depthTest la nasconde dietro muri, arredi e vetri chiusi.
+      // Etichetta nome fissa sopra il compagno in piedi: visibile anche attraverso i muri per gli alleati TDM.
       if (show === 1 && ml.text !== '') {
-        const inView = mRoom === map.rooms.length || this.#seen[mRoom] === 1 || this.#sim.x.sight(x, feet, z, mx, my, mz) !== 0;
+        const inView = ml.through || mRoom === map.rooms.length || this.#seen[mRoom] === 1 || this.#sim.x.sight(x, feet, z, mx, my, mz) !== 0;
         ml.mesh.visible = inView;
         if (inView) ml.anchor.set(mx, my + (this.#skinHeights[sk] ?? 1.80) + 0.14, mz);
       } else {
