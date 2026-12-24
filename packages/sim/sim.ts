@@ -6,7 +6,7 @@ export const TEAM_MAX = 5;
 export const TEAM_NAMES = ['Squadra Rossa', 'Squadra Blu'] as const;
 export const TEAM_SHORT = ['Rossa', 'Blu'] as const;
 export const TEAM_COLORS = ['#e84855', '#3b9eff'] as const;
-export const MAX_ENEMIES = 32;
+export const MAX_ENEMIES = 64;
 /** Ossa di un Brinato: le stesse di scripts/brinati.ts e crates/sim/src/foe_data.rs. */
 export const FOE_BONES = 21;
 /** Ossa di un giocatore (0..11 corpo, 12 matrice mondo arma): le stesse di anim.rs e skin.ts. */
@@ -234,10 +234,10 @@ export class Sim {
     };
     table('boxes', map.boxes.map((b) => ({ f: [b.x1, b.z1, b.x2, b.z2, b.y1, b.y2], u: [b.flags, b.flags, b.tag] })));
     table('open', map.openings.map((g) => ({ f: [g.x, g.z, g.nx, g.nz, g.half], u: [0, g.zone, Number(g.sky), Number(g.portone)] })));
-    table('racks', map.racks.map((r) => ({ f: [r.x, r.z], u: [r.floor, weaponId(cfg, r.arma), Number(!!r.dmOnly)] })));
+    table('racks', map.racks.map((r) => ({ f: [r.x, r.z, r.nx, r.nz], u: [r.floor, weaponId(cfg, r.arma), Number(!!r.dmOnly)] })));
     table('rooms', lived.map((r) => ({ f: [r.x1, r.z1, r.x2, r.z2], u: [r.floor, r.zone] })));
     table('gates', map.gates.map((g) => ({ f: [g.x1, g.z1, g.x2, g.z2], u: [g.floor, g.za, g.zb, g.wave, g.buy, Number(g.shutter)] })));
-    table('points', map.points.map((q) => ({ f: [q.x, q.z], u: [q.floor, q.kind, q.arg, q.room] })));
+    table('points', map.points.map((q) => ({ f: [q.x, q.z, q.nx, q.nz], u: [q.floor, q.kind, q.arg, q.room] })));
     table('gifts', map.gifts.map((g) => ({ f: [g.x, g.z, g.nx, g.nz], u: [g.floor, map.rooms[g.room]!.zone] })));
     f('zoneCost', map.zones.length).set(map.zones.map((z) => z.costo));
     f('stairs', 6).set(map.stairs);

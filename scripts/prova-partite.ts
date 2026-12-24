@@ -96,8 +96,16 @@ if (!PART || PART === 'mappa') {
   });
   assert.deepEqual(lost.map((r) => r.id), [], 'stanze irraggiungibili');
   const inFront = (s: { x: number; z: number; nx: number; nz: number; floor: number }, far = [0.6, 0.8, 1, 1.2]) => far.some((d) => sim.x.walkable(s.x + s.nx * d, s.z + s.nz * d, s.floor));
-  for (const [name, list] of [['rastrelliera', map.racks], ['punto', map.points]] as const) for (const [i, s] of list.entries()) assert.ok(inFront(s), `${name} ${i} in ${map.rooms[s.room]!.id} irraggiungibile`);
-  console.log(`tutte le ${real.length} stanze, ${map.racks.length} rastrelliere e ${map.points.length} punti si raggiungono`);
+  for (const [name, list] of [['rastrelliera', map.racks], ['punto', map.points]] as const) for (const [i, s] of list.entries()) {
+    assert.ok(inFront(s), `${name} ${i} in ${map.rooms[s.room]!.id} irraggiungibile`);
+    // Verifica che dalla parte opposta del muro non sia mai selezionabile.
+    sim.players[P.x] = s.x - s.nx * 0.65; sim.players[P.z] = s.z - s.nz * 0.65; sim.players[P.y] = s.floor * FLOOR_H; sim.playersU[P.floor] = s.floor;
+    sim.playersU[P.yaw] = Math.round((Math.atan2(-s.nx, -s.nz) / (Math.PI * 2)) * 65_536) & 0xffff;
+    const [tk, ti] = sim.target(0);
+    if (name === 'rastrelliera') assert.ok(!(tk === USE.RACK && ti === i), `rastrelliera ${i} (${map.racks[i]!.arma}) usabile da dietro il muro`);
+    else assert.ok(!(tk !== USE.NONE && tk !== USE.RACK && tk !== USE.GATE && tk !== USE.GIFT && tk !== USE.TAKE && ti === i), `punto ${i} in ${map.rooms[s.room]!.id} usabile da dietro il muro`);
+  }
+  console.log(`tutte le ${real.length} stanze, ${map.racks.length} rastrelliere e ${map.points.length} punti si raggiungono (e non da dietro il muro)`);
 
   // 3. Vie di fuga: ogni stanza aperta ha almeno due uscite, tranne i vicoli ciechi dichiarati.
   const DEAD_ENDS = ['T9', 'T20', 'T23'];

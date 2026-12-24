@@ -842,7 +842,7 @@ function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
   $('badge').replaceChildren();
   $('nome-arma').classList.remove('potenziata');
   $('calore').classList.remove('caldo', 'blocco');
-  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; view.name(i, ''); view.setMateUpgraded(i, false); }
+  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; calls[i]!.classList.remove('aiuto'); view.name(i, ''); view.setMateUpgraded(i, false); }
   sim.x.set_mode(MODE.BRINATI);
   sim.x.start_match(1);
   sim.x.leave(0);
@@ -2271,11 +2271,33 @@ const calls = Array.from({ length: MAX_PLAYERS }, (_, i) => {
   $('soccorsi').append(el);
   return el;
 });
+/** Vero se un compagno (o io stesso) sta attualmente rialzando il giocatore a terra `i`. */
+function isBeingRevived(i: number): boolean {
+  if (pu[base + P.helping] === i + 1) return true;
+  const ib = i * PLAYER_WORDS, ix = pf[ib + P.x]!, iy = pf[ib + P.y]!, iz = pf[ib + P.z]!;
+  for (let j = 0; j < MAX_PLAYERS; j++) {
+    if (j === i || j === me || !(ring.mates.flags[j]! & MATE.HELPING)) continue;
+    const jb = j * PLAYER_WORDS, jx = pf[jb + P.x]!, jy = pf[jb + P.y]!, jz = pf[jb + P.z]!;
+    if (Math.abs(jy - iy) >= SAME_FLOOR) continue;
+    const d = Math.hypot(jx - ix, jz - iz);
+    if (d > USE_RANGE + 0.5) continue;
+    let closest = true;
+    for (let k = 0; k < MAX_PLAYERS; k++) {
+      if (k === i || k === j) continue;
+      const kb = k * PLAYER_WORDS;
+      if (pu[kb + P.alive] !== LIFE.DOWN || Math.abs(pf[kb + P.y]! - jy) >= SAME_FLOOR) continue;
+      if (Math.hypot(jx - pf[kb + P.x]!, jz - pf[kb + P.z]!) < d) { closest = false; break; }
+    }
+    if (closest) return true;
+  }
+  return false;
+}
+
 function placeCalls(x: number, z: number): void {
   for (let i = 0; i < MAX_PLAYERS; i++) {
     const b = i * PLAYER_WORDS, on = i !== me && pu[b + P.alive] === LIFE.DOWN;
     hud.show(CALL[i]!, on);
-    if (!on) continue;
+    if (!on) { calls[i]!.classList.remove('aiuto'); continue; }
     const mx = pf[b + P.x]!, my = pf[b + P.y]! + 1.3, mz = pf[b + P.z]!, e = view.camera.matrixWorldInverse.elements, p = view.camera.projectionMatrix.elements;
     const w = -(e[2]! * mx + e[6]! * my + e[10]! * mz + e[14]!);
     let sx = ((e[0]! * mx + e[4]! * my + e[8]! * mz + e[12]!) * p[0]!) / Math.max(0.1, Math.abs(w));
@@ -2283,6 +2305,7 @@ function placeCalls(x: number, z: number): void {
     if (w < 0.1) { sx = Math.sign(sx || 1) * 0.88; sy = -0.3; } // alle spalle: di lato, dalla parte giusta
     sx = Math.max(-0.88, Math.min(0.88, sx));
     sy = Math.max(-0.6, Math.min(0.8, sy));
+    calls[i]!.classList.toggle('aiuto', isBeingRevived(i));
     hud.text(CALL[i]!, `${mateName(i)} ${ring.mates.hp[i]} s, ${Math.abs(pf[b + P.y]! - pf[base + P.y]!) < SAME_FLOOR ? '' : pf[b + P.y]! > pf[base + P.y]! ? 'di sopra, ' : 'di sotto, '}${Math.round(Math.hypot(mx - x, mz - z))} m`);
     calls[i]!.style.transform = `translate(${((sx + 1) / 2) * innerWidth}px, ${((1 - sy) / 2) * innerHeight}px) translate(-50%, -100%)`;
   }

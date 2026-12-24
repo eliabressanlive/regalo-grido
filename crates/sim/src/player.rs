@@ -465,7 +465,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     }
 
     let mut damage = [0.0f32; MAX_ENEMIES];
-    let mut heads = 0u32;
+    let mut heads = 0u64;
     let mut first_hit: Option<(usize, f32, f32, f32)> = None;
     let mut splash_pos: Option<[f32; 3]> = None;
     if wc.cone > 0.0 {
@@ -515,7 +515,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
 
         let wall = ray::map(&w.map, o, d, wc.range);
         // Dal più vicino al più lontano: chi perfora continua, gli altri si fermano al primo.
-        let (mut hit_e, mut through, mut open) = (0u32, wc.damage, true);
+        let (mut hit_e, mut through, mut open) = (0u64, wc.damage, true);
         for _ in 0..(wc.pierce as u32).max(1) {
             let mut next = (wall, 0, 0);
             for e in 0..MAX_ENEMIES {
@@ -530,10 +530,10 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
             if kind == 0 {
                 break;
             }
-            hit_e |= 1 << who;
+            hit_e |= 1u64 << who;
             open = wc.pierce > 1.0;
             damage[who] += through * if kind == 3 { wc.head } else { 1.0 };
-            heads |= ((kind == 3) as u32) << who;
+            heads |= ((kind == 3) as u64) << who;
             if first_hit.is_none() {
                 first_hit = Some((who, o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t));
             }
@@ -556,7 +556,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         && let Some((start_e, sx, sy, sz)) = first_hit
     {
         let mut last = (start_e, sx, sy, sz);
-        let mut hit_mask = 1u32 << start_e;
+        let mut hit_mask = 1u64 << start_e;
         let chain_dmg = wc.damage * 0.65;
         let chain_r = if wc.chain_range > 0.0 { wc.chain_range } else { 4.5 };
         for _ in 0..(wc.chain as usize).min(MAX_ENEMIES) {
@@ -575,7 +575,7 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
                 }
             }
             let Some((ne, nx, ny, nz)) = best.1 else { break };
-            hit_mask |= 1 << ne;
+            hit_mask |= 1u64 << ne;
             damage[ne] += chain_dmg;
             if (w.shot_n as usize) < MAX_SHOTS {
                 w.shots[w.shot_n as usize] = Shot { x: nx, y: ny, z: nz, kind: 2, enemy: ne as u32 };

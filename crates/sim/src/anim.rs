@@ -198,7 +198,7 @@ pub struct Anim {
     pub light_mats: [[f32; 16]; MAX_ENEMIES * LIGHTS],
     pub light_colors: [[f32; 3]; MAX_ENEMIES * LIGHTS],
     pub lights: u32,
-    /// Matrici skinning 3×4 row-major per osso: 21 ossa × 32 nemici.
+    /// Matrici skinning 3×4 row-major per osso: 21 ossa × `MAX_ENEMIES` nemici.
     pub bone_mats: [[f32; 12]; MAX_ENEMIES * foe_data::BONES],
     /// Matrici skinning 3×4 row-major per osso: 13 ossa × 6 giocatori (0..11 corpo, 12 arma).
     pub pbone_mats: [[f32; 12]; MAX_PLAYERS * PLAYER_BONES],

@@ -27,17 +27,17 @@
   },
   "ondate": {
     "base": 6,
-    "perOndata": 2.2,
-    "perGiocatore": 0.55,
+    "perOndata": 2.8,
+    "perGiocatore": 0.75,
     "vitaIniziale": 90,
-    "vitaPerOndata": 30,
+    "vitaPerOndata": 35,
     "ondateLineari": 10,
-    "crescitaVita": 1.08,
+    "crescitaVita": 1.15,
     "pausa": 12,
     "primaPausa": 6,
     "intervallo": 2,
-    "caloIntervallo": 0.92,
-    "intervalloMinimo": 0.3,
+    "caloIntervallo": 0.9,
+    "intervalloMinimo": 0.25,
     "attesaUltimo": 60
   },
   "nemici": {

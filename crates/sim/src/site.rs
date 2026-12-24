@@ -322,12 +322,24 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             best = (score, kind, k);
         }
     };
+    let on_front = |wx: f32, wz: f32, nx: f32, nz: f32, floor: u32| -> bool {
+        if (nx != 0.0 || nz != 0.0) && (p.x - wx) * nx + (p.z - wz) * nz < -0.01 {
+            return false;
+        }
+        let y = floor as f32 * FLOOR + 1.35;
+        let (tx, tz) = (wx + nx * 0.05, wz + nz * 0.05);
+        let (rx, rz) = (tx - p.x, tz - p.z);
+        let rl = rx.hypot(rz);
+        rl <= 0.05 || ray::map(&w.map, [p.x, y, p.z], [rx / rl, 0.0, rz / rl], rl) >= rl - 0.02
+    };
     let dm = mode::is_dm(w.m.mode);
     for (k, r) in w.map.racks[..w.map.n_racks as usize].iter().enumerate() {
         if r.dm_only != 0 && !dm {
             continue;
         }
-        offer(r.x, r.z, r.floor, what::RACK, k, REACH);
+        if on_front(r.x, r.z, r.nx, r.nz, r.floor) {
+            offer(r.x, r.z, r.floor, what::RACK, k, REACH);
+        }
     }
     if !dm {
         for (k, g) in w.map.gates[..w.map.n_gates as usize].iter().enumerate() {
@@ -349,14 +361,18 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             kind::SNOC => (if w.site.snoc_state == 2 { what::SNOC_TAKE } else { what::SNOC }, REACH + 0.55),
             _ => continue,
         };
-        offer(q.x, q.z, q.floor, kind, k, reach);
+        if on_front(q.x, q.z, q.nx, q.nz, q.floor) {
+            offer(q.x, q.z, q.floor, kind, k, reach);
+        }
     }
     if (w.site.gift as usize) < w.map.n_gifts as usize {
         let g = w.map.gifts[w.site.gift as usize];
-        match w.site.gift_state {
-            0 => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::GIFT, 0, REACH),
-            1 => {}
-            _ => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::TAKE, 0, REACH),
+        if on_front(g.x, g.z, g.nx, g.nz, g.floor) {
+            match w.site.gift_state {
+                0 => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::GIFT, 0, REACH),
+                1 => {}
+                _ => offer(g.x + g.nx * 0.3, g.z + g.nz * 0.3, g.floor, what::TAKE, 0, REACH),
+            }
         }
     }
     if dm {
@@ -367,6 +383,9 @@ pub fn target(w: &World, p: &Player) -> (u32, usize) {
             let (dx, dz) = (d.x - p.x, d.z - p.z);
             let dist = dx.hypot(dz);
             if (p.y - d.y).abs() > SAME || dist > REACH + 0.15 {
+                continue;
+            }
+            if dist > 0.05 && ray::map(&w.map, [p.x, d.y + 1.2, p.z], [dx / dist, 0.0, dz / dist], dist) < dist - 0.05 {
                 continue;
             }
             let ahead = (-dx * s - dz * c) / dist.max(0.05);
@@ -878,7 +897,7 @@ pub fn maybe_drop(w: &mut World, x: f32, y: f32, z: f32, floor: u32, was_state: 
         || w.m.authority == 0
         || w.m.phase != phase::WAVE
         || was_state < st::CHASE
-        || w.site.drops_wave >= 3
+        || w.site.drops_wave >= 1
         || zone_at(&w.map, x, z, floor).is_none()
     {
         return;
@@ -1119,7 +1138,7 @@ mod tests {
         w.map.zone_cost[1] = 1000.0;
         w.map.n_racks = 0;
         for (k, (kind, arg)) in [(kind::MAIN, 0), (kind::SWITCH, 0), (kind::SWITCH, 1), (kind::BADGE, 1), (kind::TRAP, 1)].into_iter().enumerate() {
-            w.map.points[k] = Point { x: 10.2, z: 10.5 + k as f32 * 1.6, floor: 0, kind, arg, room: 0 };
+            w.map.points[k] = Point { x: 10.2, z: 10.5 + k as f32 * 1.6, nx: 1.0, nz: 0.0, floor: 0, kind, arg, room: 0 };
         }
         w.map.n_points = 5;
         w.map.gifts[0] = GiftSpot { x: 19.8, z: 12.0, nx: -1.0, nz: 0.0, floor: 0, zone: 0 };
@@ -1322,7 +1341,7 @@ mod tests {
         let mut p = w.players[0];
         flip(&mut w, 0, &mut p, 2);
         assert_eq!((w.site.lit, refused(&mut w)), (1, vec![why::NO_INVERTER]));
-        w.map.points[5] = Point { x: 12.0, z: 19.8, floor: 0, kind: kind::INVERTER, arg: 0, room: 0 };
+        w.map.points[5] = Point { x: 12.0, z: 19.8, nx: 0.0, nz: -1.0, floor: 0, kind: kind::INVERTER, arg: 0, room: 0 };
         w.map.n_points = 6;
         press(&mut w, 12.0, 19.1, TAU / 2.0);
         assert_eq!((w.site.inverter, w.site.lit, seen(&mut w, ev::INVERTER)), (1, 3, 1));
@@ -1521,7 +1540,7 @@ mod tests {
     fn health_badge_doubles_max_hp_and_clamps_on_loss() {
         let mut w = two_floors();
         let pk = w.map.n_points as usize;
-        w.map.points[pk] = Point { x: 10.2, z: 18.5, floor: 0, kind: kind::BADGE, arg: badge::HEALTH, room: 0 };
+        w.map.points[pk] = Point { x: 10.2, z: 18.5, nx: 1.0, nz: 0.0, floor: 0, kind: kind::BADGE, arg: badge::HEALTH, room: 0 };
         w.map.n_points += 1;
         w.players[0].kwh = 4000;
         w.players[0].hp = 80.0;
@@ -1567,9 +1586,9 @@ mod tests {
     fn snocutrice_upgrades_weapon_manual_and_auto_return_and_ammo() {
         let mut w = two_floors();
         let pk = w.map.n_points as usize;
-        w.map.points[pk] = Point { x: 10.2, z: 18.5, floor: 0, kind: kind::SNOC, arg: 0, room: 0 };
+        w.map.points[pk] = Point { x: 10.2, z: 18.5, nx: 1.0, nz: 0.0, floor: 0, kind: kind::SNOC, arg: 0, room: 0 };
         w.map.n_points += 1;
-        w.map.racks[0] = Rack { x: 12.0, z: 19.8, floor: 0, weapon: 1, dm_only: 0 };
+        w.map.racks[0] = Rack { x: 12.0, z: 19.8, nx: 0.0, nz: -1.0, floor: 0, weapon: 1, dm_only: 0 };
         w.map.n_racks = 1;
         w.players[0].kwh = 10_000;
         w.site.lit = 0;
@@ -1621,5 +1640,61 @@ mod tests {
         wait(&mut w, 3.6 + 12.1);
         assert_eq!((w.site.snoc_state, w.players[0].weapon[1], w.players[0].upgraded[1]), (0, 2, 1));
         assert_eq!((w.players[0].mag[1], w.players[0].reserve[1]), (4, 96));
+    }
+
+    #[test]
+    fn wall_mounted_items_cannot_be_used_from_behind_the_wall() {
+        let mut w = two_floors();
+        // Muro divisorio interno lungo x = 15.0 con rastrelliera, timbratrice e pacco sul lato est (nx = +1).
+        let nb = w.map.n_boxes as usize;
+        w.map.boxes[nb] = wall(14.93, 10.0, 15.07, 17.5, 0.0, 4.0, 0);
+        w.map.n_boxes += 1;
+        w.map.n_move = w.map.n_boxes;
+        w.map.racks[0] = Rack { x: 15.09, z: 13.0, nx: 1.0, nz: 0.0, floor: 0, weapon: 2, dm_only: 0 };
+        w.map.n_racks = 1;
+        let pk = w.map.n_points as usize;
+        w.map.points[pk] = Point { x: 15.09, z: 15.0, nx: 1.0, nz: 0.0, floor: 0, kind: kind::BADGE, arg: badge::HEALTH, room: 0 };
+        w.map.n_points += 1;
+        w.map.gifts[0] = GiftSpot { x: 15.09, z: 11.2, nx: 1.0, nz: 0.0, floor: 0, zone: 0 };
+        w.site.gift = 0;
+
+        // Dal lato anteriore (est del muro) si possono selezionare.
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (15.8, 13.0, 16384);
+        assert_eq!(target(&w, &w.players[0]), (what::RACK, 0));
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (15.8, 15.0, 16384);
+        assert_eq!(target(&w, &w.players[0]), (what::BADGE, pk));
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (16.0, 11.2, 16384);
+        assert_eq!(target(&w, &w.players[0]), (what::GIFT, 0));
+
+        // Dal lato opposto (ovest del muro, anche a soli 60 cm) nessuno dei tre è selezionabile.
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (14.4, 13.0, 49152);
+        assert_eq!(target(&w, &w.players[0]).0, what::NONE, "rastrelliera non acquistabile da dietro il muro");
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (14.4, 15.0, 49152);
+        assert_eq!(target(&w, &w.players[0]).0, what::NONE, "punto non usabile da dietro il muro");
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (14.4, 11.2, 49152);
+        assert_eq!(target(&w, &w.players[0]).0, what::NONE, "pacco non apribile da dietro il muro");
+    }
+
+    #[test]
+    fn at_most_one_drop_spawns_per_wave() {
+        let mut w = two_floors();
+        w.m.phase = phase::WAVE;
+        w.m.wave = 1;
+        w.site.drops_wave = 0;
+        for _ in 0..500 {
+            maybe_drop(&mut w, 15.0, 0.0, 15.0, 0, st::CHASE);
+        }
+        let spawned = w.site.drops.iter().filter(|d| d[3] > 0.0).count();
+        assert_eq!(w.site.drops_wave, 1, "al massimo un drop per ondata");
+        assert_eq!(spawned, 1);
+
+        // Alla nuova ondata il contatore si azzera e può cadere un altro drop.
+        w.site.drops = [[0.0; 5]; MAX_DROPS];
+        wave_begun(&mut w);
+        assert_eq!(w.site.drops_wave, 0);
+        for _ in 0..500 {
+            maybe_drop(&mut w, 15.0, 0.0, 15.0, 0, st::CHASE);
+        }
+        assert_eq!(w.site.drops_wave, 1);
     }
 }

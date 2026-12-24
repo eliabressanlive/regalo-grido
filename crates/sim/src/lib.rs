@@ -18,7 +18,7 @@ use std::cell::UnsafeCell;
 use std::mem::offset_of;
 
 pub const MAX_PLAYERS: usize = 10;
-pub const MAX_ENEMIES: usize = 32;
+pub const MAX_ENEMIES: usize = 64;
 pub const MAX_BOXES: usize = 768;
 pub const MAX_OPENINGS: usize = 32;
 pub const MAX_RACKS: usize = 16;
@@ -400,12 +400,14 @@ pub struct Gate {
     pub shutter: u32,
 }
 
-/// Quadri, timbratrici, trappole, granate, inverter.
+/// Quadri, timbratrici, trappole, granate, inverter; `n` verso la stanza.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Point {
     pub x: f32,
     pub z: f32,
+    pub nx: f32,
+    pub nz: f32,
     pub floor: u32,
     pub kind: u32,
     pub arg: u32,
@@ -458,6 +460,8 @@ pub struct Opening {
 pub struct Rack {
     pub x: f32,
     pub z: f32,
+    pub nx: f32,
+    pub nz: f32,
     pub floor: u32,
     pub weapon: u32,
     pub dm_only: u32,
@@ -622,7 +626,7 @@ pub struct Site {
     pub insta_t: f32,
     /// 1 se Punti doppi (×2 kWh) attivo per l'ondata corrente.
     pub double_pts: u32,
-    /// Quanti drop sono già comparsi in questa ondata (max 3).
+    /// Quanti drop sono già comparsi in questa ondata (max 1).
     pub drops_wave: u32,
     /// Drop a terra: [x, y, z, secondi rimasti, tipo (1..3)].
     pub drops: [[f32; 5]; MAX_DROPS],
@@ -1125,8 +1129,8 @@ pub(crate) mod tests {
             walk: 4.2, sprint: 6.4, sprint_secs: 4.0, rest_secs: 6.0, accel: 14.0, radius: 0.35, aim_secs: 0.2, aim_speed: 0.6,
             run_out: 0.2, hp: 100.0, heal_wait: 5.0, heal_rate: 40.0, melee_dmg: 60.0, melee_secs: 0.7, melee_range: 1.7, jump_h: 0.55, jump_cost: 0.12, air_control: 0.25,
             crouch_speed: 0.55, crouch_secs: 0.16, crouch_spread: 0.68, slide_speed: 7.8, slide_secs: 0.55, slide_cost: 0.18,
-            base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
-            first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
+            base: 6.0, per_wave: 2.8, per_player: 0.75, hp0: 90.0, hp_step: 35.0, hp_linear: 10.0, hp_growth: 1.15, pause: 12.0,
+            first_pause: 1.0, gap: 2.0, gap_decay: 0.90, gap_min: 0.25, last_wait: 60.0,
             slow: 1.3, run: 5.6, fast_share: 0.1, fast_wave: 6.0, zampognaro_speed: 2.16, tempo: 0.8, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
             folata_wave: 5.0, zampognaro_wave: 8.0,
             start_kwh: 400.0, k_hit: 8.0, k_kill: 50.0, k_head: 90.0, k_panel: 8.0, k_panel_max: 80.0, fix_secs: 0.7,
@@ -1167,7 +1171,7 @@ pub(crate) mod tests {
         w.map.n_move = boxes.len() as u32;
         w.map.open[0] = Opening { x: 15.0, z: 10.0, nx: 0.0, nz: 1.0, half: 1.1, active: 1, zone: 0, sky: 0, portone: 0 };
         w.map.n_open = 1;
-        w.map.racks[0] = Rack { x: 10.2, z: 18.0, floor: 0, weapon: 2, dm_only: 0 };
+        w.map.racks[0] = Rack { x: 10.2, z: 18.0, nx: 1.0, nz: 0.0, floor: 0, weapon: 2, dm_only: 0 };
         w.map.n_racks = 1;
         w.map.rooms[0] = Room { x1: 10.0, z1: 10.0, x2: 20.0, z2: 20.0, floor: 0, zone: 0 };
         w.map.n_rooms = 1;
@@ -1213,13 +1217,20 @@ pub(crate) mod tests {
     #[test]
     fn wave_size_and_health_follow_the_design() {
         let c = test_world().cfg;
-        let n: Vec<u32> = [1, 2, 5, 10].iter().map(|w| enemy::wave_count(&c, *w, 1)).collect();
-        assert_eq!(n, [8, 10, 17, 28]);
-        assert_eq!(enemy::wave_count(&c, 1, 4), 22);
-        assert_eq!(enemy::wave_count(&c, 1, 6), 31);
+        let n: Vec<u32> = [1, 2, 5, 10, 18].iter().map(|w| enemy::wave_count(&c, *w, 1)).collect();
+        assert_eq!(n, [9, 12, 20, 34, 56]);
+        assert_eq!(enemy::wave_count(&c, 1, 4), 29);
+        assert_eq!(enemy::wave_count(&c, 1, 6), 42);
+        assert_eq!(enemy::wave_count(&c, 18, 4), 183);
+        assert_eq!(enemy::wave_count(&c, 18, 6), 268);
+        assert_eq!(enemy::alive_cap(1), 24);
+        assert_eq!(enemy::alive_cap(2), 32);
+        assert_eq!(enemy::alive_cap(4), 48);
+        assert_eq!(enemy::alive_cap(6), 64);
         assert_eq!(enemy::wave_hp(&c, 1), 90.0);
-        assert_eq!(enemy::wave_hp(&c, 10), 360.0);
-        assert!((enemy::wave_hp(&c, 12) - 360.0 * 1.08 * 1.08).abs() < 0.1);
+        assert_eq!(enemy::wave_hp(&c, 10), 405.0);
+        assert!((enemy::wave_hp(&c, 12) - 405.0 * 1.15 * 1.15).abs() < 0.1);
+        assert!(enemy::wave_hp(&c, 18) > 1200.0);
     }
 
     #[test]
@@ -1289,7 +1300,7 @@ pub(crate) mod tests {
             }
             enemy::start_match(&mut w, 42);
             enemy::begin_wave(&mut w, wave);
-            while w.m.to_spawn > 0 && w.m.alive < MAX_ENEMIES as u32 {
+            while w.m.to_spawn > 0 && (w.m.alive as usize) < enemy::alive_cap(players as u32) {
                 w.m.spawn_t = 0.0;
                 enemy::tick(&mut w);
             }
@@ -1327,7 +1338,7 @@ pub(crate) mod tests {
                     }
                 }
                 prev_alive = alive;
-                if w.m.to_spawn == 0 {
+                if w.m.to_spawn == 0 || w.m.alive as usize >= enemy::alive_cap(1) {
                     break;
                 }
             }
@@ -1424,8 +1435,8 @@ pub(crate) mod tests {
         let mut w = test_world();
         w.m.mode = mode::DEATHMATCH;
         // Aggiungi una timbratrice e una trappola Luminarie per verificare che timbratrice sia disabilitata e trappola funzioni.
-        w.map.points[0] = Point { x: 10.3, z: 12.0, floor: 0, kind: 3, arg: 1, room: 0 };
-        w.map.points[1] = Point { x: 10.3, z: 15.0, floor: 0, kind: 4, arg: 0, room: 0 };
+        w.map.points[0] = Point { x: 10.3, z: 12.0, nx: 1.0, nz: 0.0, floor: 0, kind: 3, arg: 1, room: 0 };
+        w.map.points[1] = Point { x: 10.3, z: 15.0, nx: 1.0, nz: 0.0, floor: 0, kind: 4, arg: 0, room: 0 };
         w.map.n_points = 2;
         enemy::join(&mut w, 0);
         enemy::join(&mut w, 1);

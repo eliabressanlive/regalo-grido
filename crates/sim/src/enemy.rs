@@ -15,6 +15,11 @@ pub fn wave_count(c: &Cfg, wave: u32, players: u32) -> u32 {
     ((c.base + c.per_wave * wave as f32) * (1.0 + c.per_player * (players.max(1) - 1) as f32)).round() as u32
 }
 
+/// Tetto di Brinati vivi contemporaneamente sulla mappa: cresce con i giocatori fino a `MAX_ENEMIES` (64 in 6 giocatori).
+pub fn alive_cap(players: u32) -> usize {
+    (24 + 8 * (players.max(1) - 1) as usize).min(MAX_ENEMIES)
+}
+
 /// Quanti Brinati di base corrono, da 0 a 1. Hanno due sole velocità: la quota di veloci cresce uguale a ogni ondata finché lo sono tutti.
 fn fast_share(c: &Cfg, wave: f32) -> f32 {
     if wave >= c.fast_wave { 1.0 } else { c.fast_share + (1.0 - c.fast_share) * (wave - 1.0) / (c.fast_wave - 1.0) }
@@ -593,6 +598,7 @@ fn refresh_field(w: &mut World) {
 }
 
 fn run_match(w: &mut World) {
+    let cap = alive_cap(w.joined.iter().sum::<u32>());
     let m = &mut w.m;
     m.alive = w.en.state.iter().filter(|s| **s != st::FREE).count() as u32;
     match m.phase {
@@ -614,7 +620,7 @@ fn run_match(w: &mut World) {
             }
             if m.to_spawn > 0 {
                 m.spawn_t -= DT;
-                if m.spawn_t <= 0.0 && (m.alive as usize) < MAX_ENEMIES {
+                if m.spawn_t <= 0.0 && (m.alive as usize) < cap {
                     spawn_enemy(w);
                 }
                 return;
@@ -636,17 +642,21 @@ fn run_match(w: &mut World) {
 fn spawn_enemy(w: &mut World) {
     let Some(e) = w.en.state.iter().position(|s| *s == st::FREE) else { return };
     let wave = w.m.wave as f32;
-    let players = w.joined.iter().sum::<u32>().max(1) as f32;
+    let players_n = w.joined.iter().sum::<u32>().max(1);
+    let players = players_n as f32;
     let slot_seq = w.m.to_spawn;
     w.m.to_spawn -= 1;
     w.m.spawn_t = (w.cfg.gap * w.cfg.gap_decay.powf(wave - 1.0)).max(w.cfg.gap_min) / players.sqrt() * (0.7 + 0.6 * w.rand());
 
-    // Scelta deterministica della categoria in base all'ondata.
-    let zamp_cap = if w.m.wave >= 15 { 3 } else if w.m.wave >= 11 { 2 } else { 1 };
+    // Scelta deterministica della categoria in base all'ondata e al numero di giocatori.
+    let zamp_base = if w.m.wave >= 18 { 4 } else if w.m.wave >= 15 { 3 } else if w.m.wave >= 11 { 2 } else { 1 };
+    let zamp_cap = zamp_base + ((players_n - 1) / 2) as usize;
+    let zamp_mod = if w.m.wave >= 16 { 7 } else { 9 };
     let zamp_live = (0..MAX_ENEMIES).filter(|k| w.en.state[*k] != st::FREE && w.en.kind[*k] == kind::ZAMPOGNARO).count();
-    let e_kind = if wave >= w.cfg.zampognaro_wave && slot_seq % 9 == 4 && zamp_live < zamp_cap {
+    let folata_share = (((wave - w.cfg.folata_wave + 1.0) * 0.08).min(0.28) + (wave - 10.0).max(0.0) * 0.015).clamp(0.0, 0.40);
+    let e_kind = if wave >= w.cfg.zampognaro_wave && slot_seq % zamp_mod == 4 && zamp_live < zamp_cap {
         kind::ZAMPOGNARO
-    } else if wave >= w.cfg.folata_wave && (slot_seq as f32 * 0.381_966).fract() < ((wave - w.cfg.folata_wave + 1.0) * 0.08).clamp(0.0, 0.30) {
+    } else if wave >= w.cfg.folata_wave && (slot_seq as f32 * 0.381_966).fract() < folata_share {
         kind::FOLATA
     } else {
         kind::BRINATO
@@ -655,10 +665,11 @@ fn spawn_enemy(w: &mut World) {
     // Posto nella sequenza dell'ondata, sparpagliato: non arrivano tutti i veloci insieme. A parità di ondata la composizione è la stessa.
     let mix = (slot_seq as f32 * 0.618_034).fract();
     let base_speed = if mix < fast_share(&w.cfg, wave) { w.cfg.run } else { w.cfg.slow };
+    let high_speed = 1.0 + ((wave - 10.0).max(0.0) * 0.015).min(0.18);
     let (hp_mult, speed) = match e_kind {
-        kind::FOLATA => (0.55, w.cfg.run * 1.18),
-        kind::ZAMPOGNARO => (2.6, w.cfg.zampognaro_speed),
-        _ => (1.0, base_speed),
+        kind::FOLATA => (0.55, w.cfg.run * 1.18 * high_speed),
+        kind::ZAMPOGNARO => (2.6, w.cfg.zampognaro_speed * high_speed),
+        _ => (1.0, base_speed * high_speed),
     };
     let hp = wave_hp(&w.cfg, w.m.wave) * hp_mult;
     let skill_t = 1.5 + 1.5 * w.rand();

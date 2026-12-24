@@ -456,7 +456,7 @@ mod tests {
     fn wallbuy_refills_grenades_and_waves_add_two() {
         let mut w = ready();
         let pk = w.map.n_points as usize;
-        w.map.points[pk] = Point { x: 10.2, z: 15.0, floor: 0, kind: 6, arg: 0, room: 0 };
+        w.map.points[pk] = Point { x: 10.2, z: 15.0, nx: 1.0, nz: 0.0, floor: 0, kind: 6, arg: 0, room: 0 };
         w.map.n_points += 1;
         w.players[0].grenades = 0;
         w.players[0].kwh = 100;
