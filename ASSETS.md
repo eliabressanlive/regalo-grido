@@ -38,3 +38,7 @@ il corpo umano di base dei Brinati, oggetti d'arredo generici, riprese sonore ed
 Caratteri: quelli del sistema operativo. Librerie: three (MIT), ws (MIT), node-datachannel (MPL-2.0), qrcode-terminal (Apache-2.0).
 
 La piantina è un documento aziendale e non è nel repository.
+
+## Musica
+
+Non è un file del progetto e **non è CC0**: «Carol of the Meows» dei Guster è protetta da copyright. Il gioco non la scarica e non la copia: apre il [video ufficiale](https://www.youtube.com/watch?v=WlZhZKaXvN0) nel player di YouTube (`packages/client/musica.ts`).

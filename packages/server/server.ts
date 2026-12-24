@@ -623,7 +623,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       ...(packed.has(url) ? { 'content-encoding': 'gzip' } : {}),
       'x-content-type-options': 'nosniff',
       'content-security-policy':
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws:; frame-ancestors 'none'",
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'",
     }).end(file[1]);
   });
 

@@ -12,6 +12,7 @@ import {
 import { Console } from './console.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
+import { BRANO, Music, videoId } from './musica.ts';
 import { Net } from './net.ts';
 import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
@@ -59,12 +60,16 @@ const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squa
 
 // ---- Opzioni ----
 
-interface ClientOpt { sens: number; fov: number; volume: number; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
+/** `musica`: il suo volume, che si moltiplica per quello generale. `brano`: come l'ha scritto chi gioca; vuoto, quello iniziale. */
+interface ClientOpt { sens: number; fov: number; volume: number; musica: number; musicaAttiva: boolean; brano: string; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
 const rawOpt = (() => { try { return JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as Record<string, unknown>; } catch { return {}; } })();
 const opt: ClientOpt = {
   sens: typeof rawOpt.sens === 'number' ? rawOpt.sens : 1,
   fov: typeof rawOpt.fov === 'number' ? rawOpt.fov : 80,
   volume: typeof rawOpt.volume === 'number' ? rawOpt.volume : 0.8,
+  musica: typeof rawOpt.musica === 'number' ? rawOpt.musica : 0.4,
+  musicaAttiva: rawOpt.musicaAttiva !== false,
+  brano: typeof rawOpt.brano === 'string' && videoId(rawOpt.brano) ? rawOpt.brano : '',
   aimToggle: Boolean(rawOpt.aimToggle),
   crouchToggle: Boolean(rawOpt.crouchToggle),
   keys: sanitizeBindings(rawOpt.keys),
@@ -73,18 +78,35 @@ const saveOpt = () => localStorage.setItem('regalo-grido', JSON.stringify(opt));
 let codeMap = buildCodeMap(opt.keys);
 const useKey = () => shortKeyLabel(opt.keys.usa);
 
-for (const k of ['sens', 'fov', 'volume'] as const) {
+const music = new Music((text) => { $('musica-nota').textContent = text; });
+const syncMusic = () => music.set(opt.musicaAttiva, videoId(opt.brano) ?? BRANO, opt.volume * opt.musica);
+
+for (const k of ['sens', 'fov', 'volume', 'musica'] as const) {
   const el = $<HTMLInputElement>(k), out = el.nextElementSibling as HTMLOutputElement;
   el.value = String(opt[k]);
   const apply = () => {
     opt[k] = Number(el.value);
-    out.value = k === 'fov' ? `${opt.fov}°` : k === 'volume' ? `${Math.round(opt.volume * 100)}%` : opt.sens.toFixed(2);
+    out.value = k === 'fov' ? `${opt.fov}°` : k === 'sens' ? opt.sens.toFixed(2) : `${Math.round(opt[k] * 100)}%`;
     sound.volume = opt.volume;
+    syncMusic();
     saveOpt();
   };
   el.addEventListener('input', apply);
   apply();
 }
+
+const musicOn = $<HTMLInputElement>('musica-attiva'), trackInput = $<HTMLInputElement>('musica-brano');
+const syncMusicUi = () => { musicOn.checked = opt.musicaAttiva; $('musica-stato').textContent = opt.musicaAttiva ? 'Attiva' : 'Spenta'; };
+musicOn.addEventListener('change', () => { opt.musicaAttiva = musicOn.checked; syncMusicUi(); syncMusic(); saveOpt(); });
+trackInput.value = opt.brano;
+trackInput.addEventListener('change', () => {
+  const text = trackInput.value.trim();
+  if (text && !videoId(text)) { $('musica-nota').textContent = 'Questo non è il link di un video di YouTube: resta il brano di prima.'; return; }
+  opt.brano = text;
+  syncMusic();
+  saveOpt();
+});
+syncMusicUi();
 
 let listening: ActionId | null = null;
 let aimToggled = false;
@@ -638,10 +660,12 @@ function start(id: number, look?: number): void {
   for (const id of ['menu-principale', 'pannello-brinati', 'sala-attesa', 'visita-scheda']) $(id).hidden = true;
   $('gioco').hidden = false;
   if (document.pointerLockElement !== canvas && $('fine').hidden && $('console').hidden) $('pausa').hidden = false;
+  music.play();
 }
 
 function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
   if (visita) { location.href = location.pathname; return; }
+  music.stop();
   stopKillcam(false);
   lastSummary = null;
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
@@ -839,7 +863,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
     hud.text('perso', code === MOVED ? 'Stai giocando in un\'altra scheda: questa si ferma qui.' : code === KICKED ? 'Un amministratore ti ha tolto dalla partita. Per rientrare ricarica la pagina.' : 'Collegamento perso. Provo a rientrare…');
     hud.show('perso', true);
     if (code === KICKED) { seat = null; sessionStorage.removeItem(SEAT); }
-    if (code === MOVED || code === KICKED) { document.exitPointerLock(); return; }
+    if (code === MOVED || code === KICKED) { music.stop(); document.exitPointerLock(); return; }
     reconnectTimer = window.setTimeout(() => connect(
       { crea: false, id: roomId, nome: roomName },
       { nome: seat?.nome || profile.nome, ruolo: seat?.ruolo || profile.ruolo, skin: seat?.skin || profile.skin, chiave: seat?.chiave },
@@ -2443,6 +2467,7 @@ Object.assign(window, {
         gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER), schermo: `${canvas.width}x${canvas.height}`,
       };
     },
+    musica: () => music.state,
     stato: () => ({
       id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], accovacciato: pf[base + P.crouch], scivolata: pf[base + P.slideT], occhio: eye, zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
       fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, tempo: ring.timer, killcam: kc.active, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,

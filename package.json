@@ -15,6 +15,7 @@
     "sim": "node scripts/prova-partite.ts",
     "bench": "node scripts/bench.ts",
     "test:suoni": "node scripts/prova-suoni.ts",
+    "test:musica": "node scripts/prova-musica.ts",
     "test:rete": "node scripts/prova-rete.ts",
     "test:coop": "node scripts/prova-coop.ts",
     "test:deathmatch": "node scripts/prova-deathmatch.ts",

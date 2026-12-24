@@ -1,6 +1,6 @@
 # REGALO-GRIDO
 
-Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md).
+Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md). La musica arriva da YouTube e non fa parte del progetto.
 
 Ora è a M3: si gioca fino in sei in tutta la sede, su due piani, con 34 stanze arredate. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo energia. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge e trappole.
 
@@ -31,6 +31,16 @@ La partita parte quando entra il primo giocatore. Per girare tutta la sede senza
 **Se un collega non riesce a entrare:** consenti Node.js nel firewall di Windows per il tipo di rete in uso, usa l'indirizzo della stessa rete del collega e prova con il cavo. Molte Wi-Fi aziendali, soprattutto quelle per ospiti, impediscono ai dispositivi di vedersi.
 
 **Se cade la rete:** il gioco riprova da solo e il posto resta riservato per 60 secondi. Ricaricando la pagina basta premere «Rientra».
+
+## Musica
+
+In tutte le modalità suona «Carol of the Meows» dei Guster, dal player ufficiale di YouTube. Ognuno la regola per sé nel menu di pausa (Esc) e la scelta resta salvata nel suo browser:
+
+- **Musica:** accesa o spenta.
+- **Volume musica:** vale solo per lei. Il volume generale abbassa anche la musica.
+- **Brano:** il link di un altro video di YouTube. Vuoto, torna quello iniziale.
+
+Serve Internet sul PC di chi gioca. Senza, dopo 10 secondi il riquadro sparisce e si gioca lo stesso. Il riquadro del video resta in vista, 200×200, perché lo chiedono le regole di YouTube: per toglierlo si spegne la musica.
 
 ## Energia
 
@@ -64,6 +74,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, ene
 | `npm run test:predizione` | Chrome ed Edge nell'atrio mentre entrano i Brinati: nessuno scarto dal server oltre 2 cm. Da eseguire da solo; `-- 12` per 12 giri |
 | `npm run test:vista` | Le stanze disegnate sono tutte quelle che si vedono |
 | `npm run test:suoni` | Suoni validi e senza saturazione |
+| `npm run test:musica` | Musica nelle tre modalità, volumi, cambio di brano, spenta e senza Internet. Serve Internet |
 | `npm run test:puntatore` | Blocco del mouse, a server acceso. Apre due finestre |
 | `node scripts/foto.ts <cartella> <stanze, piani, sede, arsenale, sopra, sagome, schermate, armi, squadra, ambienti o punti>` | Immagini da guardare a occhio |
 | `node scripts/gpu.ts [T12,P6]` | Tempo della scheda grafica stanza per stanza. Da eseguire da solo |

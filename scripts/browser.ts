@@ -18,16 +18,18 @@ export class Page {
   readonly dir = mkdtempSync(join(tmpdir(), 'regalo-grido-'));
   readonly errors: string[] = [];
   readonly trace: any[] = [];
+  /** La musica arriva da Internet: nelle prove è spenta, tranne in quella che la controlla. */
+  musica = false;
   #proc!: ChildProcess;
   #ws!: WebSocket;
   #next = 1;
   #wait = new Map<number, (v: any) => void>();
   #traced: () => void = () => {};
 
-  async open(exe: string, width = 1280, height = 720): Promise<this> {
+  async open(exe: string, width = 1280, height = 720, extra: string[] = []): Promise<this> {
     this.#proc = spawn(exe, [
       '--remote-debugging-port=0', `--user-data-dir=${this.dir}`, '--no-first-run', '--no-default-browser-check',
-      `--window-size=${width},${height}`, '--headless=new', '--autoplay-policy=no-user-gesture-required', 'about:blank',
+      `--window-size=${width},${height}`, '--headless=new', '--autoplay-policy=no-user-gesture-required', ...extra, 'about:blank',
     ], { stdio: 'ignore' });
     const file = join(this.dir, 'DevToolsActivePort'), deadline = Date.now() + 15_000;
     for (;;) {
@@ -53,6 +55,7 @@ export class Page {
       this.#wait.delete(m.id);
     };
     await Promise.all([this.cmd('Page.enable'), this.cmd('Runtime.enable')]);
+    if (!this.musica) await this.cmd('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.getItem('regalo-grido') ?? localStorage.setItem('regalo-grido', '{"musicaAttiva":false}'); } catch { /* pagina vuota */ }` });
     await this.cmd('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     return this;
   }

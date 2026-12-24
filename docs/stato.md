@@ -1,5 +1,14 @@
 # Stato
 
+## Musica in tutte le modalità (24/12/2026)
+
+«Carol of the Meows» dei Guster parte entrando in partita in Brinati, Deathmatch, Deathmatch a squadre e nella visita, e si ferma tornando al menu. Accensione, volume e brano stanno nel menu di pausa.
+
+- **Come:** il player di YouTube in un riquadro (`packages/client/musica.ts`), comandato con i messaggi della sua API. Nella pagina non entra codice di YouTube; la CSP del server ora ammette riquadri solo da `www.youtube-nocookie.com`.
+- **Peso:** a 1080p p95 16,8 ms con musica accesa e spenta. Il caricamento del player costa un fotogramma da 50–67 ms, all'ingresso.
+- **Prove:** `npm run test:musica`. Nelle altre prove con il browser la musica è spenta (`Page.musica` in `scripts/browser.ts`), così non dipendono da Internet.
+- **Da sapere:** YouTube può mostrare pubblicità prima del brano.
+
 ## Unione dei due lavori paralleli (24/12/2026)
 
 Due serie di commit partivano da `3e9174a` e facevano in parte le stesse cose. Dove si sovrapponevano è rimasta la versione che era già su `main`.
