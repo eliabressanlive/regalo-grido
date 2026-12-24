@@ -14,7 +14,7 @@ import { ROOM, roomMaterial, siteMesh, type Site } from './stanze.ts';
 import { BADGE_COLORS, BADGE_NAMES, TRAP_NAMES } from './testi.ts';
 import { Sightlines } from './vista.ts';
 
-const SIL = 8;
+const SIL = 12;
 const LAMPS = 6;
 const BITS = 320;
 const ZONES = 8;
@@ -26,20 +26,25 @@ const lin = (css: string) => new Color(css).toArray() as [number, number, number
 const LIGHT = /* glsl */ `
 uniform vec3 uCam, uDir;
 uniform vec4 uTree, uAtrio, uFlash, uGift;
-uniform float uTime, uTwinkle;
-// Neon d'emergenza freddi; il caldo viene solo da albero e luminarie.
-const vec3 NEON = vec3(.74, .9, 1.), COLD = vec3(.2, .36, .62), FOG = vec3(.016, .03, .052);
+uniform float uTime, uTwinkle, uMood;
+// Neon d'emergenza freddi e direzionali; atmosfera più cupa e contrastata, torcia più incisiva.
+const vec3 NEON = vec3(.72, .88, 1.), COLD = vec3(.16, .30, .54), FOG = vec3(.009, .017, .031);
 vec3 lamp(vec3 p, vec3 n, vec4 l) {
-  vec3 d = l.xyz - p; float q = dot(d, d);
-  return NEON * l.w * (dot(n, d) * inversesqrt(q) * .5 + .5) / (1. + q * .075);
+  vec3 d = l.xyz - p; float q = dot(d, d) + 1e-4;
+  vec3 dir = d * inversesqrt(q);
+  float down = smoothstep(-.12, .56, dir.y);
+  return NEON * l.w * (.42 + .78 * down) * (dot(n, dir) * .58 + .42) / (1. + q * .092);
 }
 vec3 common_light(vec3 p, vec3 n) {
-  vec3 c = vec3(.05, .072, .11) * (n.y * .35 + .85);
+  float amb = mix(1., 1.45, uMood);
+  vec3 c = vec3(.028, .042, .068) * amb * (n.y * .35 + .85);
   vec3 d = uTree.xyz - p; float q = dot(d, d);
   float in_atrio = step(uAtrio.x, p.x) * step(p.x, uAtrio.z) * step(uAtrio.y, p.z) * step(p.z, uAtrio.w);
-  c += vec3(1., .5, .3) * uTree.w * mix(.12, 1., in_atrio) * (dot(n, d) * inversesqrt(q) * .5 + .5) / (1. + q * .05);
+  c += vec3(1., .48, .26) * uTree.w * mix(.09, 1.05, in_atrio) * (dot(n, d) * inversesqrt(q) * .5 + .5) / (1. + q * .055);
   vec3 t = p - uCam; q = dot(t, t) + .01; float k = inversesqrt(q);
-  c += vec3(.8, .9, 1.) * smoothstep(.82, .98, dot(t, uDir) * k) * max(-dot(n, t) * k, 0.) * .9 / (1. + q * .045);
+  float cosA = dot(t, uDir) * k;
+  float spot = smoothstep(.72, .88, cosA) * .12 + smoothstep(.86, .965, cosA) * .62 + smoothstep(.955, .997, cosA) * 1.12;
+  c += vec3(.96, .95, .92) * spot * max(-dot(n, t) * k, 0.) * 1.05 / (1. + q * .036);
   // Il pacco brilla anche attraverso i vetri, ma non attraverso i solai.
   d = uGift.xyz - p; q = dot(d, d);
   c += vec3(1., .1, .06) * uGift.w * step(abs(d.y), 3.2) * (dot(n, d) * inversesqrt(q + .01) * .4 + .6) / (1. + q * .3);
@@ -49,8 +54,9 @@ vec3 common_light(vec3 p, vec3 n) {
 vec3 finish(vec3 c, vec3 p) {
   vec3 t = p - uCam;
   float q = dot(t, t), k = dot(t, uDir) * inversesqrt(q + 1e-4);
-  c = mix(c, FOG, 1. - exp(-q * .0016)) * (.5 + .5 * smoothstep(.62, .93, k)); // ai bordi dello sguardo fa buio
-  return c / (1. + .3 * c);
+  float edgeMin = mix(.44, .54, uMood);
+  c = mix(c, FOG, 1. - exp(-q * mix(.0021, .0016, uMood))) * (edgeMin + (1. - edgeMin) * smoothstep(.58, .92, k)); // ai bordi dello sguardo fa più buio
+  return c / (1. + .28 * c);
 }`;
 
 const BODY_V = /* glsl */ `
@@ -311,7 +317,7 @@ export class View {
   readonly #giftMat: ShaderMaterial;
   readonly #u = {
     uCam: { value: new Vector3() }, uDir: { value: new Vector3() }, uTree: { value: new Vector4() }, uAtrio: { value: new Vector4() },
-    uFlash: { value: new Vector4() }, uGift: { value: new Vector4() }, uZone: { value: new Float32Array(ZONES) }, uSilY: { value: new Float32Array(SIL) }, uPow: { value: new Float32Array(0) }, uTime: { value: 0 }, uTwinkle: { value: 1 }, uSilN: { value: 0 },
+    uFlash: { value: new Vector4() }, uGift: { value: new Vector4() }, uZone: { value: new Float32Array(ZONES) }, uSilY: { value: new Float32Array(SIL) }, uPow: { value: new Float32Array(0) }, uTime: { value: 0 }, uTwinkle: { value: 1 }, uMood: { value: 0 }, uSilN: { value: 0 },
     uSil: { value: Array.from({ length: SIL }, () => new Vector4()) }, uLamps: { value: Array.from({ length: LAMPS }, () => new Vector4()) },
   };
   /** Un pezzo per varco, più le tapparelle: compaiono, cedono e spariscono. */
@@ -388,7 +394,7 @@ export class View {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.autoClear = false;
-    this.renderer.setClearColor(new Color(0.016, 0.03, 0.052));
+    this.renderer.setClearColor(new Color(0.009, 0.017, 0.031));
     this.renderer.info.autoReset = false;
     this.camera.rotation.order = 'YXZ';
     this.#view = new Sightlines(map);
@@ -1015,6 +1021,7 @@ export class View {
     for (; lamps < LAMPS; lamps++) u.uLamps.value[lamps]!.set(0, -50, 0, 0);
 
     const dm = isDmModeId(this.#sim.match[M.mode]!);
+    u.uMood.value = dm ? 1 : 0;
     for (const g of this.#gates) { const q = map.gates[g.gate]!; g.mesh.visible = g.open < 1 && (this.#seen[q.rooms[0]] === 1 || this.#seen[q.rooms[1]] === 1); }
     for (const b of this.#badges) { b.mesh.visible = !dm && this.#seen[b.room] === 1; }
     for (const g of this.#rackGuns) { g.mesh.visible = this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
@@ -1116,8 +1123,8 @@ export class View {
     if (weapon) { this.renderer.clearDepth(); this.renderer.render(weapon.scene, weapon.camera); }
   }
 
-  /** Neon di una stanza, da 0,12 (spenta) a circa 1. */
-  #levelOf(room: number): number { const r = this.#map.rooms[room]!; return 0.12 + 0.85 * this.#lampOf[room]!.w * this.#u.uZone.value[r.zone]!; }
+  /** Neon di una stanza, da 0,08 (spenta) a circa 0,96. */
+  #levelOf(room: number): number { const r = this.#map.rooms[room]!; return 0.08 + 0.88 * this.#lampOf[room]!.w * this.#u.uZone.value[r.zone]!; }
 
   #updatePlanks(): void {
     const mats = this.#planks.instanceMatrix;

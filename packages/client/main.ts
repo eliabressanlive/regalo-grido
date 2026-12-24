@@ -2388,6 +2388,7 @@ Object.assign(window, {
       frame: { n: frames, p50: overall(allFrames, 0.5), p95: overall(allFrames, 0.95), p99: overall(allFrames, 0.99), max: longest, js50: overall(allJs, 0.5), js95: overall(allJs, 0.95), js99: overall(allJs, 0.99) },
       lenti: Array.from({ length: Math.min(slowN, 32) }, (_, k) => [...slow.subarray(k * 3, k * 3 + 3)]),
       disegno: maxCalls, triangoli: maxTris, stanze: view.roomsDrawn,
+      silN: sim.anim.silN[0], sil: Array.from({ length: sim.anim.silN[0]! }, (_, i) => [...sim.anim.sil.subarray(i * 4, i * 4 + 4), sim.anim.silY[i]!]),
     }),
     mira: () => { auto = { buttons: 0, spin: 0, mira: true }; },
     /** Come se cadesse la rete: chiude e lascia fare alla riconnessione. */

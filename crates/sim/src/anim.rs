@@ -426,8 +426,10 @@ pub fn animate(w: &mut World, dt: f32, cam_x: f32, cam_y: f32, cam_z: f32) {
                 st::LUNGE => 0.12,
                 _ => 0.0,
             };
-            let wide = if matches!(state, st::CHANT | st::WINDUP | st::LUNGE | st::TEAR) || ek == 2 { 1.0 } else { 0.0 };
-            near[SHADOWS - 1] = (d, [x, z, hop + BODY_HEIGHT[ek] * size, wide], base);
+            let wide = if matches!(state, st::CHANT | st::WINDUP | st::LUNGE | st::TEAR) || ek == 2 { 1usize } else { 0 };
+            let stride = 0.5 + 0.45 * an.foes[b].stride.sin();
+            let meta = (ek * 10 + wide) as f32 + stride;
+            near[SHADOWS - 1] = (d, [x, z, hop + BODY_HEIGHT[ek] * size, meta], base);
             let mut k = SHADOWS - 1;
             while k > 0 && near[k].0 < near[k - 1].0 {
                 near.swap(k, k - 1);

@@ -88,15 +88,22 @@ void main() {
   // Dalla stanza alla posa di riposo, dove sono scritte le normali: la luce gira al loro posto.
   #define A_RIPOSO(u) (X.xyz * u.x + Y.xyz * u.y + Z.xyz * u.z)
   // La stessa luce delle altre superfici, divisa in ciò che è uguale per tutti e ciò che dipende da dove è rivolto ogni punto.
-  vec4 neon = vec4(0., .027, 0., 0.);
-  for (int i = 0; i < LAMPADE; i++) { vec3 d = uLamps[i].xyz - p; float e = dot(d, d); neon += vec4(d * inversesqrt(e), 1.) * uLamps[i].w * .5 / (1. + e * .075); }
+  vec4 neon = vec4(0., .022, 0., 0.);
+  for (int i = 0; i < LAMPADE; i++) {
+    vec3 d = uLamps[i].xyz - p; float e = dot(d, d) + 1e-4;
+    vec3 dir = d * inversesqrt(e);
+    float down = smoothstep(-.12, .56, dir.y);
+    neon += vec4(dir, 1.) * uLamps[i].w * (.42 + .78 * down) * .5 / (1. + e * .092);
+  }
   vec3 d = uTree.xyz - p; float e = dot(d, d);
-  vec4 tree = vec4(d * inversesqrt(e), 1.) * uTree.w * mix(.12, 1., step(uAtrio.x, p.x) * step(p.x, uAtrio.z) * step(uAtrio.y, p.z) * step(p.z, uAtrio.w)) * .5 / (1. + e * .05);
-  vec3 base = vec3(.05, .072, .11) * .85;
+  vec4 tree = vec4(d * inversesqrt(e), 1.) * uTree.w * mix(.09, 1.05, step(uAtrio.x, p.x) * step(p.x, uAtrio.z) * step(uAtrio.y, p.z) * step(p.z, uAtrio.w)) * .5 / (1. + e * .055);
+  vec3 base = vec3(.028, .042, .068) * .85 * mix(1., 1.45, uMood);
   d = uGift.xyz - p; base += vec3(1., .1, .06) * uGift.w * step(abs(d.y), 3.2) * .7 / (1. + dot(d, d) * .3);
   d = uFlash.xyz - p; base += vec3(1., .82, .55) * uFlash.w / (1. + dot(d, d) * .35);
   vec3 eye = uCam - p; e = dot(eye, eye) + .01;
-  vBase = vec4(base, smoothstep(.82, .98, -dot(eye, uDir) * inversesqrt(e)) * .9 / (1. + e * .045));
+  float cosA = -dot(eye, uDir) * inversesqrt(e);
+  float spot = smoothstep(.72, .88, cosA) * .12 + smoothstep(.86, .965, cosA) * .62 + smoothstep(.955, .997, cosA) * 1.12;
+  vBase = vec4(base, spot * 1.1 / (1. + e * .036));
   vec3 s = RIGIRA(neon.xyz); vNeon = vec4(A_RIPOSO(s), neon.w);
   s = RIGIRA(tree.xyz); vTree = vec4(A_RIPOSO(s), tree.w);
   s = RIGIRA(eye); vView = vec4(A_RIPOSO(s), aInst.w);
@@ -142,7 +149,7 @@ void main() {
   albedo = mix(albedo, vec3(.40, .52, .62), snow); gloss = mix(gloss, .42, snow);
   float nv = dot(n, v), face = max(nv, 0.), rim = 1. - abs(nv); rim *= rim;
   float neon = max(vNeon.w + dot(n, vNeon.xyz), 0.), tree = max(vTree.w + dot(n, vTree.xyz), 0.);
-  vec3 light = vBase.rgb + NEON * neon + vec3(1., .5, .3) * tree + vec3(.8, .9, 1.) * vBase.w * face;
+  vec3 light = vBase.rgb + NEON * neon + vec3(1., .48, .26) * tree + vec3(.96, .95, .92) * vBase.w * face;
   vec3 h = normalize(v + normalize(vNeon.xyz + vec3(0., 1e-4, 0.)));
   float shine = (pow(max(dot(n, h), 0.), mix(8., 64., gloss)) * vNeon.w + pow(face, mix(12., 90., gloss)) * vBase.w * .8) * gloss * gloss;
   // Il ghiaccio lascia passare la luce: più chiaro ai bordi e mai del tutto spento.

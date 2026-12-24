@@ -48,7 +48,7 @@ pub struct Foe {
     pub since: f32,
     at: V3,
     pace: f32,
-    stride: f32,
+    pub stride: f32,
     dir: [f32; 2],
     hp: f32,
     hurt: f32,
