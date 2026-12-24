@@ -42,10 +42,11 @@
   },
   "nemici": {
     "lento": 1.3,
-    "corsa": 4.6,
+    "corsa": 3.7,
     "quotaVeloci": 0.1,
     "ondataVeloci": 6,
-    "zampognaro": 2.16,
+    "zampognaro": 1.7,
+    "ritmo": 0.8,
     "danno": 40,
     "anticipo": 0.4,
     "recupero": 0.7,

@@ -89,7 +89,7 @@ const CFG = {
     'velocitaAccovacciato', 'tempoAccovacciato', 'precisioneAccovacciato', 'velocitaScivolata', 'durataScivolata', 'fiatoScivolata'],
   ondate: ['base', 'perOndata', 'perGiocatore', 'vitaIniziale', 'vitaPerOndata', 'ondateLineari', 'crescitaVita', 'pausa',
     'primaPausa', 'intervallo', 'caloIntervallo', 'intervalloMinimo', 'attesaUltimo'],
-  nemici: ['lento', 'corsa', 'quotaVeloci', 'ondataVeloci', 'zampognaro', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco', 'folataOndata', 'zampognaroOndata'],
+  nemici: ['lento', 'corsa', 'quotaVeloci', 'ondataVeloci', 'zampognaro', 'ritmo', 'danno', 'anticipo', 'recupero', 'portata', 'tempoPannello', 'tempoScavalco', 'folataOndata', 'zampognaroOndata'],
   economia: ['iniziale', 'colpo', 'uccisione', 'precisione', 'pannello', 'pannelloMassimo', 'tempoPannello'],
   cooperativa: ['tempoATerra', 'tempoRialzo', 'vitaRialzo', 'protezione', 'rialziDaSolo', 'attesaDaSolo', 'compenso'],
   sede: ['rata', 'scalaPerGiocatore', 'pacco', 'tempoPacco', 'attesaPacco', 'zoneAccese', 'zoneInTempesta', 'attesaQuadro', 'ogniTempesta', 'ritardoTempesta',

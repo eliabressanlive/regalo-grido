@@ -217,6 +217,8 @@ pub struct Cfg {
     pub fast_share: f32,
     pub fast_wave: f32,
     pub zampognaro_speed: f32,
+    /// Ritmo di gesti e passi: 1 pieno, sotto più lenti. Vale insieme per i tempi di gioco e per l'animazione, così il colpo arriva quando lo si vede.
+    pub tempo: f32,
     pub hit: f32,
     pub windup: f32,
     pub recover: f32,
@@ -1094,7 +1096,7 @@ pub(crate) mod tests {
             crouch_speed: 0.55, crouch_secs: 0.16, crouch_spread: 0.68, slide_speed: 7.8, slide_secs: 0.55, slide_cost: 0.18,
             base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
             first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
-            slow: 1.3, run: 5.6, fast_share: 0.1, fast_wave: 6.0, zampognaro_speed: 2.16, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
+            slow: 1.3, run: 5.6, fast_share: 0.1, fast_wave: 6.0, zampognaro_speed: 2.16, tempo: 0.8, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
             folata_wave: 5.0, zampognaro_wave: 8.0,
             start_kwh: 400.0, k_hit: 8.0, k_kill: 50.0, k_head: 90.0, k_panel: 8.0, k_panel_max: 80.0, fix_secs: 0.7,
             down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
@@ -1216,6 +1218,34 @@ pub(crate) mod tests {
         w.players[MAX_PLAYERS - 1].alive = life::DEAD;
         enemy::tick(&mut w);
         assert_eq!(w.m.phase, phase::OVER);
+    }
+
+    #[test]
+    fn a_slower_tempo_stretches_the_lunge_without_shortening_it() {
+        // Balzo della Folata a vuoto: secondi di carica, secondi in volo, metri percorsi.
+        let leap = |tempo: f32| -> (f32, f32, f32) {
+            let mut w = test_world();
+            w.cfg.tempo = tempo;
+            enemy::join(&mut w, 0);
+            enemy::start_match(&mut w, 1);
+            (w.players[0].x, w.players[0].z) = (15.0, 18.0);
+            let en = &mut w.en;
+            (en.state[0], en.kind[0], en.back[0], en.timer[0], en.hp[0], en.max[0]) = (st::WINDUP, kind::FOLATA, st::LUNGE, 0.36, 100.0, 100.0);
+            (en.x[0], en.z[0], en.target[0]) = (15.0, 12.0, 0);
+            let (mut load, mut fly, mut from) = (0.0, 0.0, 0.0);
+            for _ in 0..240 {
+                enemy::tick(&mut w);
+                match w.en.state[0] {
+                    st::WINDUP => (load, from) = (load + DT, w.en.z[0]),
+                    st::LUNGE => fly += DT,
+                    _ => break,
+                }
+            }
+            (load, fly, w.en.z[0] - from)
+        };
+        let (full, slow) = (leap(1.0), leap(0.8));
+        assert!((slow.0 / full.0 - 1.25).abs() < 0.08 && (slow.1 / full.1 - 1.25).abs() < 0.08, "tempi {full:?} {slow:?}");
+        assert!(full.2 > 2.0 && (slow.2 / full.2 - 1.0).abs() < 0.08, "distanza {full:?} {slow:?}");
     }
 
     #[test]

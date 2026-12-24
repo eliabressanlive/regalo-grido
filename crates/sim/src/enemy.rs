@@ -759,9 +759,14 @@ fn place_outside(w: &mut World, e: usize) {
     en.timer[e] = 0.0;
 }
 
+/// Quanto avanza in un tick il tempo di uno stato: i gesti seguono il ritmo, assi e lucernario no.
+fn clock(c: &Cfg, state: u32) -> f32 {
+    if matches!(state, st::CLIMB | st::WINDUP | st::RECOVER | st::LUNGE | st::CHANT) { DT * c.tempo } else { DT }
+}
+
 fn think(w: &mut World, e: usize) {
     let c = w.cfg;
-    w.en.timer[e] -= DT;
+    w.en.timer[e] -= clock(&c, w.en.state[e]);
     w.en.slow[e] = (w.en.slow[e] - DT).max(0.0);
     w.en.buff[e] = (w.en.buff[e] - DT).max(0.0);
     w.en.skill_t[e] = (w.en.skill_t[e] - DT).max(0.0);
@@ -866,8 +871,8 @@ fn think(w: &mut World, e: usize) {
                 if w.en.timer[e] <= 0.0 {
                     if w.en.back[e] == st::LUNGE {
                         let d = dx.hypot(dz).max(0.01);
-                        w.en.vx[e] = dx / d * 9.4;
-                        w.en.vz[e] = dz / d * 9.4;
+                        w.en.vx[e] = dx / d * 9.4 * c.tempo;
+                        w.en.vz[e] = dz / d * 9.4 * c.tempo;
                         w.en.yaw[e] = (-dx).atan2(-dz);
                         w.en.state[e] = st::LUNGE;
                         w.en.timer[e] = 0.32;
@@ -911,7 +916,7 @@ fn think(w: &mut World, e: usize) {
         }
         st::LUNGE => {
             let (sy, cy) = w.en.yaw[e].sin_cos();
-            let spd = if w.en.timer[e] > 0.1 { 9.4 } else { 7.2 };
+            let spd = if w.en.timer[e] > 0.1 { 9.4 } else { 7.2 } * c.tempo; // più piano ma più a lungo: la distanza non cambia
             drive(w, e, -sy * spd, -cy * spd, 12.0);
             if w.en.lunge_hit[e] == 0 {
                 if let Some(p_idx) = near_player(w, w.en.x[e], y, w.en.z[e], 1.25) {
@@ -928,7 +933,7 @@ fn think(w: &mut World, e: usize) {
             }
         }
         st::CHANT => {
-            let prev = w.en.timer[e] + DT;
+            let prev = w.en.timer[e] + clock(&c, st::CHANT);
             drive(w, e, 0.0, 0.0, 8.0);
             let i = w.en.target[e] as usize;
             if i < MAX_PLAYERS {
@@ -1105,7 +1110,7 @@ fn chase(w: &mut World, e: usize) {
     }
     let boost = if w.en.buff[e] > 0.0 { 1.28 } else { 1.0 };
     let slow_mult = if w.en.slow[e] > 0.0 { w.cfg.slowed } else { 1.0 };
-    let s = (w.en.speed[e] * boost).min(6.05) * slow_mult;
+    let s = (w.en.speed[e] * boost).min(w.cfg.run * 1.315) * slow_mult; // potenziato, nessuno supera di oltre un terzo chi corre
     face(w, e, ux, uz);
     drive(w, e, ux * s, uz * s, 9.0);
 

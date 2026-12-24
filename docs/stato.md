@@ -1,8 +1,26 @@
 # Stato
 
+## Brinati più lenti, nei passi e nei gesti (24/12/2026)
+
+La velocità massima di tutti i Brinati scende di circa il 20%, e così il ritmo delle animazioni. Chi cammina fa 4,2 m/s: ora semina il Brinato veloce, non la Folata.
+
+| | Prima | Adesso |
+|---|---|---|
+| Brinato veloce | 4,6 m/s | 3,7 m/s |
+| Folata | 5,4 m/s | 4,4 m/s |
+| Zampognaro | 2,16 m/s | 1,7 m/s |
+| Tetto di chi è potenziato dalla zampogna | 6,05 m/s | 4,9 m/s |
+| Carica e recupero del colpo, Brinato | 0,4 e 0,7 s | 0,5 e 0,9 s |
+| Scavalco, Brinato | 1,0 s | 1,25 s |
+
+- **Come funziona:** `ritmo` (0,8) in `nemici` di `config/gioco.json`, anche dalla console, rallenta insieme i tempi di gioco e l'animazione di scavalco, colpo, balzo e canto: il danno arriva ancora quando si vede il colpo. Il balzo della Folata è più lento ma copre la stessa distanza. Le falcate sono più lunghe e meno frequenti, coi piedi fermi a terra (scivolano al massimo dell'1,9%).
+- **Non cambiano:** i Brinati lenti (1,3 m/s), la quota di veloci per ondata, il tempo per strappare le assi e quanti entrano: in 60 secondi 8, 15 e 24 alle ondate 1, 4 e 8, come prima.
+- **Equilibrio:** in 72 partite simulate l'ondata mediana è 8, 6, 9 e 10 con 1, 2, 4 e 6 giocatori, contro 7, 6, 7 e 10. Resta da provare giocando.
+- **Verifiche:** passano tipi, core (55 prove, una nuova sul ritmo), partite simulate e tutte le prove `test:*` tranne `test:puntatore`, non eseguita. Il PC di prova rallentava: `test:browser` è passata al secondo tentativo, `test:latenza` 4 volte su 7 (le ultime 4 di fila; `main`, alternata, 5 su 5). `npm run bench` supera più limiti del solito, ma allo stesso modo su `main` misurato subito prima: va rifatto a PC scarico.
+
 ## Brinati di base: due velocità, più veloci ondata dopo ondata (24/12/2026)
 
-I Brinati di base sono lenti (1,3 m/s) o veloci (4,6 m/s, la massima di prima). La velocità intermedia, 3 m/s, non c'è più.
+I Brinati di base sono lenti (1,3 m/s) o veloci (4,6 m/s, la massima di prima). Le velocità di questa sezione sono poi scese: vedi sopra. La velocità intermedia, 3 m/s, non c'è più.
 
 | Ondata | 1 | 2 | 3 | 4 | 5 | 6 e oltre |
 |---|---|---|---|---|---|---|

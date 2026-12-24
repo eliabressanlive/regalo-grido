@@ -446,7 +446,7 @@ pub fn animate(foe: &mut Foe, out: &mut [[f32; 12]], l: &Look, cfg: &Cfg, map: &
     if fresh {
         (foe.at, foe.pace, foe.stride, foe.dir, foe.hp, foe.hurt, foe.scarf) = (l.at, 0.0, l.seed, [0.0, -1.0], l.hp, 0.0, [0.0; 4]);
     }
-    foe.since += dt;
+    foe.since += dt * cfg.tempo;
 
     // ---- Velocità e passo ----
     let (s, c) = l.yaw.sin_cos();
@@ -463,7 +463,8 @@ pub fn animate(foe: &mut Foe, out: &mut [[f32; 12]], l: &Look, cfg: &Cfg, map: &
     let leg = p[LEGS][1] / 0.92;
     let run = if k == 2 { step(1.9, 4.2, pace) } else { step(1.9, 3.7, pace) };
     let duty = mix(0.63, 0.37, run) - 0.02 * (pace - 4.0).max(0.0);
-    let cycle = leg * (0.70 + 0.44 * pace.min(7.0));
+    // Più il ritmo è lento, più la falcata è lunga: il piede resta fermo a terra. Oltre 1,1 gambe d'appoggio non ci arriverebbe.
+    let cycle = leg * ((0.70 + 0.44 * pace.min(7.0)) / cfg.tempo).min(1.1 / duty);
     foe.stride = (foe.stride + walked / (cycle * l.size)).fract();
 
     // ---- Posa ----
