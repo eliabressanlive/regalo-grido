@@ -13,7 +13,7 @@ import { Console } from './console.ts';
 import { GamepadManager, MenuNavigator, type GamepadOpt } from './gamepad.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
-import { BRANO, Music, videoId } from './musica.ts';
+import { Music } from './musica.ts';
 import { Net } from './net.ts';
 import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
@@ -61,8 +61,8 @@ const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squa
 
 // ---- Opzioni ----
 
-/** `musica`: il suo volume, che si moltiplica per quello generale. `brano`: come l'ha scritto chi gioca; vuoto, quello iniziale. */
-interface ClientOpt extends GamepadOpt { sens: number; fov: number; volume: number; musica: number; musicaAttiva: boolean; brano: string; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
+/** `musica`: volume della musica, indipendente dal volume degli effetti di gioco. */
+interface ClientOpt extends GamepadOpt { sens: number; fov: number; volume: number; musica: number; musicaAttiva: boolean; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
 const rawOpt = (() => { try { return JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as Record<string, unknown>; } catch { return {}; } })();
 const opt: ClientOpt = {
   sens: typeof rawOpt.sens === 'number' ? rawOpt.sens : 1,
@@ -70,7 +70,6 @@ const opt: ClientOpt = {
   volume: typeof rawOpt.volume === 'number' ? rawOpt.volume : 0.8,
   musica: typeof rawOpt.musica === 'number' ? rawOpt.musica : 0.4,
   musicaAttiva: rawOpt.musicaAttiva !== false,
-  brano: typeof rawOpt.brano === 'string' && videoId(rawOpt.brano) ? rawOpt.brano : '',
   aimToggle: Boolean(rawOpt.aimToggle),
   crouchToggle: Boolean(rawOpt.crouchToggle),
   keys: sanitizeBindings(rawOpt.keys),
@@ -85,8 +84,8 @@ let codeMap = buildCodeMap(opt.keys);
 let inputMode: 'kbm' | 'gamepad' = 'kbm';
 const useKey = () => (inputMode === 'gamepad' ? 'X' : shortKeyLabel(opt.keys.usa));
 
-const music = new Music((text) => { $('musica-nota').textContent = text; });
-const syncMusic = () => music.set(opt.musicaAttiva, videoId(opt.brano) ?? BRANO, opt.volume * opt.musica);
+const music = new Music($('musica-slot'), (text) => { $('musica-nota').textContent = text; });
+const syncMusic = () => music.set(opt.musicaAttiva, opt.musica);
 
 for (const k of ['sens', 'fov', 'volume', 'musica'] as const) {
   const el = $<HTMLInputElement>(k), out = el.nextElementSibling as HTMLOutputElement;
@@ -94,25 +93,17 @@ for (const k of ['sens', 'fov', 'volume', 'musica'] as const) {
   const apply = () => {
     opt[k] = Number(el.value);
     out.value = k === 'fov' ? `${opt.fov}°` : k === 'sens' ? opt.sens.toFixed(2) : `${Math.round(opt[k] * 100)}%`;
-    sound.volume = opt.volume;
-    syncMusic();
+    if (k === 'volume') sound.volume = opt.volume;
+    else if (k === 'musica') syncMusic();
     saveOpt();
   };
   el.addEventListener('input', apply);
   apply();
 }
 
-const musicOn = $<HTMLInputElement>('musica-attiva'), trackInput = $<HTMLInputElement>('musica-brano');
+const musicOn = $<HTMLInputElement>('musica-attiva');
 const syncMusicUi = () => { musicOn.checked = opt.musicaAttiva; $('musica-stato').textContent = opt.musicaAttiva ? 'Attiva' : 'Spenta'; };
 musicOn.addEventListener('change', () => { opt.musicaAttiva = musicOn.checked; syncMusicUi(); syncMusic(); saveOpt(); });
-trackInput.value = opt.brano;
-trackInput.addEventListener('change', () => {
-  const text = trackInput.value.trim();
-  if (text && !videoId(text)) { $('musica-nota').textContent = 'Questo non è il link di un video di YouTube: resta il brano di prima.'; return; }
-  opt.brano = text;
-  syncMusic();
-  saveOpt();
-});
 syncMusicUi();
 
 let listening: ActionId | null = null;

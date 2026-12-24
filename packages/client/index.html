@@ -1110,10 +1110,39 @@
     gap: 0.6rem;
     padding-top: 0.1rem;
   }
-  #musica-brano { grid-column: 2 / -1; min-width: 0; padding: 0.4rem 0.6rem; font-size: 0.86rem; }
-  #musica-nota { font-size: 0.8rem; } #musica-nota:empty { display: none; }
-  /* Fuori dalla scheda, sopra ondata e batteria: YouTube lo vuole in vista e di almeno 200×200. */
-  #musica-riquadro { position: fixed; left: 1.25rem; bottom: 13rem; z-index: 15; width: 200px; height: 200px; border: 0; border-radius: 5px; background: #000; }
+  /* Mantiene attivo il player YouTube in sottofondo a pausa chiusa, senza mostrarlo né pesare sulla GPU. */
+  #pausa[hidden] {
+    display: grid !important;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    z-index: -1;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  #pausa[hidden] *, #pausa[hidden]::before, #pausa[hidden]::after { animation: none !important; }
+  #musica-box { gap: 0.55rem; }
+  #musica-nota {
+    font: 600 0.72rem/1.25 var(--mono);
+    color: #9dc2dc;
+    text-align: right;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #musica-nota:empty { display: none; }
+  #musica-slot { display: flex; justify-content: center; }
+  #musica-slot:empty { display: none; }
+  #musica-riquadro {
+    display: block;
+    width: 100%;
+    min-width: 200px;
+    height: 200px;
+    border: 1px solid rgba(92, 144, 180, 0.32);
+    border-radius: 5px;
+    background: #000;
+  }
   .toggle-riga {
     grid-template-columns: 7.5rem auto minmax(0, 1fr);
     cursor: pointer;
@@ -2441,13 +2470,18 @@
   <div class="opzioni-blocco">
     <label class="riga">Sensibilità <input id="sens" type="range" min="0.2" max="3" step="0.05"><output></output></label>
     <label class="riga">Campo visivo <input id="fov" type="range" min="70" max="110" step="1"><output></output></label>
-    <label class="riga">Volume <input id="volume" type="range" min="0" max="1" step="0.05"><output></output></label>
-    <label class="riga toggle-riga">Musica <input id="musica-attiva" type="checkbox"><output id="musica-stato"></output></label>
-    <label class="riga">Volume musica <input id="musica" type="range" min="0" max="1" step="0.05"><output></output></label>
-    <label class="riga">Brano <input id="musica-brano" type="text" autocomplete="off" spellcheck="false" placeholder="Link di YouTube (vuoto: brano iniziale)"></label>
-    <p id="musica-nota" role="status"></p>
+    <label class="riga">Volume effetti <input id="volume" type="range" min="0" max="1" step="0.05"><output></output></label>
     <label class="riga toggle-riga">Mira a toggle <input id="mira-toggle" type="checkbox"><output id="mira-toggle-stato"></output></label>
     <label class="riga toggle-riga">Accovacciamento a toggle <input id="accovaccia-toggle" type="checkbox"><output id="accovaccia-toggle-stato"></output></label>
+  </div>
+  <div id="musica-box" class="stanze-blocco">
+    <div class="stanze-testa">
+      <span class="campo-etichetta">Musica</span>
+      <span id="musica-nota" role="status"></span>
+    </div>
+    <label class="riga toggle-riga">Riproduzione <input id="musica-attiva" type="checkbox"><output id="musica-stato"></output></label>
+    <label class="riga">Volume musica <input id="musica" type="range" min="0" max="1" step="0.05"><output></output></label>
+    <div id="musica-slot"></div>
   </div>
   <details id="comandi-box">
     <summary>Personalizza comandi</summary>

@@ -34,13 +34,12 @@ La partita parte quando entra il primo giocatore. Per girare tutta la sede senza
 
 ## Musica
 
-In tutte le modalità suona «Carol of the Meows» dei Guster, dal player ufficiale di YouTube. Ognuno la regola per sé nel menu di pausa (Esc) e la scelta resta salvata nel suo browser:
+In tutte le modalità suona «Carol of the Meows» dei Guster, dal player ufficiale di YouTube. La sezione dedicata alla musica compare solo nel menu di pausa (Esc) — in partita resta nascosta mentre la musica continua in sottofondo — e le preferenze restano salvate nel browser:
 
-- **Musica:** accesa o spenta.
-- **Volume musica:** vale solo per lei. Il volume generale abbassa anche la musica.
-- **Brano:** il link di un altro video di YouTube. Vuoto, torna quello iniziale.
+- **Riproduzione:** attiva o spenta.
+- **Volume musica:** regolabile in modo indipendente dal volume degli effetti di gioco.
 
-Serve Internet sul PC di chi gioca. Senza, dopo 10 secondi il riquadro sparisce e si gioca lo stesso. Il riquadro del video resta in vista, 200×200, perché lo chiedono le regole di YouTube: per toglierlo si spegne la musica.
+Serve Internet sul PC di chi gioca. Senza, dopo 10 secondi il riquadro sparisce e si gioca lo stesso.
 
 ## Energia
 
@@ -74,7 +73,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, ene
 | `npm run test:predizione` | Chrome ed Edge nell'atrio mentre entrano i Brinati: nessuno scarto dal server oltre 2 cm. Da eseguire da solo; `-- 12` per 12 giri |
 | `npm run test:vista` | Le stanze disegnate sono tutte quelle che si vedono |
 | `npm run test:suoni` | Suoni validi e senza saturazione |
-| `npm run test:musica` | Musica nelle tre modalità, volumi, cambio di brano, spenta e senza Internet. Serve Internet |
+| `npm run test:musica` | Musica nelle tre modalità, sezione nel menu di pausa, volume indipendente, spenta e senza Internet. Serve Internet |
 | `npm run test:puntatore` | Blocco del mouse, a server acceso. Apre due finestre |
 | `node scripts/foto.ts <cartella> <stanze, piani, sede, arsenale, sopra, sagome, schermate, armi, squadra, ambienti o punti>` | Immagini da guardare a occhio |
 | `node scripts/gpu.ts [T12,P6]` | Tempo della scheda grafica stanza per stanza. Da eseguire da solo |
