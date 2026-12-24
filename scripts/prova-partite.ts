@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Bot } from '../packages/sim/bot.ts';
 import { FLOOR_H, type Room } from '../packages/sim/mappa.ts';
-import { BTN, EV, EVENT_WORDS, M, MAX_ENEMIES, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS } from '../packages/sim/sim.ts';
+import { BTN, EV, EVENT_WORDS, M, MAX_ENEMIES, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS, USE } from '../packages/sim/sim.ts';
 import { loadConfig } from '../packages/server/config.ts';
 
 const cfg = loadConfig();
@@ -131,6 +131,10 @@ if (!PART || PART === 'pacco') {
     sim.x.jump_to_wave(1);
     const p = map.gifts[g]!, room = map.rooms[p.room]!;
     assert.ok([0.95, 1.1, 1.25].some((d) => sim.x.walkable(p.x + p.nx * d, p.z + p.nz * d, p.floor)), `pacco irraggiungibile in ${room.id}`);
+    // Chi gli sta davanti e lo guarda deve poter aprire proprio lui, non la rastrelliera o la trappola accanto.
+    sim.players[P.x] = p.x + p.nx * 1.1; sim.players[P.z] = p.z + p.nz * 1.1; sim.players[P.y] = p.floor * 4; sim.playersU[P.floor] = p.floor;
+    sim.playersU[P.yaw] = Math.round((Math.atan2(p.nx, p.nz) / (Math.PI * 2)) * 65_536) & 0xffff;
+    assert.equal(sim.target(0)[0], USE.GIFT, `davanti al pacco in ${room.id} si userebbe altro`);
     const cut = map.rooms.filter((r) => r.over < 0 && ![0.3, 0.5, 0.7].some((a) => [0.3, 0.5, 0.7, 0.85].some((b) => sim.x.walkable(r.x1 + (r.x2 - r.x1) * a, r.z1 + (r.z2 - r.z1) * b, r.floor))));
     assert.deepEqual(cut.map((r) => r.id), [], `il pacco in ${room.id} chiude un passaggio`);
   }

@@ -9,7 +9,12 @@
 - **Prove:** `npm run test:musica`. Nelle altre prove con il browser la musica è spenta (`Page.musica` in `scripts/browser.ts`), così non dipendono da Internet.
 - **Da sapere:** YouTube può mostrare pubblicità prima del brano.
 - **Verifiche:** sulla versione unita al controller passano `test:musica`, `test:browser`, `test:tdm`, `test:deathmatch` e `test:accovacciamento`. Con un clic vero e le regole audio normali la musica parte in Chrome ed Edge.
-- **Resta aperto:** `test:coop` è fallita una volta su quattro («il pacco si apre per tutti»), prima dell'unione. Non usa il client: con la musica non c'entra, la causa non è stata cercata.
+
+## `test:coop` falliva una volta su 20: corretta la prova, il gioco andava bene (24/12/2026)
+
+Il pacco compare in uno di 20 posti a caso. In T11 ha accanto una rastrelliera, e la prova premeva «usa» guardando sempre dalla stessa parte: lì comprava alla rastrelliera e il pacco restava chiuso («mai successo: il pacco si apre per tutti»). In T11 falliva sempre, negli altri 19 posti mai (1.200 aperture simulate).
+
+Ora chi apre guarda il pacco, e si apre in tutti e 20. `npm run sim` controlla che resti così in ogni posto, anche se la mappa cambia.
 
 ## Unione dei due lavori paralleli (24/12/2026)
 

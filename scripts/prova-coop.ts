@@ -30,6 +30,8 @@ class Mate {
   missing = false;
   closed = 0;
   buttons = 0;
+  /** Dove guarda, in 65536 parti di giro. */
+  look = 16_384;
   seq = 0;
   snaps = 0;
   roster: RosterEntry[] = [];
@@ -81,7 +83,7 @@ class Mate {
     b.writeUInt32LE(++this.seq, 1);
     b[5] = 1;
     b.writeUInt16LE(this.buttons, INPUT_HEAD);
-    b.writeUInt16LE(16_384, INPUT_HEAD + 2);
+    b.writeUInt16LE(this.look, INPUT_HEAD + 2);
     this.ws.send(b);
   }
   say(m: ClientJson): void { this.ws.send(JSON.stringify(m)); }
@@ -211,6 +213,9 @@ try {
   // Il pacco: una sola arma, e solo per chi ha pagato. Il collega preme «usa» lì davanti e non succede niente.
   const box = sim.map.gifts[sim.site[S.gift]!]!, arms = (i: number) => [sim.playersU[F(i, P.weapon)]!, sim.playersU[F(i, P.weapon + 1)]!], had = arms(b.id);
   for (const x of [a, b]) { front(x.id, box.x + box.nx * 1.1, box.z + box.nz * 1.1, 0); sim.playersU[F(x.id, P.floor)] = box.floor; sim.players[F(x.id, P.y)] = box.floor * 4; }
+  // Va guardato: in T11 c'è una rastrelliera accanto, e di fianco si userebbe quella.
+  a.look = b.look = Math.round((Math.atan2(box.nx, box.nz) / (Math.PI * 2)) * 65_536) & 0xffff;
+  await sleep(100);
   a.buttons = BTN.USE;
   await until('il pacco si apre per tutti', () => [a, b, c].every((x) => x.sim.site[S.giftState] === 2));
   a.buttons = 0;
@@ -224,6 +229,7 @@ try {
   a.buttons = 0;
   assert.deepEqual([sim.site[S.giftState], sim.site[S.giftW]], [0, 0], 'presa l\'arma, il pacco si richiude');
   for (const x of [a, b]) { sim.playersU[F(x.id, P.floor)] = 0; sim.players[F(x.id, P.y)] = 0; front(x.id, sim.players[F(c.id, P.x)]!, sim.players[F(c.id, P.z)]!, 0); }
+  a.look = b.look = 16_384;
   ok('il pacco dà una sola arma, e solo a chi ha pagato');
 
   // Carla perde la rete e rientra con la chiave.
