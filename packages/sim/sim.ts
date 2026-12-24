@@ -26,19 +26,24 @@ export const BTN = {
   FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, AIM: 64, RELOAD: 128, USE: 256, MELEE: 512, SWAP: 1024, JUMP: 2048, GRENADE: 4096, CROUCH: 8192,
 } as const;
 export const PHASE = { IDLE: 0, PAUSE: 1, WAVE: 2, OVER: 3 } as const;
-export const MODE = { BRINATI: 0, DEATHMATCH: 1, TEAM_DEATHMATCH: 2 } as const;
-export const isDmModeId = (m: number) => m === MODE.DEATHMATCH || m === MODE.TEAM_DEATHMATCH;
+export const MODE = { BRINATI: 0, DEATHMATCH: 1, TEAM_DEATHMATCH: 2, GUN_GAME: 3 } as const;
+/** Giocatori contro giocatori: tutte tranne Brinati. */
+export const isDmModeId = (m: number) => m !== MODE.BRINATI;
 export const ST = { FREE: 0, OUTSIDE: 1, TEAR: 2, CLIMB: 3, CHASE: 4, WINDUP: 5, RECOVER: 6, DROP: 7, LUNGE: 8, CHANT: 9 } as const;
 export const KIND = { BRINATO: 0, FOLATA: 1, ZAMPOGNARO: 2 } as const;
 export const EV = {
   SHOT: 1, HIT: 2, HURT: 3, TORN: 4, FIXED: 5, WAVE: 6, CLEAR: 7, DEAD: 8, OVER: 9, WINDUP: 10, BUY: 11, MELEE: 12, DENY: 13, DOWN: 14, UP: 15,
   OPEN: 16, PAID: 17, GLASS: 18, POWER: 19, GRID: 20, STORM: 21, GIFT: 22, TAKE: 23, BADGE: 24, TRAP: 25, SKY: 27, REFUSE: 28, CHANT: 29,
   THROW: 30, BOUNCE: 31, BOOM: 32, INVERTER: 33, DROP_SPAWN: 34, DROP_TAKE: 35,
-  SNOC_START: 36, SNOC_READY: 37, SNOC_TAKE: 38, OVERHEAT: 39, RESPAWN: 40, WEAPON_DROP: 41, WEAPON_TAKE: 42,
+  SNOC_START: 36, SNOC_READY: 37, SNOC_TAKE: 38, OVERHEAT: 39, RESPAWN: 40, WEAPON_DROP: 41, WEAPON_TAKE: 42, LADDER: 43,
 } as const;
 export const MAX_DROPS = 4;
 export const MAX_WEAPON_DROPS = 16;
 export const WEAPON_DROP_WORDS = 9;
+/** Posti della scala nel core: `MAX_WEAPONS`. */
+const MAX_LADDER = 16;
+/** La torcia come causa di un'uccisione e come ultimo posto della scala: `player::TORCH`. */
+export const TORCH = 20;
 export const WD = { x: 0, y: 1, z: 2, ttl: 3, floor: 4, weapon: 5, upgraded: 6, mag: 7, reserve: 8 } as const;
 export const DROP = { NONE: 0, INSTA: 1, AMMO: 2, DOUBLE: 3 } as const;
 /** Cosa si può usare: `what` in site.rs. */
@@ -59,7 +64,7 @@ const FIELDS = [
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
   'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
   'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags', 'weaponsUp',
-  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'pvcrouch', 'pthrow', 'wdrops', 'size',
+  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'pvcrouch', 'pthrow', 'wdrops', 'ladder', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -99,7 +104,7 @@ const CFG = {
     'richiamoLuce', 'camminoMassimo', 'trappola', 'attesaTrappola', 'durataLuminarie', 'durataAlbero', 'durataTapparella', 'velocitaRallentato',
     'badgeSicurezza', 'badgeStraordinari', 'badgeSalute', 'rialzoRapido', 'ricaricaRapida', 'snocutrice', 'tempoSnocutrice', 'attesaSnocutrice'],
   granate: ['iniziali', 'massime', 'perOndata', 'costo', 'miccia', 'velocita', 'raggio', 'danno', 'raggioGiocatore', 'dannoGiocatore', 'tempoLancio'],
-  deathmatch: ['durata', 'respawn', 'kColpo', 'kUccisione', 'kTesta', 'dannoTorcia', 'dannoGranata', 'raggioGranata', 'dannoTrappola', 'rallentamentoTrappola', 'prezzoArmi'],
+  deathmatch: ['durata', 'respawn', 'kColpo', 'kUccisione', 'kTesta', 'dannoTorcia', 'dannoGranata', 'raggioGranata', 'dannoTrappola', 'rallentamentoTrappola', 'prezzoArmi', 'durataArmi', 'razzoDiretto'],
 } as const;
 /** Le stesse voci in fila, com'è fatta `Cfg` nel core. */
 const CFG_AT = Object.entries(CFG).flatMap(([part, keys]) => keys.map((k) => `${part}.${k}`));
@@ -111,7 +116,8 @@ const WEAPON = ['danno', 'testa', 'pallettoni', 'dispersione', 'dispersioneMira'
 export type WeaponStats = { id: string; nome: string } & Record<(typeof WEAPON)[number], number>;
 export type WeaponCfg = WeaponStats & { potenziata?: Partial<Omit<WeaponStats, 'id'>> & { nome: string } };
 export type GameCfg = { [S in keyof typeof CFG]: Record<(typeof CFG)[S][number], number> };
-export interface Config { gioco: GameCfg; armi: WeaponCfg[]; mappa: MapJson }
+/** `scala`: le armi del Gioco delle armi, dalla prima all'ultima. «torcia» è il colpo di torcia. */
+export interface Config { gioco: GameCfg; armi: WeaponCfg[]; scala: string[]; mappa: MapJson }
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -147,6 +153,8 @@ export class Sim {
   readonly rata: number;
   /** Numero dell'arma di ogni rastrelliera. */
   readonly weaponIds: number[];
+  /** Numeri delle armi del Gioco delle armi, dalla prima all'ultima, compresa `TORCH`. */
+  readonly scala: number[];
   readonly x: Exports;
   readonly #cfg: Config;
   readonly #values: Float32Array;
@@ -220,6 +228,10 @@ export class Sim {
         weaponsUp[(i + 1) * WEAPON.length + j] = number(up[k], `${a.id}.potenziata.${k}`);
       });
     });
+
+    if (cfg.scala.length < 1 || cfg.scala.length > MAX_LADDER) throw new Error(`scala.json: servono da 1 a ${MAX_LADDER} armi`);
+    this.scala = cfg.scala.map((id) => (id === 'torcia' ? TORCH : weaponId(cfg, id)));
+    u('ladder', MAX_LADDER).set(this.scala);
 
     // Mappa.
     const map = this.map = buildMap(cfg.mappa), lived = map.rooms.filter((r) => r.over < 0);

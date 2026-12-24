@@ -1,6 +1,6 @@
 # REGALO-GRIDO
 
-Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. Nelle due modalità Deathmatch si gioca fino in 10. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md). La musica arriva da YouTube e non fa parte del progetto.
+Sparatutto cooperativo a ondate per 1–6 giocatori, nel browser, in rete locale. In Free for All, Deathmatch a squadre e Gioco delle armi si gioca fino in 10. È un gioco originale: nome, mappa, nemici, armi e grafica sono fatti per questo progetto. Superfici, oggetti d'arredo, mani e riprese sonore sono CC0, elencate in [ASSETS.md](ASSETS.md). La musica arriva da YouTube e non fa parte del progetto.
 
 Ora è a M3: si gioca fino in sei in tutta la sede, su due piani, con 34 stanze arredate. Si parte da Atrio, Legale/Finanza e Commerciale FE e si apre il resto spendendo energia. Ci sono otto armi, il Pacco di Natale, la corrente da distribuire, badge e trappole.
 
@@ -32,13 +32,23 @@ La partita parte quando entra il primo giocatore. Per girare tutta la sede senza
 
 **Se cade la rete:** il gioco riprova da solo e il posto resta riservato per 60 secondi. Ricaricando la pagina basta premere «Rientra».
 
+## Gioco delle armi
+
+Tutti contro tutti, separato da Free for All e Deathmatch a squadre. Si parte dal Fusibile e a ogni uccisione si passa all'arma dopo, fino al Tagliabete. L'ultimo posto è la torcia: vince chi elimina qualcuno con quella. Se in 10 minuti nessuno ci arriva, vince chi è più avanti.
+
+- **Per salire** serve un'uccisione con l'arma che si ha in mano in quel momento. Un colpo che ne elimina due vale uno.
+- **Colpo di torcia:** prima dell'ultimo posto non fa salire, ma chi lo subisce torna all'arma prima. Ci torna anche chi si elimina da solo. All'ultimo posto si dà anche con il tasto di sparo e servono due colpi, come sempre in PvP.
+- **Niente acquisti:** non ci sono energia, pacco, trappole, palline né armi a terra. La riserva di colpi non finisce.
+
+Le armi e il loro ordine stanno in `config/scala.json` (da 1 a 16; `torcia` è il colpo di torcia), la durata in `durataArmi` di `config/gioco.json`.
+
 ## Radar
 
 In alto a sinistra, in tutte le modalità. Gira con lo sguardo e ha gli anelli a 5, 10 e 15 metri.
 
-- **Verde:** compagni entro 15 metri. In Free for All non ce ne sono.
+- **Verde:** compagni entro 15 metri. In Free for All e nel Gioco delle armi non ce ne sono.
 - **Rosso:** avversari che sparano, segnati per quasi 2 secondi dove hanno sparato. Oltre i 15 metri resta solo la direzione, sul bordo. I Brinati non sparano e non compaiono.
-- **Oro:** la cassa (il Pacco di Natale). Oltre i 15 metri sta sul bordo, nella sua direzione.
+- **Oro:** la cassa (il Pacco di Natale). Oltre i 15 metri sta sul bordo, nella sua direzione. Nel Gioco delle armi non c'è.
 
 Una freccia al posto del tondo indica l'altro piano: in su se è di sopra, in giù se è di sotto.
 
@@ -63,7 +73,7 @@ Chi non ha il codice non può fare niente: lo controlla il server, a ogni comand
 
 ## Cambiare le regole
 
-Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, energia), `armi.json`, `mappa.json`, `squadra.json`. Dopo una modifica basta riavviare con `npm start`.
+Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, energia), `armi.json`, `scala.json` (ordine del Gioco delle armi), `mappa.json`, `squadra.json`. Dopo una modifica basta riavviare con `npm start`.
 
 ## Verifiche
 
@@ -76,6 +86,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, ene
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
 | `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita, pacco, console amministratore |
 | `npm run test:deathmatch`, `npm run test:tdm` | Regole delle due modalità Deathmatch, nel core e con Chrome ed Edge |
+| `npm run test:armi` | Gioco delle armi: tutta la scala nel core, la stanza sul server, menu, HUD e classifica con Chrome ed Edge. Per eseguirne una parte: `node scripts/prova-armi.ts nucleo`, `server` o `browser` |
 | `npm run test:radar` | Radar nelle tre modalità, letto dai colori disegnati, e prezzi delle rastrelliere, con Chrome ed Edge |
 | `npm run test:accovacciamento` | Accovacciata e scivolata: velocità, mira, colpi, comandi, due browser |
 | `npm run test:ombre` | Ombre sui vetri e luce, misurate su immagini vere |

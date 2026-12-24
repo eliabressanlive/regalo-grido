@@ -20,6 +20,8 @@
     "test:coop": "node scripts/prova-coop.ts",
     "test:deathmatch": "node scripts/prova-deathmatch.ts",
     "test:tdm": "node scripts/prova-tdm.ts",
+    "test:armi": "node scripts/prova-armi.ts",
+    "test:coperture": "node scripts/prova-coperture.ts",
     "test:radar": "node scripts/prova-radar.ts",
     "test:ombre": "node scripts/prova-ombre.ts",
     "test:accovacciamento": "node scripts/prova-accovacciamento.ts",

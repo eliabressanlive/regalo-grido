@@ -64,6 +64,7 @@ pub fn tick(w: &mut World) {
         if g.kind == 1 {
             // Razzo dritto senza gravità: esplode al primo urto con muri, pavimenti, soffitti o nemici.
             let mut hit = g.fuse <= 0.0;
+            let mut direct = None;
             for _ in 0..2 {
                 if hit {
                     break;
@@ -96,6 +97,7 @@ pub fn tick(w: &mut World) {
                         let p = w.players[p_idx];
                         if g.y >= p.y - 0.1 && g.y <= p.y + 1.85 && (g.x - p.x).hypot(g.z - p.z) <= 0.45 {
                             hit = true;
+                            direct = Some(p_idx);
                             break;
                         }
                     }
@@ -118,7 +120,7 @@ pub fn tick(w: &mut World) {
                 g.fuse = 0.0;
                 w.grenades[k] = g;
                 let rocket_src = (1..MAX_WEAPONS).find(|&id| w.weapons[id].rocket > 0.0).unwrap_or(9) as u32;
-                detonate_at(w, g.owner as usize, g.x, g.y, g.z, g.radius, g.dmg, 3.2, 45.0, rocket_src);
+                detonate_at(w, g.owner as usize, g.x, g.y, g.z, g.radius, g.dmg, 3.2, 45.0, rocket_src, direct);
             } else {
                 w.grenades[k] = g;
             }
@@ -248,11 +250,12 @@ pub fn tick(w: &mut World) {
 pub fn detonate(w: &mut World, owner: usize, x: f32, y: f32, z: f32) {
     let c = w.cfg;
     let (radius, dmg) = if mode::is_dm(w.m.mode) { (c.dm_grenade_radius, c.dm_grenade_dmg) } else { (c.grenade_radius, c.grenade_dmg) };
-    detonate_at(w, owner, x, y, z, radius, dmg, c.grenade_self_radius, c.grenade_self_dmg, 21);
+    detonate_at(w, owner, x, y, z, radius, dmg, c.grenade_self_radius, c.grenade_self_dmg, 21, None);
 }
 
+/// `direct`: in PvP, il giocatore preso in pieno dal razzo.
 #[allow(clippy::too_many_arguments)]
-pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: f32, base_dmg: f32, self_radius: f32, self_dmg: f32, source: u32) {
+pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: f32, base_dmg: f32, self_radius: f32, self_dmg: f32, source: u32, direct: Option<usize>) {
     w.event(ev::BOOM, owner as u32, (radius * 10.0) as u32, x, y, z);
     let o = [x, y + 0.15, z];
     let r = radius.max(0.1);
@@ -261,6 +264,10 @@ pub fn detonate_at(w: &mut World, owner: usize, x: f32, y: f32, z: f32, radius: 
     if mode::is_dm(w.m.mode) {
         for k in 0..MAX_PLAYERS {
             if is_ally(w, owner, k) || w.players[k].alive != life::UP {
+                continue;
+            }
+            if direct == Some(k) {
+                enemy::hurt_player(w, owner, k, c.dm_rocket_direct.max(base_dmg), false, source, x, z);
                 continue;
             }
             let p = w.players[k];
@@ -418,6 +425,31 @@ mod tests {
         assert!(saw_throw && saw_bounce && saw_boom, "throw={saw_throw} bounce={saw_bounce} boom={saw_boom}");
         assert_eq!(w.en.state[0], st::FREE, "il nemico deve essere eliminato dall'esplosione");
         assert_eq!(w.players[0].kwh - kwh_before, 58, "8 colpo + 50 uccisione");
+    }
+
+    #[test]
+    fn a_rocket_kills_who_it_hits_and_only_wounds_who_is_near() {
+        for (m, team) in [(mode::DEATHMATCH, 1), (mode::TEAM_DEATHMATCH, 1), (mode::GUN_GAME, 1)] {
+            let mut w = crate::tests::test_world();
+            w.m.mode = m;
+            for i in 0..3 {
+                enemy::join(&mut w, i);
+            }
+            enemy::start_match(&mut w, 1);
+            w.players[1].team = team;
+            w.players[2].team = team;
+            for (i, x, z) in [(0, 15.0, 19.0), (1, 15.0, 13.0), (2, 16.5, 13.0)] {
+                (w.players[i].x, w.players[i].z, w.players[i].y, w.players[i].hp) = (x, z, 0.0, 100.0);
+            }
+            // Ai piedi, il punto del corpo dove l'esplosione da sola toglierebbe meno.
+            spawn_rocket(&mut w, 0, 15.0, 0.3, 17.0, 0.0, 0.0, -26.0, 4.2, 98.0);
+            for _ in 0..30 {
+                tick(&mut w);
+            }
+            assert_eq!(w.players[1].alive, life::DEAD, "preso in pieno, modalità {m}");
+            assert!(w.players[2].alive == life::UP && w.players[2].hp < 60.0, "chi è a un metro e mezzo resta ferito: {}", w.players[2].hp);
+            assert_eq!(w.stats[0].kills, 1);
+        }
     }
 
     #[test]

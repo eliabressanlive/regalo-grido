@@ -9,5 +9,5 @@ export interface SkinDef { id: string; nome: string; ruolo: string; nota: string
 const read = (name: string) => JSON.parse(readFileSync(join(ROOT, 'config', `${name}.json`), 'utf8'));
 
 export function loadConfig(): Config & { squadra: Role[]; skin: SkinDef[] } {
-  return { gioco: read('gioco'), armi: read('armi'), mappa: read('mappa'), squadra: read('squadra'), skin: read('skin') };
+  return { gioco: read('gioco'), armi: read('armi'), scala: read('scala'), mappa: read('mappa'), squadra: read('squadra'), skin: read('skin') };
 }

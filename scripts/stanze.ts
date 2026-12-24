@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { Color, Vector3 } from 'three';
 import { buildMap, DOOR_H, FLOOR_H, GROUND, POINT, SILL_H, type Box, type Gate, type GameMap } from '../packages/sim/mappa.ts';
 import { ROOMS } from './ambienti.ts';
+import { drawCover } from './coperture.ts';
 import { cable, carton, DARK, GOLD, GREEN, GREY, HUES, PARTY, RED, STEEL, wreath } from './arredi.ts';
 import { ball, bar, Bucket, cone, cyl, droop, K, lathe, pick, plate, range, ring, rnd, shadeStage, Stage, tube, type P3 } from './pezzi.ts';
 
@@ -231,6 +232,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       s, r, map, top, lean, desks: mine.filter((b) => b.kind === 'scrivania'), cabinets: mine.filter((b) => b.kind === 'armadio'),
       new: (che) => { const b = mine.find((q) => q.che === che); if (!b) throw new Error(`${r.id}: manca l'arredo ${che}`); return b; },
     }));
+    s.at(0, r.y, 0, 0, () => { for (const b of mine) if (b.kind === 'copertura') drawCover(s, b); });
   });
 
   for (const q of stains) sides(q.v, q.c, q.s, q.y, (s, room) => {
@@ -426,7 +428,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
 
   // ---- Controlli: niente ostacoli invisibili, niente oggetti dove si passa, si compra o nasce il pacco ----
   for (const b of map.boxes) {
-    if (!['scrivania', 'armadio', 'tronco'].includes(b.kind)) continue;
+    if (!['scrivania', 'armadio', 'tronco', 'copertura'].includes(b.kind)) continue;
     const i = b.rooms[0]!, q = [1e9, 1e9, -1e9, -1e9]; for (const v of stages[i]!.volumes) { const x = (v[0]! + v[3]!) / 2, z = (v[2]! + v[5]!) / 2; if (x > b.x1 && x < b.x2 && z > b.z1 && z < b.z2 && v[1]! < b.y2) { q[0] = Math.min(q[0]!, v[0]!); q[1] = Math.min(q[1]!, v[2]!); q[2] = Math.max(q[2]!, v[3]!); q[3] = Math.max(q[3]!, v[5]!); } }
     if ((q[2]! - q[0]!) * (q[3]! - q[1]!) < 0.6 * (b.x2 - b.x1) * (b.z2 - b.z1) || q[2]! < q[0]!) report.push(`${map.rooms[i]!.id}: ostacolo invisibile ${b.che ?? b.kind} ${b.x1.toFixed(1)},${b.z1.toFixed(1)}`);
   }

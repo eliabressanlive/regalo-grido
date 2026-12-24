@@ -128,7 +128,8 @@ export class Hud {
     if (this.#scareT > 0 && (this.#scareT -= dt) <= 0) this.clearWaveScare();
   }
 
-  summary(s: Summary, me: number): void {
+  /** `scala`: nomi delle armi del Gioco delle armi, in ordine. */
+  summary(s: Summary, me: number, scala: string[]): void {
     this.#hurtT = this.#noteT = 0;
     this.clearWaveScare();
     $('direzione').hidden = true;
@@ -235,16 +236,26 @@ export class Hud {
       $('fine-tdm-griglia').replaceChildren(buildTeamCard(0, s0), buildTeamCard(1, s1));
       $('fine-righe').replaceChildren();
     } else if (dm) {
+      const gun = s.modo === 'gun_game', mode = gun ? 'Gioco delle armi' : 'Free for All';
+      const rung = (score: number) => (score >= scala.length ? 'Scala completa' : `${score + 1}/${scala.length} · ${scala[score]}`);
       $('fine-pill').innerHTML = '<span class="led-ambra"></span>Gara conclusa';
-      $('fine-v').textContent = `Free for All · ${dur}`;
-      $('fine-badge').innerHTML = '<span class="led-ambra"></span>Free for All &middot; Classifica finale';
+      $('fine-v').textContent = `${mode} · ${dur}`;
+      $('fine-badge').innerHTML = `<span class="led-ambra"></span>${mode} &middot; Classifica finale`;
       const win = s.vincitore !== undefined ? s.righe.find((r) => r.id === s.vincitore) : undefined;
-      $('fine-titolo').textContent = win
+      $('fine-titolo').textContent = gun
+        ? !win
+          ? 'Tempo scaduto · Nessuno ha superato la prima arma'
+          : (win.punti ?? 0) >= scala.length
+            ? win.id === me ? 'Hai completato la scala!' : `${win.nome} ha completato la scala!`
+            : `Tempo scaduto · ${win.id === me ? 'Vinci tu' : `Vince ${win.nome}`} con l'arma ${(win.punti ?? 0) + 1} di ${scala.length}`
+        : win
         ? win.id === me
           ? `Hai vinto con ${win.punti ?? win.uccisioni} ${(win.punti ?? win.uccisioni) === 1 ? 'punto' : 'punti'}!`
           : `Vince ${win.nome} con ${win.punti ?? win.uccisioni} ${(win.punti ?? win.uccisioni) === 1 ? 'punto' : 'punti'}!`
         : 'Partita terminata · Nessuna uccisione';
-      $('fine-testa').innerHTML = '<tr><th>#</th><th class="col-nome">Nome</th><th>Punti</th><th>Morti</th><th>K/D</th><th>Testa</th><th>Precisione</th><th>Energia spesa</th></tr>';
+      $('fine-testa').innerHTML = gun
+        ? '<tr><th>#</th><th class="col-nome">Nome</th><th>Arma</th><th>Uccisioni</th><th>Morti</th><th>K/D</th><th>Testa</th><th>Precisione</th></tr>'
+        : '<tr><th>#</th><th class="col-nome">Nome</th><th>Punti</th><th>Morti</th><th>K/D</th><th>Testa</th><th>Precisione</th><th>Energia spesa</th></tr>';
       $('fine-righe').replaceChildren(...s.righe.map((r, idx) => {
         const tr = document.createElement('tr');
         if (r.id === me) tr.classList.add('io');
@@ -256,15 +267,10 @@ export class Hud {
         tdRank.append(pill);
         tr.append(tdRank);
         const pts = r.punti ?? r.uccisioni, deaths = r.morti ?? 0;
-        const cells: [string, string?][] = [
-          [r.nome, 'col-nome'],
-          [String(pts), 'col-punti'],
-          [String(deaths)],
-          [fmtKd(pts, deaths)],
-          [String(r.teste)],
-          [`${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`],
-          [energia(r.spesi)],
-        ];
+        const acc = `${r.colpi ? Math.round((r.centri / r.colpi) * 100) : 0}%`;
+        const cells: [string, string?][] = gun
+          ? [[r.nome, 'col-nome'], [rung(pts), 'col-punti'], [String(r.uccisioni)], [String(deaths)], [fmtKd(r.uccisioni, deaths)], [String(r.teste)], [acc]]
+          : [[r.nome, 'col-nome'], [String(pts), 'col-punti'], [String(deaths)], [fmtKd(pts, deaths)], [String(r.teste)], [acc], [energia(r.spesi)]];
         for (const [val, cls] of cells) {
           const td = document.createElement('td');
           if (cls) td.className = cls;

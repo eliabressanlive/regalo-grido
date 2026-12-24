@@ -126,6 +126,8 @@
     "raggioGranata": 4.5,
     "dannoTrappola": 32,
     "rallentamentoTrappola": 0.55,
-    "prezzoArmi": 0.5
+    "prezzoArmi": 0.5,
+    "durataArmi": 600,
+    "razzoDiretto": 150
   }
 }

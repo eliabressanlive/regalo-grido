@@ -8,7 +8,7 @@ import {
 import { energia } from '../sim/energia.ts';
 import { Blasts } from './esplosione.ts';
 import { DOOR_H, FLOOR_H, POINT, SILL_H, type GameMap, type Point, type Room } from '../sim/mappa.ts';
-import { EYE, isDmModeId, M, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, PANELS, PLAYER_BONES, S, WD, WEAPON_DROP_WORDS, type Config, type Sim } from '../sim/sim.ts';
+import { EYE, isDmModeId, M, MAX_DROPS, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, MODE, PANELS, PLAYER_BONES, S, TORCH, WD, WEAPON_DROP_WORDS, type Config, type Sim } from '../sim/sim.ts';
 import { Sprites, type Light } from './arma.ts';
 import { Herd, type FoeArt } from './brinati.ts';
 import { gunMaterial, type Art, type GunUniforms } from './materia.ts';
@@ -360,7 +360,7 @@ export class View {
   #gCount = 0;
   readonly #bg = new Float32Array(BITS);
   #signMesh!: Mesh;
-  #signGates: { at: number; gate?: number; when?: boolean; brinatiOnly?: boolean; dmOnly?: boolean }[] = [];
+  #signGates: { at: number; gate?: number; when?: boolean; brinatiOnly?: boolean; dmOnly?: boolean; buy?: boolean }[] = [];
   #signIdx!: Uint16Array;
   #gatesShown = -1;
   #modeShown = -1;
@@ -377,6 +377,7 @@ export class View {
   readonly #skinHeights: number[];
   readonly #tPBones: DataTexture;
   readonly #weaponGeos: BufferGeometry[];
+  readonly #torchGeo: BufferGeometry;
   readonly #mateWeapons: { mesh: Mesh; u: GunUniforms; wid: number }[] = [];
   readonly #mateLabels: { mesh: Mesh; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: CanvasTexture; anchor: Vector3; text: string; color: string; through: boolean }[] = [];
   readonly #herd: Herd;
@@ -526,13 +527,14 @@ export class View {
       const w = cfg.armi.find((k) => k.id === r.arma)!;
       for (const dm of r.dmOnly ? [true] : [false, true]) {
         const price = energia(sim.rackPrice(w, !w.costo, dm));
-        map.signs.push({ text: `${w.nome}  ${w.costo ? price : `munizioni ${price}`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17, brinatiOnly: !dm, dmOnly: dm });
+        map.signs.push({ text: `${w.nome}  ${w.costo ? price : `munizioni ${price}`}`, x: r.x + r.nx * 0.08, y: y + 1.95, z: r.z + r.nz * 0.08, nx: r.nx, nz: r.nz, size: 0.17, brinatiOnly: !dm, dmOnly: dm, buy: true });
       }
     }
     const shown = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1 }, uWarm: { value: 0.5 } });
     this.#snocMat = gunMaterial(art, {}, { uToWorld: this.#toWorld, uLit: { value: 1.1 }, uWarm: { value: 0.6 }, uGlow: { value: 1.8 } });
     this.#snocSpot = map.points.find((p) => p.kind === POINT.snocutrice);
     this.#weaponGeos = cfg.armi.map((w) => art.forms.get(w.id)!);
+    this.#torchGeo = art.forms.get('x-torcia')!;
     for (const geo of this.#weaponGeos) {
       const m = new Mesh(geo, shown); m.frustumCulled = false; m.visible = false; m.scale.setScalar(1.6); this.scene.add(m); this.#giftGuns.push(m);
       const sm = new Mesh(geo, this.#snocMat); sm.frustumCulled = false; sm.visible = false; sm.scale.setScalar(1.55); this.scene.add(sm); this.#snocGuns.push(sm);
@@ -573,7 +575,7 @@ export class View {
     for (const q of map.points) {
       const text = q.kind === POINT.generale ? 'Quadro generale' : q.kind === POINT.inverter ? 'Inverter FV · Sblocco Ala Est' : q.kind === POINT.quadro ? `Corrente: ${map.zones[q.arg]!.nome}` : q.kind === POINT.timbratrice ? `${BADGE_NAMES[q.arg]}  ${energia(prices[q.arg]!)}` : q.kind === POINT.trappola ? `${TRAP_NAMES[q.arg]}  ${energia(e.trappola!)}` : q.kind === POINT.granate ? `Palline  ${energia(cfg.gioco.granate.costo)}` : q.kind === POINT.snocutrice ? `SNOCUTRICE  ${energia(e.snocutrice!)}` : '';
       const brinatiOnly = q.kind === POINT.timbratrice || q.kind === POINT.generale || q.kind === POINT.quadro || q.kind === POINT.inverter;
-      if (text) map.signs.push({ text, x: q.x + q.nx * (q.kind === POINT.snocutrice ? 0.11 : 0.03), y: q.floor * FLOOR_H + (q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.snocutrice ? 2.86 : q.kind === POINT.granate ? 2.02 : q.kind === POINT.timbratrice ? 2.02 : 1.9), z: q.z + q.nz * (q.kind === POINT.snocutrice ? 0.11 : 0.03), nx: q.nx, nz: q.nz, size: q.kind === POINT.snocutrice ? 0.24 : q.kind === POINT.timbratrice ? 0.17 : 0.15, ...(brinatiOnly ? { brinatiOnly: true } : {}) });
+      if (text) map.signs.push({ text, x: q.x + q.nx * (q.kind === POINT.snocutrice ? 0.11 : 0.03), y: q.floor * FLOOR_H + (q.kind === POINT.generale || q.kind === POINT.inverter ? 2.35 : q.kind === POINT.snocutrice ? 2.86 : q.kind === POINT.granate ? 2.02 : q.kind === POINT.timbratrice ? 2.02 : 1.9), z: q.z + q.nz * (q.kind === POINT.snocutrice ? 0.11 : 0.03), nx: q.nx, nz: q.nz, size: q.kind === POINT.snocutrice ? 0.24 : q.kind === POINT.timbratrice ? 0.17 : 0.15, ...(brinatiOnly ? { brinatiOnly: true } : { buy: true }) });
       if (q.kind === POINT.granate) {
         const gLook = gunMaterial(art, {}, { uToWorld: this.#toWorld, uGlow: { value: 1.3 } }), gGeo = art.forms.get('x-granata')!;
         for (const off of [-0.3, -0.1, 0.1, 0.3]) {
@@ -654,7 +656,7 @@ export class View {
     tex.generateMipmaps = false;
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
     for (const s of this.#map.signs) {
-      if (s.gate !== undefined || s.brinatiOnly || s.dmOnly) this.#signGates.push({ at: idx.length, gate: s.gate, when: s.when, brinatiOnly: s.brinatiOnly, dmOnly: s.dmOnly });
+      if (s.gate !== undefined || s.brinatiOnly || s.dmOnly || s.buy) this.#signGates.push({ at: idx.length, gate: s.gate, when: s.when, brinatiOnly: s.brinatiOnly, dmOnly: s.dmOnly, buy: s.buy });
       const i = texts.indexOf(s.text), u0 = Math.floor(i / ROWS) * COL, v0 = (i % ROWS) * ROW, h = s.size / 2, w = (wide[i]! / ROW) * h, rx = s.nz, rz = -s.nx, at = pos.length / 3;
       for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
         pos.push(s.x + rx * a * w + s.nx * 0.01, s.y + b * h, s.z + rz * a * w + s.nz * 0.01);
@@ -819,7 +821,7 @@ export class View {
     this.#passable.fill(1);
     for (const g of this.#gates) if (g.open === 0) this.#passable[g.gate] = 0;
     this.#fresh = false;
-    const curMode = this.#sim.match[M.mode]!, dm = isDmModeId(curMode);
+    const curMode = this.#sim.match[M.mode]!, dm = isDmModeId(curMode), gunGame = curMode === MODE.GUN_GAME;
     if (gates !== this.#gatesShown || curMode !== this.#modeShown) {
       this.#gatesShown = gates;
       this.#modeShown = curMode;
@@ -827,7 +829,7 @@ export class View {
       to.set(this.#signIdx);
       for (const s of this.#signGates) {
         const hideGate = s.gate !== undefined && (gates >>> s.gate & 1) !== Number(s.when);
-        const hideMode = (s.brinatiOnly === true && dm) || (s.dmOnly === true && !dm);
+        const hideMode = (s.brinatiOnly === true && dm) || (s.dmOnly === true && !dm) || (s.buy === true && gunGame);
         if (hideGate || hideMode) to.fill(0, s.at, s.at + 6);
       }
       index.needsUpdate = true;
@@ -851,7 +853,7 @@ export class View {
     };
 
     const BADGE_RGB: [number, number, number][] = [[0.2, 0.72, 1.0], [0.2, 1.0, 0.48], [1.0, 0.24, 0.26]];
-    for (let k = 0; k < map.points.length; k++) {
+    for (let k = 0; k < map.points.length && !gunGame; k++) { // nel Gioco delle armi non si usa niente: spie spente
       const q = map.points[k]!;
       if (!this.#seen[q.room]) continue;
       const room = map.rooms[q.room]!, x = q.x + q.nx * 0.2, z = q.z + q.nz * 0.2, y = room.y + 1.72, power = site[S.lit]! >>> room.zone & 1, blink = this.#calm ? 0.8 : 0.55 + 0.45 * Math.sin(t * 5);
@@ -1099,12 +1101,12 @@ export class View {
     }
     for (; lamps < LAMPS; lamps++) u.uLamps.value[lamps]!.set(0, -50, 0, 0);
 
-    const dm = isDmModeId(this.#sim.match[M.mode]!);
+    const dm = isDmModeId(this.#sim.match[M.mode]!), shops = this.#sim.match[M.mode] !== MODE.GUN_GAME;
     u.uMood.value = dm ? 1 : 0;
     for (const g of this.#gates) { const q = map.gates[g.gate]!; g.mesh.visible = g.open < 1 && (this.#seen[q.rooms[0]] === 1 || this.#seen[q.rooms[1]] === 1); }
     for (const b of this.#badges) { b.mesh.visible = !dm && this.#seen[b.room] === 1; }
-    for (const r of this.#dmRacks) { r.mesh.visible = dm && this.#seen[r.room] === 1; }
-    for (const g of this.#rackGuns) { g.mesh.visible = (!g.dmOnly || dm) && this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
+    for (const r of this.#dmRacks) { r.mesh.visible = dm && shops && this.#seen[r.room] === 1; }
+    for (const g of this.#rackGuns) { g.mesh.visible = shops && (!g.dmOnly || dm) && this.#seen[g.room] === 1; g.u.uLit.value = this.#levelOf(g.room); }
     cam.updateMatrixWorld();
     this.#toWorld.value.setFromMatrix4(cam.matrixWorld);
     // Luce sulle mani: il neon della stanza e, se si è nell'atrio o vicino, l'albero.
@@ -1154,8 +1156,9 @@ export class View {
 
       // Arma 3D impugnata dal compagno (matrice mondo nell'osso 12).
       const wid = a.pweapon[i]! || 1;
-      if (wid >= 1 && wid <= this.#weaponGeos.length) {
-        if (mw.wid !== wid) { mw.mesh.geometry = this.#weaponGeos[wid - 1]!; mw.wid = wid; }
+      const geo = wid === TORCH ? this.#torchGeo : this.#weaponGeos[wid - 1];
+      if (geo) {
+        if (mw.wid !== wid) { mw.mesh.geometry = geo; mw.wid = wid; }
         const o = (i * BONES + 12) * 12;
         mw.mesh.matrix.set(
           pb[o]!, pb[o + 1]!, pb[o + 2]!, pb[o + 3]!,

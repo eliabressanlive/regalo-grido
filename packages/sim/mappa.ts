@@ -3,6 +3,8 @@
 
 import { energia } from './energia.ts';
 
+/** Un arredo in metri veri: x e z sono il centro, l lungo x, p lungo z, h altezza. `gira`: davanti e dietro scambiati. */
+interface Pezzo { stanza: string; che: string; x: number; z: number; l: number; p: number; h: number; gira?: boolean }
 export interface MapJson {
   scala: number;
   /** Altezza di ogni piano. */
@@ -16,7 +18,7 @@ export interface MapJson {
   ingressi: { murata?: boolean; stanza: string; lato?: string; c?: number; l?: number; porta?: boolean; portone?: boolean; lucernario?: number[] }[];
   scale: { vano: number[]; rampe: { r: number[]; y: number[] }[] };
   salti: { da: number[]; a: number[] }[];
-  arredi: { scrivanie: number[][]; armadi: number[][]; albero: number[]; sopra: { scrivanie: number[][]; armadi: number[][] }; altri: { stanza: string; che: string; x: number; z: number; l: number; p: number; h: number }[] };
+  arredi: { scrivanie: number[][]; armadi: number[][]; albero: number[]; sopra: { scrivanie: number[][]; armadi: number[][] }; altri: Pezzo[]; coperture: Pezzo[] };
   rastrelliere: { arma: string; stanza: string; lato: string; c: number; soloDm?: boolean }[];
   punti: { tipo: string; che?: string; stanza: string; lato: string; c: number }[];
   pacchi: { stanza: string; lato: string; c: number }[];
@@ -41,10 +43,10 @@ export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, gran
 export const BADGES = ['sicurezza', 'straordinari', 'salute'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
-export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice' | 'murata';
+export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'copertura' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice' | 'murata';
 export interface Box { x1: number; z1: number; x2: number; z2: number; y1: number; y2: number; flags: number; kind: Kind; rooms: number[]; tag: number;
   /** Quale arredo è, per chi lo disegna. */
-  che?: string }
+  che?: string; gira?: boolean }
 /** `over`: vuoto a doppia altezza sopra la stanza con quell'indice. */
 export interface Room { id: string; nome: string; zone: number; floor: number; x1: number; z1: number; x2: number; z2: number; y: number; h: number; over: number }
 /** Varco tra due stanze: ciò attraverso cui si può vedere. `gate`: solo se è aperto. `up`: collega due piani. */
@@ -55,8 +57,8 @@ export interface Gate { x1: number; z1: number; x2: number; z2: number; floor: n
 export interface Spot { x: number; z: number; nx: number; nz: number; room: number; floor: number }
 export interface Rack extends Spot { arma: string; dmOnly?: boolean }
 export interface Point extends Spot { kind: number; arg: number }
-/** `when`: con un varco, la targa si vede solo se è chiuso (false) o aperto (true). `brinatiOnly`: nascosta in Free for All / TDM. `dmOnly`: solo in Free for All / TDM. */
-export interface Sign { text: string; x: number; y: number; z: number; nx: number; nz: number; size: number; gate?: number; when?: boolean; brinatiOnly?: boolean; dmOnly?: boolean }
+/** `when`: con un varco, la targa si vede solo se è chiuso (false) o aperto (true). `brinatiOnly`: nascosta in Free for All / TDM. `dmOnly`: solo in Free for All / TDM. `buy`: qualcosa che si compra, nascosta nel Gioco delle armi. */
+export interface Sign { text: string; x: number; y: number; z: number; nx: number; nz: number; size: number; gate?: number; when?: boolean; brinatiOnly?: boolean; dmOnly?: boolean; buy?: boolean }
 export interface GameMap {
   rooms: Room[]; boxes: Box[]; portals: Portal[]; openings: Opening[]; gates: Gate[]; racks: Rack[]; points: Point[]; gifts: Spot[]; signs: Sign[];
   /** Solo scenografia: appesi alla parete, non si usano e il core non li conosce. */
@@ -240,11 +242,11 @@ export function buildMap(j: MapJson): GameMap {
   furniture(j.arredi.armadi, 2.1, 'armadio', 0);
   furniture(j.arredi.sopra.scrivanie, 0.76, 'scrivania', 1);
   furniture(j.arredi.sopra.armadi, 2.1, 'armadio', 1);
-  for (const q of j.arredi.altri) {
+  for (const [kind, list] of [['armadio', j.arredi.altri], ['copertura', j.arredi.coperture]] as const) for (const q of list) {
     const i = at(q.stanza), r = rooms[i]!;
     if (q.x - q.l / 2 < r.x1 || q.x + q.l / 2 > r.x2 || q.z - q.p / 2 < r.z1 || q.z + q.p / 2 > r.z2) throw new Error(`mappa.json: ${q.che} esce da ${q.stanza}`);
-    box(q.x - q.l / 2, q.z - q.p / 2, q.x + q.l / 2, q.z + q.p / 2, r.y, r.y + q.h, SOLID, 'armadio', [i]);
-    map.boxes.at(-1)!.che = q.che;
+    box(q.x - q.l / 2, q.z - q.p / 2, q.x + q.l / 2, q.z + q.p / 2, r.y, r.y + q.h, SOLID, kind, [i]);
+    Object.assign(map.boxes.at(-1)!, { che: q.che, ...(q.gira ? { gira: true } : {}) });
   }
   const [tx, tz] = map.tree;
   box(tx - 0.6, tz - 0.6, tx + 0.6, tz + 0.6, 0, 1.1, SOLID, 'tronco', [inRoom(tx, tz, 0)]);

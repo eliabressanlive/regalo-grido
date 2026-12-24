@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs';
 import { join as path } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
-import { EV, EVENT_WORDS, GRENADE_WORDS, M, MAX_GRENADES, MAX_PLAYERS, MODE, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TEAM_COLORS, TEAM_MAX, TICK_HZ } from '../sim/sim.ts';
+import { EV, EVENT_WORDS, GRENADE_WORDS, M, MAX_GRENADES, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TEAM_COLORS, TEAM_MAX, TICK_HZ, TORCH } from '../sim/sim.ts';
 import { Bot } from '../sim/bot.ts';
 import { gruppi } from '../sim/valori.ts';
-import { CMD_BYTES, INPUT_HEAD, isDmMode, KICKED, MATE, MOVED, MSG, roomCapacity, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type GameMode, type KillcamClip, type KillcamEvent, type KillcamFrame, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
+import { asMode, CMD_BYTES, INPUT_HEAD, isDmMode, KICKED, MATE, MODE_ID, MOVED, MSG, roomCapacity, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type GameMode, type KillcamClip, type KillcamEvent, type KillcamFrame, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
 import { loadConfig, ROOT } from './config.ts';
 
 const STEP_MS = 1000 / TICK_HZ;
@@ -192,16 +192,16 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
 
   async function createRoom(nome: string, opts: { modo?: GameMode; autoStart?: boolean; keepEmpty?: boolean; id?: string; roomBot?: number; roomProva?: ServerOptions['prova'] } = {}): Promise<Room> {
     const id = opts.id ?? String(++nextRoomId);
-    const modo: GameMode = opts.modo === 'team_deathmatch' ? 'team_deathmatch' : opts.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+    const modo = opts.modo ?? 'brinati';
     const maxPlayers = roomCapacity(modo);
     const dmLike = isDmMode(modo);
+    const durata = modo === 'gun_game' ? 'gioco.deathmatch.durataArmi' : 'gioco.deathmatch.durata';
     // Ogni stanza ha la sua copia di gioco e armi così la console amministratore resta isolata alla stanza.
     const roomCfg = { ...cfg, gioco: structuredClone(cfg.gioco), armi: structuredClone(cfg.armi) };
     const sim = await Sim.load(wasm, roomCfg);
     sim.match[M.authority] = 1;
     sim.match[M.god] = opts.roomProva ? 1 : 0;
-    if (modo === 'team_deathmatch') sim.x.set_mode(MODE.TEAM_DEATHMATCH);
-    else if (modo === 'deathmatch') sim.x.set_mode(MODE.DEATHMATCH);
+    sim.x.set_mode(MODE_ID[modo]);
 
     const knobs = [...new Map(gruppi(roomCfg).flatMap((g) => g.valori).map((k) => [k.id, k])).values()];
     const initial = new Map(knobs.map((k) => [k.id, sim.tune(k.id)]));
@@ -302,7 +302,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const sliding = f[b + P.slideT]! > 0;
         const crouched = sliding || f[b + P.crouch]! > 0.35;
         const flags = (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | ((u[b + P.running]! || sliding) ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0) | (crouched ? MATE.CROUCH : 0);
-        p.push(i, r3(f[b + P.x]!), r3(f[b + P.y]!), r3(f[b + P.z]!), r3(yaw), r3(pitch), flags, u[b + P.weapon + slot]! || 1, life);
+        p.push(i, r3(f[b + P.x]!), r3(f[b + P.y]!), r3(f[b + P.z]!), r3(yaw), r3(pitch), flags, u[b + P.weapon + slot]! || (modo === 'gun_game' ? TORCH : 1), life);
       }
       const g: number[] = [];
       for (let k = 0; k < MAX_GRENADES; k++) {
@@ -441,13 +441,13 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         sim.x.back(playerId);
       },
       tune(wanted: Record<string, unknown> | null): void {
-        const prevDur = sim.tune('gioco.deathmatch.durata');
+        const prevDur = sim.tune(durata);
         for (const k of knobs) {
           const v = wanted === null ? initial.get(k.id)! : Object.hasOwn(wanted, k.id) ? wanted[k.id] : undefined;
           if (typeof v === 'number' && Number.isFinite(v)) sim.tune(k.id, Math.max(k.min, Math.min(k.max, k.passo >= 1 ? Math.round(v) : v)));
         }
         if (dmLike && sim.match[M.phase] === PHASE.WAVE) {
-          const newDur = sim.tune('gioco.deathmatch.durata');
+          const newDur = sim.tune(durata);
           if (newDur !== prevDur) sim.matchF[M.timer] = Math.max(1, Math.min(newDur, sim.matchF[M.timer]! + (newDur - prevDur)));
         }
         for (const c of clients) if (c) sendJson(c.ws, room.valori());
@@ -483,7 +483,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
           t: 'fine',
           modo,
           ondata: sim.match[M.wave]!,
-          ...(dmLike ? { durata: Math.round(sim.tune('gioco.deathmatch.durata')) } : {}),
+          ...(dmLike ? { durata: Math.round(sim.tune(durata)) } : {}),
           ...(vincitore !== undefined ? { vincitore } : {}),
           ...(squadraVincitrice !== undefined ? { squadraVincitrice } : {}),
           ...(squadreScore ? { squadre: squadreScore } : {}),
@@ -664,9 +664,8 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
             const roomNum = ++nextRoomId;
             const cleanRoom = String(m.nomeStanza ?? '').replace(/\p{C}/gu, '').trim().slice(0, 24);
             const roomName = cleanRoom || (rawNome ? `Stanza di ${rawNome}` : `Stanza ${roomNum}`);
-            const roomMode: GameMode = m.modo === 'team_deathmatch' ? 'team_deathmatch' : m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
             try {
-              room = await createRoom(roomName, { id: String(roomNum), modo: roomMode });
+              room = await createRoom(roomName, { id: String(roomNum), modo: asMode(m.modo) });
               created = true;
             } finally {
               pendingRooms--;

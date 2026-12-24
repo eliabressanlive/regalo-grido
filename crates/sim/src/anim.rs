@@ -53,6 +53,15 @@ struct WeaponPose {
 
 fn weapon_pose(wid: u32) -> WeaponPose {
     match wid {
+        // La torcia, all'ultimo posto del Gioco delle armi
+        player::TORCH => WeaponPose {
+            scale: 1.24,
+            hip: [0.06, -0.12, -0.37],
+            aim: [0.02, -0.04, -0.36],
+            grip_r: [0.0, -0.03, 0.028],
+            grip_l: [-0.020, -0.04, 0.010],
+            pistol: true,
+        },
         // 1: Fusibile (pistola)
         1 => WeaponPose {
             scale: 1.24,

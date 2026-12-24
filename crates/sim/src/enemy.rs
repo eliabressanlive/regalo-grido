@@ -112,6 +112,57 @@ fn roll_dm_primary(w: &mut World) -> u32 {
     }
 }
 
+/// Dopo l'uccisione che completa la scala si resta in campo quest'attimo, senza più danni: serve al filmato finale.
+const LADDER_HOLD: f32 = 0.8;
+
+fn ladder_len(w: &World) -> usize {
+    w.ladder.iter().position(|id| *id == 0).unwrap_or(MAX_WEAPONS)
+}
+
+/// L'arma di chi ne ha già superate `score`, anche `player::TORCH`: chi ha finito tiene l'ultima.
+fn ladder_weapon(w: &World, score: u32) -> u32 {
+    w.ladder[(score as usize).min(ladder_len(w).saturating_sub(1))]
+}
+
+/// Quella da tenere in mano: per la torcia nessuna, si colpisce e basta.
+fn ladder_gun(w: &World, score: u32) -> u32 {
+    let id = ladder_weapon(w, score);
+    if id == player::TORCH { 0 } else { id }
+}
+
+fn ladder_done(w: &World) -> bool {
+    let n = ladder_len(w) as u32;
+    w.m.mode == mode::GUN_GAME && (0..MAX_PLAYERS).any(|i| w.joined[i] != 0 && w.players[i].score >= n)
+}
+
+/// Gioco delle armi: ogni arma vuole la sua uccisione, quindi un colpo solo non fa salire di due.
+/// La torcia fa salire solo chi è al suo posto nella scala; negli altri casi fa scendere chi la subisce. Scende anche chi si elimina da solo.
+fn climb_ladder(w: &mut World, attacker: usize, victim: usize, source: u32) {
+    let up = attacker != victim && attacker < MAX_PLAYERS && source == ladder_weapon(w, w.players[attacker].score);
+    let down = !up && (attacker == victim || source == player::TORCH);
+    if !up && !down {
+        return;
+    }
+    let who = if down { victim } else { attacker };
+    let mut p = w.players[who];
+    if down {
+        if p.score == 0 {
+            return;
+        }
+        p.score -= 1; // l'arma cambia quando rinasce
+    } else {
+        p.score += 1;
+        if (p.score as usize) < ladder_len(w) {
+            p.weapon = [0; 2];
+            let next = ladder_gun(w, p.score);
+            site::give(w, &mut p, next, 0, None);
+            (p.cooldown, p.queued, p.bloom) = (0.0, 0.0, 0.0);
+        }
+    }
+    w.players[who] = p;
+    w.event(ev::LADDER, who as u32, p.score | (down as u32) << 8, p.x, p.y + 1.2, p.z);
+}
+
 fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     let keep = w.players[i];
     // SAFETY: `Player` contiene solo numeri: tutti zeri è un valore valido.
@@ -125,20 +176,21 @@ fn spawn_player(w: &mut World, i: usize, fresh: bool) {
     p.team = keep.team;
     if mode::is_dm(w.m.mode) {
         let (sx, sz, floor) = pick_dm_spawn(w, i);
-        let primary = roll_dm_primary(w);
-        let wp = w.weapons[primary as usize];
-        let pistol = w.weapons[1];
+        let ladder = w.m.mode == mode::GUN_GAME;
+        p.score = if fresh { 0 } else { keep.score };
+        // Nel Gioco delle armi c'è solo quella della scala: il secondo posto resta vuoto.
+        let (primary, second) = if ladder { (ladder_gun(w, p.score), 0) } else { (roll_dm_primary(w), 1) };
+        let (wp, ws) = (w.weapons[primary as usize], w.weapons[second as usize]);
         p.x = sx;
         p.z = sz;
         p.floor = floor;
         p.y = floor as f32 * FLOOR;
-        p.weapon = [primary, 1];
-        p.mag = [wp.mag as u32, pistol.mag as u32];
-        p.reserve = [wp.reserve as u32, pistol.reserve as u32];
+        p.weapon = [primary, second];
+        p.mag = [wp.mag as u32, ws.mag as u32];
+        p.reserve = [wp.reserve as u32, ws.reserve as u32];
         p.slot = 0;
         p.kwh = 0;
-        p.grenades = w.cfg.grenade_start as u32;
-        p.score = if fresh { 0 } else { keep.score };
+        p.grenades = if ladder { 0 } else { w.cfg.grenade_start as u32 };
         p.life_at = w.m.tick + 1;
         w.pgen[i] = w.pgen[i].wrapping_add(1);
         w.players[i] = p;
@@ -231,7 +283,7 @@ pub fn start_match(w: &mut World, seed: u32) {
     w.en.state = [st::FREE; MAX_ENEMIES];
     if mode::is_dm(cur_mode) {
         w.m.phase = phase::WAVE;
-        w.m.timer = w.cfg.dm_duration;
+        w.m.timer = if cur_mode == mode::GUN_GAME { w.cfg.dm_ladder_secs } else { w.cfg.dm_duration };
         for i in 0..MAX_PLAYERS {
             w.players[i].alive = life::DEAD;
         }
@@ -385,6 +437,9 @@ fn run_dm_match(w: &mut World) {
     if w.m.phase != phase::WAVE {
         return;
     }
+    if ladder_done(w) {
+        w.m.timer = w.m.timer.min(LADDER_HOLD);
+    }
     w.m.timer = (w.m.timer - DT).max(0.0);
     if w.m.timer <= 0.0 {
         w.m.phase = phase::OVER;
@@ -398,6 +453,7 @@ fn run_dm_match(w: &mut World) {
 }
 
 /// Infligge danno PvP in Deathmatch: morte istantanea a 0 HP, +1 punto e kWh all'uccisore.
+/// Nel Gioco delle armi niente kWh, e al posto dei punti si sale nella scala.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f32, head: bool, source: u32, from_x: f32, from_z: f32) -> bool {
     if victim >= MAX_PLAYERS || w.players[victim].alive != life::UP || w.m.god != 0 {
@@ -406,6 +462,10 @@ pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f3
     if attacker < MAX_PLAYERS && attacker != victim && is_ally(w, attacker, victim) {
         return false;
     }
+    if ladder_done(w) {
+        return false;
+    }
+    let ladder = w.m.mode == mode::GUN_GAME;
     let p = &mut w.players[victim];
     p.hp = (p.hp - dmg).max(0.0);
     p.heal = w.cfg.heal_wait;
@@ -415,12 +475,12 @@ pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f3
 
     if attacker < MAX_PLAYERS && attacker != victim {
         let c = w.cfg;
-        let mut gain = c.dm_k_hit as u32;
+        let mut gain = if ladder { 0 } else { c.dm_k_hit as u32 };
         w.stats[attacker].k_hits += gain;
         if killed {
-            let k = if head { c.dm_k_head } else { c.dm_k_kill } as u32;
+            let k = if ladder { 0 } else if head { c.dm_k_head as u32 } else { c.dm_k_kill as u32 };
             gain += k;
-            w.players[attacker].score += 1;
+            w.players[attacker].score += !ladder as u32;
             w.stats[attacker].kills += 1;
             w.stats[attacker].last_kill = w.m.tick;
             if w.m.mode == mode::TEAM_DEATHMATCH {
@@ -475,7 +535,11 @@ pub(crate) fn hurt_player(w: &mut World, attacker: usize, victim: usize, dmg: f3
             vy + 1.0,
             vz,
         );
-        site::drop_weapon(w, victim);
+        if ladder {
+            climb_ladder(w, attacker, victim, source);
+        } else {
+            site::drop_weapon(w, victim);
+        }
         if let Some((rem, gx, gy, gz)) = dropped {
             grenade::spawn(w, victim, gx, gy, gz, 0.0, 1.0, 0.0, rem);
         }

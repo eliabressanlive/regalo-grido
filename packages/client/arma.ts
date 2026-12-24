@@ -23,6 +23,8 @@ interface Style {
 
 const DOWN: Six = [0, -9, 0, 0, 0, 0];
 /** Mano sinistra fuori scena, in basso: va a prendere il pezzo nuovo. */
+/** La torcia pronta al colpo, quando è l'unica cosa in mano. */
+const TORCH_HOLD = [-0.16, 0.0, 0.03, 0.42, -0.36, 1.4, 1];
 const POCKET = [-0.16, -0.36, 0.1, 0.5, -0.5, 2.4, 1];
 /** Destra: palmo a sinistra attorno a un calcio inclinato di `tilt`. */
 const fist = (y: number, z: number, tilt: number, ry = 0.06): Six => [0.002, y, z, -tilt, ry, -Math.PI / 2];
@@ -244,6 +246,8 @@ export class Hands {
   /** Chi suona i pezzi che si muovono. */
   onCue: (name: string, vol: number, rate: number) => void = () => {};
   /** Rollio e colpetto della visuale, solo a schermo: la mira vera non cambia. */
+  /** Gioco delle armi: chi non ha un'arma tiene la torcia, all'ultimo posto della scala. */
+  soloTorcia = false;
   roll = 0;
   punch = 0;
   readonly #root = new Group();
@@ -501,6 +505,8 @@ export class Hands {
     this.#right.rotation.set(s.right[3], s.right[4], s.right[5], 'YXZ');
     this.#ru.uGrip.value = Math.min(1, this.#pull * 1.6);
     if (on) sample(rel.left, rt, t); else { for (let i = 0; i < 6; i++) t[i] = s.left[i]!; t[6] = s.grip; }
+    const torchOnly = !hasGun && this.soloTorcia;
+    if (torchOnly) for (let i = 0; i < 7; i++) t[i] = TORCH_HOLD[i]!;
     // Colpo di torcia: la sinistra lascia l'arma e porta la torcia in avanti.
     const strike = m < 0.8, reach = strike ? Math.sin(Math.PI * Math.min(1, m / 0.8)) ** 0.5 : 0;
     const cooking = cookLeft > 0 && !strike, throwing = !cooking && !strike && tp < 1;
@@ -521,9 +527,9 @@ export class Hands {
     this.#lu.uGrip.value = t[6]!;
     // Se l'unica arma è dentro la SNOCUTRICE, nasconde la mano destra e la sinistra (tranne colpo di torcia o granata).
     this.#right.visible = hasGun;
-    this.#left.visible = hasGun || strike || cooking || throwing;
-    this.#torch.visible = strike;
-    if (strike) { this.#left.updateMatrix(); this.#torch.matrix.copy(this.#left.matrix).multiply(this.#m.makeRotationY(Math.PI / 2)); }
+    this.#left.visible = hasGun || strike || cooking || throwing || torchOnly;
+    this.#torch.visible = strike || torchOnly;
+    if (this.#torch.visible) { this.#left.updateMatrix(); this.#torch.matrix.copy(this.#left.matrix).multiply(this.#m.makeRotationY(Math.PI / 2)); }
 
     this.#grenade.visible = (cooking && this.#cookT > 0.05) || (throwing && tp < LET_GO);
     if (this.#grenade.visible) {

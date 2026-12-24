@@ -1,7 +1,7 @@
-import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, EYE_SLIDE, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, USE, USE_RANGE, WD, WEAPON_DROP_WORDS, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, EYE_SLIDE, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, TORCH, USE, USE_RANGE, WD, WEAPON_DROP_WORDS, type Config } from '../sim/sim.ts';
 import { energia } from '../sim/energia.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
-import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
+import { asMode, CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MODE_ID, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import {
@@ -57,10 +57,26 @@ const hud = new Hud(), radar = new Radar($<HTMLCanvasElement>('radar-tela'), sim
 let roomMode: GameMode = 'brinati';
 const isDm = () => isDmMode(roomMode);
 const isTdm = () => roomMode === 'team_deathmatch';
-/** Dalla mia parte: in Brinati tutti, a squadre la mia, in Free for All nessuno. */
+const isGun = () => roomMode === 'gun_game';
+/** Nome di ciò che ha eliminato qualcuno: un'arma, la torcia, una pallina o una trappola. */
+const sourceName = (src: number): string => {
+  if (src >= 1 && src <= config.armi.length) return config.armi[src - 1]!.nome;
+  if (src === TORCH) return 'Torcia';
+  if (src === 21) return 'Pallina esplosiva';
+  if (src === 22) return TRAP_NAMES[0]!;
+  if (src === 23) return TRAP_NAMES[1]!;
+  return 'Eliminazione';
+};
+/** Nomi delle armi del Gioco delle armi, dalla prima all'ultima. */
+const scala = sim.scala.map(sourceName);
+/** Dalla mia parte: in Brinati tutti, a squadre la mia, in Free for All e nel Gioco delle armi nessuno. */
 const isAlly = (i: number) => !isDm() || (isTdm() && playerTeams[i] === myTeam);
 const TEAM_LABEL_COLORS = ['#ff8e97', '#7ec6ff'] as const;
-const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squadre' : m === 'deathmatch' ? 'Free for All' : 'Brinati');
+const MODE_LABEL: Record<GameMode, string> = { brinati: 'Brinati', deathmatch: 'Free for All', team_deathmatch: 'Deathmatch a squadre', gun_game: 'Gioco delle armi' };
+const modeLabel = (m: GameMode) => MODE_LABEL[m];
+/** Voce del menu di ogni modalità. */
+const MODE_BTN: Record<GameMode, string> = { brinati: 'voce-brinati', deathmatch: 'voce-deathmatch', team_deathmatch: 'voce-tdm', gun_game: 'voce-armi' };
+const MODES = Object.keys(MODE_BTN) as GameMode[];
 
 // ---- Opzioni ----
 
@@ -138,22 +154,27 @@ crouchToggleInput.addEventListener('change', () => {
 });
 
 const renderSummary = () => {
-  const k = opt.keys;
+  const k = opt.keys, gun = isGun();
+  const torch = `colpo di torcia: chi lo subisce torna all'arma prima${sim.scala.at(-1) === TORCH ? '. È anche l\'ultima arma' : ''}`;
   const rows: [string, string][] = inputMode === 'gamepad'
     ? [
       ['LS, L3, A', 'muoviti, scatta, salta'],
       ['B', opt.crouchToggle ? 'accovacciati (toggle) · in scatto: scivola' : 'accovacciati · in scatto: scivola'],
       ['RT, LT, RS', opt.aimToggle ? 'spara, mira (toggle), visuale' : 'spara, mira, visuale'],
-      ['X / LB', isDm() ? 'compra armi e munizioni, attiva trappole, apri il pacco (X contestuale)' : 'usa / ripara / rialza un collega (X contestuale o LB dedicato)'],
-      ['X, R3, Y, RB', 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
+      ...(gun ? [['X', 'ricarica'], ['R3', torch]] as [string, string][] : [
+        ['X / LB', isDm() ? 'compra armi e munizioni, attiva trappole, apri il pacco (X contestuale)' : 'usa / ripara / rialza un collega (X contestuale o LB dedicato)'],
+        ['X, R3, Y, RB', 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
+      ] as [string, string][]),
       ['Start, View', 'pausa / riprendi, misure'],
     ]
     : [
       [`${[k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ')}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
       [shortKeyLabel(k.accovacciati), opt.crouchToggle ? 'accovacciati (toggle) · in scatto: scivola' : 'accovacciati · in scatto: scivola'],
       [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
-      [shortKeyLabel(k.usa), isDm() ? 'compra armi e munizioni alle pareti, attiva trappole, apri il pacco' : 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
-      [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
+      ...(gun ? [[shortKeyLabel(k.ricarica), 'ricarica'], [shortKeyLabel(k.torcia), torch]] as [string, string][] : [
+        [shortKeyLabel(k.usa), isDm() ? 'compra armi e munizioni alle pareti, attiva trappole, apri il pacco' : 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
+        [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
+      ] as [string, string][]),
       ['Esc, F2, F3', 'pausa, console amministratore, misure'],
     ];
   $('riepilogo-comandi').replaceChildren(...rows.flatMap(([key, desc]) => {
@@ -366,7 +387,7 @@ interface SavedSeat { chiave: string; stanza: string; nomeStanza: string; modo?:
 let seat: SavedSeat | null = (() => {
   try {
     const s = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null') as Partial<SavedSeat> | null;
-    const m: GameMode = s?.modo === 'team_deathmatch' ? 'team_deathmatch' : s?.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+    const m = asMode(s?.modo);
     return s && typeof s.chiave === 'string' && typeof s.stanza === 'string' && typeof s.nome === 'string' && typeof s.ruolo === 'string'
       ? { chiave: s.chiave, stanza: s.stanza, nomeStanza: s.nomeStanza ?? 'Stanza', modo: m, nome: s.nome, ruolo: s.ruolo, skin: s.skin, squadra: s.squadra === 1 ? 1 : 0 } : null;
   } catch { return null; }
@@ -397,15 +418,6 @@ const fmtClock = (secs: number) => {
   const s = Math.max(0, Math.ceil(secs));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
-const sourceName = (src: number): string => {
-  if (src >= 1 && src <= config.armi.length) return config.armi[src - 1]!.nome;
-  if (src === 20) return 'Torcia';
-  if (src === 21) return 'Pallina esplosiva';
-  if (src === 22) return TRAP_NAMES[0]!;
-  if (src === 23) return TRAP_NAMES[1]!;
-  return 'Eliminazione';
-};
-
 let net: Net | null = null;
 const admin = new Console(config, (id) => sim.tune(id), (m) => net?.json(m), () => showConsole(false));
 /** Aperta sopra la partita (o la sala d'attesa), che non si ferma: chi la usa intanto è fermo. */
@@ -498,19 +510,19 @@ $('tdm-btn-blu').addEventListener('click', () => pickTeamClick(1));
 function setModePanel(mode: GameMode | null): void {
   panelMode = mode;
   $('pannello-brinati').hidden = mode === null;
-  $('voce-brinati').classList.toggle('attiva', mode === 'brinati');
-  $('voce-brinati').setAttribute('aria-expanded', String(mode === 'brinati'));
-  $('voce-deathmatch').classList.toggle('attiva', mode === 'deathmatch');
-  $('voce-deathmatch').setAttribute('aria-expanded', String(mode === 'deathmatch'));
-  $('voce-tdm').classList.toggle('attiva', mode === 'team_deathmatch');
-  $('voce-tdm').setAttribute('aria-expanded', String(mode === 'team_deathmatch'));
+  for (const m of MODES) {
+    $(MODE_BTN[m]).classList.toggle('attiva', mode === m);
+    $(MODE_BTN[m]).setAttribute('aria-expanded', String(mode === m));
+  }
   if (mode !== null) {
     $('modo-titolo').textContent = modeLabel(mode);
     $('modo-kicker').textContent = mode === 'team_deathmatch'
       ? 'Squadra Rossa vs Blu · 5 min · max 5v5'
       : mode === 'deathmatch'
         ? `Tutti contro tutti · 5 min · 1–${roomCapacity(mode)} giocatori`
-        : `Modalità cooperativa · 1–${roomCapacity(mode)} giocatori`;
+        : mode === 'gun_game'
+          ? `Una scala di ${scala.length} armi · max 10 min · 1–${roomCapacity(mode)} giocatori`
+          : `Modalità cooperativa · 1–${roomCapacity(mode)} giocatori`;
     $('crea-kicker').textContent = `Modalità ${modeLabel(mode)}`;
     $('pannello-brinati').setAttribute('aria-label', `Stanze ${modeLabel(mode)}`);
     $('brinati-messaggio').textContent = '';
@@ -578,7 +590,9 @@ function openOngoingRoom(r: RoomInfo): void {
     : tdm
       ? 'Scegli la tua squadra (pre-selezionata quella con meno giocatori), nome e personaggio per entrare subito.'
       : dm
-        ? 'Il Free for All è già avviato. Scegli nome, reparto e personaggio per entrare subito da 0 punti.'
+        ? r.modo === 'gun_game'
+          ? 'Il Gioco delle armi è già avviato. Scegli nome, reparto e personaggio per entrare subito dalla prima arma.'
+          : 'Il Free for All è già avviato. Scegli nome, reparto e personaggio per entrare subito da 0 punti.'
         : 'La partita è già avviata. Scegli nome, reparto e personaggio per entrare subito.';
   $('avvia-partita').hidden = true;
   $('entra-partita').hidden = false;
@@ -594,7 +608,9 @@ function renderRooms(): void {
     ? 'Nessuna stanza Deathmatch a squadre attiva al momento. Creane una nuova per sfidarvi in squadra.'
     : mode === 'deathmatch'
       ? 'Nessuna stanza Free for All attiva al momento. Creane una nuova per sfidare gli altri.'
-      : 'Nessuna stanza attiva al momento. Creane una nuova per iniziare.';
+      : mode === 'gun_game'
+        ? 'Nessuna stanza Gioco delle armi attiva al momento. Creane una nuova: vince chi completa la scala.'
+        : 'Nessuna stanza attiva al momento. Creane una nuova per iniziare.';
   $('stanze-vuote').hidden = filtered.length > 0;
   $('stanze-lista').replaceChildren(...filtered.map((r) => {
     const li = document.createElement('li');
@@ -742,7 +758,7 @@ function start(id: number, look?: number): void {
   lastKillerName = '';
   lastKillerWeapon = '';
   dmBoardKey = '';
-  sim.x.set_mode(isTdm() ? MODE.TEAM_DEATHMATCH : isDm() ? MODE.DEATHMATCH : MODE.BRINATI);
+  sim.x.set_mode(MODE_ID[roomMode]);
   for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU[i * PLAYER_WORDS + P.alive] = LIFE.DEAD;
   if (isTdm()) sim.x.set_team(me, myTeam);
   sim.x.join(me);
@@ -766,7 +782,9 @@ function start(id: number, look?: number): void {
   hud.show('perso', false);
   const dm = isDm(), tdm = isTdm();
   renderSummary();
-  hud.text('ondata-label', dm ? 'punti' : 'ondata');
+  hud.text('ondata-label', isGun() ? 'arma' : dm ? 'punti' : 'ondata');
+  hud.show('granate', !isGun());
+  hands.soloTorcia = isGun();
   hud.show('dm-timer', dm && !tdm && !visita);
   hud.show('tdm-barra', tdm && !visita);
   hud.show('dm-feed', dm && !visita);
@@ -843,7 +861,7 @@ function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
   $('nome-arma').classList.remove('potenziata');
   $('calore').classList.remove('caldo', 'blocco');
   for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; calls[i]!.classList.remove('aiuto'); view.name(i, ''); view.setMateUpgraded(i, false); }
-  sim.x.set_mode(MODE.BRINATI);
+  sim.x.set_mode(MODE_ID.brinati);
   sim.x.start_match(1);
   sim.x.leave(0);
   sim.view.state.fill(ST.FREE);
@@ -877,7 +895,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
     if (m.t === 'benvenuto') {
       roomId = m.stanza;
       roomName = m.nomeStanza;
-      roomMode = m.modo === 'team_deathmatch' ? 'team_deathmatch' : m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+      roomMode = asMode(m.modo);
       roomHost = m.host;
       myTeam = m.squadra === 1 ? 1 : 0;
       pendingJoin = null;
@@ -1021,13 +1039,9 @@ $('voce-brinati').addEventListener('click', () => {
   if (net || me >= 0 || inAttesa) return;
   setModePanel(panelMode === 'brinati' ? null : 'brinati');
 });
-$('voce-deathmatch').addEventListener('click', () => {
+for (const m of MODES) if (m !== 'brinati') $(MODE_BTN[m]).addEventListener('click', () => {
   if (net || me >= 0 || inAttesa) return;
-  setModePanel(panelMode === 'deathmatch' ? null : 'deathmatch');
-});
-$('voce-tdm').addEventListener('click', () => {
-  if (net || me >= 0 || inAttesa) return;
-  setModePanel(panelMode === 'team_deathmatch' ? null : 'team_deathmatch');
+  setModePanel(panelMode === m ? null : m);
 });
 $('apri-crea-stanza').addEventListener('click', openCreateModal);
 $('annulla-crea-stanza').addEventListener('click', closeCreateModal);
@@ -1089,7 +1103,7 @@ function syncFineHost(): void {
 }
 
 function openSummary(s: Summary): void {
-  hud.summary(s, me);
+  hud.summary(s, me, scala);
   syncFineHost();
 }
 
@@ -1108,9 +1122,7 @@ if (visita) {
   $('menu-principale').hidden = true;
   $('visita-scheda').hidden = false;
 } else {
-  $<HTMLButtonElement>('voce-brinati').disabled = false;
-  $<HTMLButtonElement>('voce-deathmatch').disabled = false;
-  $<HTMLButtonElement>('voce-tdm').disabled = false;
+  for (const m of MODES) $<HTMLButtonElement>(MODE_BTN[m]).disabled = false;
   showMainMenu('', null);
 }
 
@@ -1625,7 +1637,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       break;
     case EV.HIT: {
       const e = b >>> 24, killed = (b & 2) !== 0, head = (b & 1) !== 0;
-      if (mine) { hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
+      if (mine) { if (!isGun()) hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
       if (isDm()) {
         if (killed) {
           if (mine) { hud.hit('uccisione'); sound.flat('uccisione', 0.65, vary); rumble(110, 0.65, 0.45); }
@@ -1713,6 +1725,18 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
         hud.note(mine ? 'Rientri con la prossima ondata' : `${mateName(a)} rientra con la prossima ondata`, 4);
       }
       break;
+    case EV.LADDER: {
+      const rung = b & 0xff, down = b >>> 8 !== 0, last = scala.length - 1;
+      if (mine) {
+        if (down) hud.note(`Retrocesso: ${scala[rung]}`, 3);
+        else if (rung > last) { sound.flat('sorpresa', 0.8); hud.note('Scala completata!', 4); }
+        else { sound.flat('compra', 0.75); hud.note(rung === last ? `Ultima arma: ${scala[rung]}` : `Arma ${rung + 1} di ${scala.length}: ${scala[rung]}`, 2); }
+      } else if (!down && rung >= last) {
+        sound.flat('avviso', 0.6);
+        hud.note(rung > last ? `${mateName(a)} ha completato la scala` : `${mateName(a)} è all'ultima arma!`, 3);
+      }
+      break;
+    }
     case EV.RESPAWN:
       if (mine) {
         kick = 0;
@@ -1884,7 +1908,7 @@ function interpolate(now: number): void {
     an.pz[i] = ring.pZ[ia]! + (ring.pZ[ib]! - ring.pZ[ia]!) * f;
     an.pyaw[i] = mixAngle(ring.pYaw[ia]!, ring.pYaw[ib]!, f);
     an.ppitch[i] = ring.pPitch[ib]!;
-    const rawW = ring.mates.weapon[i]! || 1;
+    const rawW = ring.mates.weapon[i]! || (isGun() ? TORCH : 1);
     an.pweapon[i] = rawW & 0x7f;
     view.setMateUpgraded(i, (rawW & 0x80) !== 0);
     an.pflags[i] = ring.mates.flags[i]!;
@@ -2040,6 +2064,8 @@ function useText(): string {
 
 let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '', badgeKey = '', upShown = false, heatHot = false, heatLock = false, dmBoardKey = '';
 const gPips = [...$('granate').children] as HTMLElement[];
+/** Posto nella scala del Gioco delle armi: l'arma che si ha in mano, sul totale. */
+const rungOf = (score: number) => `${Math.min(score + 1, scala.length)}/${scala.length}`;
 function refreshHud(): void {
   const x = pf[base + P.x]!, z = pf[base + P.z]!, dm = isDm();
   const floor = pu[base + P.floor]!, r = sim.map.rooms.findIndex((k) => k.floor === floor && x >= k.x1 && x <= k.x2 && z >= k.z1 && z <= k.z2);
@@ -2053,8 +2079,9 @@ function refreshHud(): void {
   const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]!;
   const w = sim.weaponCfg(wid, up);
   const aim = pf[base + P.aim]!, life = pu[base + P.alive]!, alive = life === LIFE.UP;
-  hud.text('numero', dm ? String(pu[base + P.score]!) : ring.wave ? String(ring.wave) : '–');
-  hud.text('kwh', energia(pu[base + P.kwh]!));
+  const gun = isGun(), score = pu[base + P.score]!;
+  hud.text('numero', gun ? rungOf(score) : dm ? String(score) : ring.wave ? String(ring.wave) : '–');
+  hud.text('kwh', !gun ? energia(pu[base + P.kwh]!) : score >= scala.length ? 'Scala completata' : score === scala.length - 1 ? 'Ultima arma' : `Prossima: ${scala[score + 1]}`);
   let hasHealth = false;
   if (dm) {
     const rem = ring.timer;
@@ -2101,7 +2128,7 @@ function refreshHud(): void {
         sx.append(pos, dot, nm);
         const pt = document.createElement('span');
         pt.className = 'dm-pt';
-        pt.textContent = `${b.pt} pt`;
+        pt.textContent = gun ? rungOf(b.pt) : `${b.pt} pt`;
         li.append(sx, pt);
         return li;
       }));
@@ -2135,9 +2162,9 @@ function refreshHud(): void {
   }
   const isUp = Boolean(w && up);
   if (isUp !== upShown) { upShown = isUp; $('nome-arma').classList.toggle('potenziata', isUp); }
-  hud.text('nome-arma', w ? w.nome : 'Mani libere');
-  hud.text('colpi', w ? String(pu[base + P.mag + slot]) : '–');
-  hud.text('riserva', w ? `/ ${pu[base + P.reserve + slot]}` : '');
+  hud.text('nome-arma', w ? w.nome : gun ? 'Torcia' : 'Mani libere');
+  hud.text('colpi', w ? String(pu[base + P.mag + slot]) : gun ? '' : '–');
+  hud.text('riserva', w ? `/ ${gun ? '∞' : pu[base + P.reserve + slot]}` : '');
   const gN = pu[base + P.grenades]!, gCook = pf[base + P.cook]!;
   if (gN !== gShown || (gCook > 0) !== gCookShown) {
     gShown = gN; gCookShown = gCook > 0;
@@ -2230,7 +2257,7 @@ function refreshTeam(life: number): void {
     if (!names[i]) continue;
     if (dm) {
       const pt = i === me ? pu[base + P.score]! : ring.mates.score[i]!;
-      hud.text(STATUS[i]!, away[i] ? 'scollegato' : `${pt} pt`);
+      hud.text(STATUS[i]!, away[i] ? 'scollegato' : isGun() ? `arma ${rungOf(pt)}` : `${pt} pt`);
     } else {
       const fl = ring.mates.flags[i]!;
       hud.text(STATUS[i]!, away[i] ? 'scollegato' : i === me ? (life === LIFE.DOWN ? 'a terra' : life ? '' : 'fuori') : fl & MATE.DOWN ? 'a terra' : fl & MATE.HERE ? '' : 'fuori');
@@ -2529,6 +2556,7 @@ function stepKillcam(dt: number): void {
       sound.at('esplosione', ev.x, ev.y, ev.z, 0.95, rateScale, true, 42);
       view.blast(ev.x, ev.y, ev.z, ev.b > 0 ? ev.b / 10 : 5);
     } else if (ev.k === EV.MELEE) {
+      if (byKiller) kc.fakePf[P.melee] = config.gioco.giocatore.tempoTorcia;
       sound.flat('torcia', 0.65, rateScale);
     } else if (ev.k === EV.TRAP) {
       sound.at(ev.a === 2 ? 'tapparella' : 'scarica', ev.x, ev.y, ev.z, 0.85, rateScale, true);
@@ -2542,15 +2570,16 @@ function stepKillcam(dt: number): void {
   kc.fakePf[P.aim] = kc.fakePf[P.aim]! + (aimVal - kc.fakePf[P.aim]!) * Math.min(1, dt * 10);
   kc.fakePf[P.crouch] = kc.fakePf[P.crouch]! + (kCrouch - kc.fakePf[P.crouch]!) * Math.min(1, dt * 12);
   kc.fakePf[P.slideT] = kSlide ? 0.3 : 0;
+  kc.fakePf[P.melee] = Math.max(0, kc.fakePf[P.melee]! - simDt);
   kc.fakePf[P.vx] = kvx;
   kc.fakePf[P.vz] = kvz;
   kc.fakePu[P.alive] = LIFE.UP;
   kc.fakePu[P.running] = (!kCrouch && (kflags & MATE.RUN)) ? 1 : 0;
   kc.fakePu[P.slot] = 0;
-  kc.fakePu[P.weapon] = kwid;
+  kc.fakePu[P.weapon] = kwid === TORCH ? 0 : kwid;
   const kw = config.armi[kwid - 1];
-  if (kw) {
-    kc.fakePu[P.mag] = Math.max(1, kw.caricatore);
+  if (kw || kwid === TORCH) {
+    kc.fakePu[P.mag] = Math.max(1, kw?.caricatore ?? 0);
     hands.update(simDt, kc.fakePf, kc.fakePu, 0, kw, config.gioco.giocatore.tempoTorcia, 0, 0, view.light, view.camera.matrixWorld);
   }
   const scopeOn = kw?.id === 'eliostato' && kc.fakePf[P.aim]! > 0.72;

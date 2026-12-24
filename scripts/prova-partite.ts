@@ -46,7 +46,7 @@ if (!PART || PART === 'mappa') {
   // 1. Nessuno esce, con qualunque combinazione di zone aperte: comandi a caso, sempre contro i muri.
   const sets = [0b1, 0b11, 0b101, 0b1101, 0b11101, 0b111101, 0b1011101, 0b1111111];
   let rng = 12345, jumps = 0, hops = 0;
-  const solids = [0, 1].map((k) => map.boxes.filter((q) => ['scrivania', 'armadio', 'tronco', 'ringhiera', 'telaio'].includes(q.kind) && q.flags & 1 && q.y1 >= k * FLOOR_H - 0.1 && q.y1 < k * FLOOR_H + 1.5 && q.y2 > k * FLOOR_H + 0.3));
+  const solids = [0, 1].map((k) => map.boxes.filter((q) => ['scrivania', 'armadio', 'tronco', 'copertura', 'ringhiera', 'telaio'].includes(q.kind) && q.flags & 1 && q.y1 >= k * FLOOR_H - 0.1 && q.y1 < k * FLOOR_H + 1.5 && q.y2 > k * FLOOR_H + 0.3));
   for (const zones of sets) {
     const visited = new Set<string>();
     for (let i = 0; i < MAX_PLAYERS; i++) sim.x.join(i);

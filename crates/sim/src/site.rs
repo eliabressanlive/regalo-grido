@@ -246,7 +246,7 @@ pub fn reset(w: &mut World) {
         o.active = if mode::is_dm(w.m.mode) { 0 } else { (o.zone == 0) as u32 };
     }
     refresh_gates(w);
-    let spot = if w.map.n_gifts == 0 { u32::MAX } else { (w.rand() * w.map.n_gifts as f32) as u32 };
+    let spot = if w.map.n_gifts == 0 || w.m.mode == mode::GUN_GAME { u32::MAX } else { (w.rand() * w.map.n_gifts as f32) as u32 };
     move_gift(w, spot);
 }
 
@@ -308,6 +308,9 @@ fn check_stairs(w: &mut World, by: usize) {
 
 /// La cosa più vicina che si può usare, preferendo quella che si guarda.
 pub fn target(w: &World, p: &Player) -> (u32, usize) {
+    if w.m.mode == mode::GUN_GAME {
+        return (what::NONE, 0); // le armi arrivano solo dalla scala
+    }
     let (s, c) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
     let mut best = (REACH, what::NONE, 0);
     let mut offer = |x: f32, z: f32, floor: u32, kind: u32, k: usize, reach: f32| {
@@ -474,7 +477,7 @@ fn pay(w: &mut World, i: usize, p: &mut Player, cost: u32) -> bool {
 }
 
 /// Mette un'arma in mano. Se c'era già, la riempie; se uno slot è libero, lo usa.
-fn give(w: &World, p: &mut Player, id: u32, upgraded: u32, preferred: Option<usize>) {
+pub(crate) fn give(w: &World, p: &mut Player, id: u32, upgraded: u32, preferred: Option<usize>) {
     let s = match p.weapon.iter().position(|x| *x == id) {
         Some(s) => s,
         None => match preferred.filter(|&k| k < 2 && p.weapon[k] == 0) {
@@ -1567,8 +1570,8 @@ mod tests {
         for (m, gun, ammo) in [(mode::BRINATI, 500, 150), (mode::DEATHMATCH, 250, 75), (mode::TEAM_DEATHMATCH, 250, 75)] {
             let mut w = two_floors();
             w.m.mode = m;
-            w.map.racks[0] = Rack { x: 12.0, z: 19.8, floor: 0, weapon: 2, dm_only: 0 };
-            w.map.racks[1] = Rack { x: 14.0, z: 19.8, floor: 0, weapon: 1, dm_only: 0 };
+            w.map.racks[0] = Rack { x: 12.0, z: 19.8, nx: 0.0, nz: -1.0, floor: 0, weapon: 2, dm_only: 0 };
+            w.map.racks[1] = Rack { x: 14.0, z: 19.8, nx: 0.0, nz: -1.0, floor: 0, weapon: 1, dm_only: 0 };
             w.map.n_racks = 2;
             let mut p = w.players[0];
             (p.weapon, p.upgraded, p.reserve, p.kwh) = ([1, 0], [0, 0], [0, 0], gun - 1);

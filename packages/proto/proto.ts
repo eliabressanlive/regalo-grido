@@ -1,5 +1,5 @@
 // Messaggi binari ad alta frequenza. Quelli rari (ingresso, squadra, segnalazione) sono JSON su WebSocket.
-import { EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, P, PLAYER_WORDS, S, ST, WD, WEAPON_DROP_WORDS, type Sim } from '../sim/sim.ts';
+import { EVENT_WORDS, GRENADE_WORDS, LIFE, M, MAX_DROPS, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, MODE, P, PLAYER_WORDS, S, ST, WD, WEAPON_DROP_WORDS, type Sim } from '../sim/sim.ts';
 
 export const MSG = { INPUT: 1, PING: 2, SNAP: 3, PONG: 4, EVENTS: 5 } as const;
 
@@ -21,8 +21,13 @@ const q = (v: number) => Math.max(0, Math.min(65535, Math.round((v + 20) * 512))
 const uq = (v: number) => v / 512 - 20;
 const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 
-export type GameMode = 'brinati' | 'deathmatch' | 'team_deathmatch';
-export const isDmMode = (m: GameMode): boolean => m === 'deathmatch' || m === 'team_deathmatch';
+/** Modalità, con il numero che hanno nel core. */
+export const MODE_ID = { brinati: MODE.BRINATI, deathmatch: MODE.DEATHMATCH, team_deathmatch: MODE.TEAM_DEATHMATCH, gun_game: MODE.GUN_GAME } as const;
+export type GameMode = keyof typeof MODE_ID;
+/** Arriva da fuori (rete, scheda salvata): se non si riconosce, è Brinati. */
+export const asMode = (m: unknown): GameMode => (typeof m === 'string' && Object.hasOwn(MODE_ID, m) ? m as GameMode : 'brinati');
+/** Giocatori contro giocatori: tutte tranne Brinati. */
+export const isDmMode = (m: GameMode): boolean => m !== 'brinati';
 export const roomCapacity = (m: GameMode): number => (m === 'brinati' ? 6 : 10);
 /** `via`: ha perso la rete, il posto resta suo per un po'. */
 export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean; squadra?: 0 | 1 }
@@ -35,7 +40,7 @@ export interface RoomInfo {
   massimo: number;
   fase: 'attesa' | 'partita' | 'fine';
   ondata: number;
-  /** Secondi rimasti in Deathmatch / Deathmatch a squadre (0 negli altri casi). */
+  /** Secondi rimasti nelle modalità a tempo (0 in Brinati). */
   tempo: number;
   /** Numero di giocatori in Squadra Rossa e Squadra Blu (solo `team_deathmatch`). */
   squadre?: [number, number];

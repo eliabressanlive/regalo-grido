@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { GameMode } from '../packages/proto/proto.ts';
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const find = (...paths: string[]) => paths.find((p) => existsSync(p));
@@ -72,13 +73,13 @@ export class Page {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result?.value;
   }
-  /** Apre il gioco, apre Brinati, Deathmatch o Deathmatch a squadre dal menu laterale, crea o sceglie una stanza ed entra in partita. */
-  async enter(url: string, opts: { crea?: boolean; nomeStanza?: string; modo?: 'brinati' | 'deathmatch' | 'team_deathmatch' } = {}): Promise<void> {
+  /** Apre il gioco, sceglie la modalità dal menu laterale, crea o sceglie una stanza ed entra in partita. */
+  async enter(url: string, opts: { crea?: boolean; nomeStanza?: string; modo?: GameMode } = {}): Promise<void> {
     await this.load(url);
     if (url.includes('visita')) {
       await this.js('document.querySelector("#entra-visita").click()');
     } else {
-      const btnId = opts.modo === 'team_deathmatch' ? '#voce-tdm' : opts.modo === 'deathmatch' ? '#voce-deathmatch' : '#voce-brinati';
+      const btnId = { brinati: '#voce-brinati', deathmatch: '#voce-deathmatch', team_deathmatch: '#voce-tdm', gun_game: '#voce-armi' }[opts.modo ?? 'brinati'];
       await this.js(`document.querySelector(${JSON.stringify(btnId)}).click()`);
       for (let i = 0; i < 60; i++) {
         if (await this.js('document.querySelector("#stanze-vuote").textContent !== "Caricamento…" || document.querySelector("#stanze-lista button") !== null')) break;

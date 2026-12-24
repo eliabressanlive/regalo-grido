@@ -2,7 +2,8 @@
 import type { Config } from './sim.ts';
 
 export interface Valore { id: string; nome: string; min: number; max: number; passo: number }
-export interface Gruppo { nome: string; modo?: 'brinati' | 'deathmatch'; valori: Valore[] }
+/** `modo`: dove si vede. `deathmatch` sono Free for All e a squadre, `pvp` anche il Gioco delle armi. */
+export interface Gruppo { nome: string; modo?: 'brinati' | 'pvp' | 'deathmatch' | 'gun_game'; valori: Valore[] }
 
 type Riga = [chiave: string, nome: string, min: number, max: number, passo: number];
 const righe = (parte: string, r: Riga[]): Valore[] => r.map(([k, nome, min, max, passo]) => ({ id: `gioco.${parte}.${k}`, nome, min, max, passo }));
@@ -39,8 +40,14 @@ export function gruppi(cfg: Config): Gruppo[] {
       ...righe('granate', [['dannoGiocatore', 'Pallina esplosiva, su chi la lancia', 0, 500, 1]]),
       ...righe('sede', [['pacco', 'Prezzo del pacco di Natale (Wh)', 0, 60_000, 50]]),
     ] },
-    { nome: 'Danno delle armi (PvP)', modo: 'deathmatch', valori: [
+    { nome: 'Gioco delle armi', modo: 'gun_game', valori: righe('deathmatch', [
+      ['durataArmi', 'Durata massima (s)', 60, 600, 10],
+      ['respawn', 'Attesa respawn (s)', 1, 15, 0.5],
+      ['dannoTorcia', 'Danno torcia PvP', 0, 500, 5],
+    ]) },
+    { nome: 'Danno delle armi (PvP)', modo: 'pvp', valori: [
       ...cfg.armi.map((a) => ({ id: `armi.${a.id}.dannoPvp`, nome: a.nome, min: 0, max: 500, passo: 1 })),
+      ...righe('deathmatch', [['razzoDiretto', 'Eliolancia, razzo in pieno', 0, 500, 5]]),
     ] },
     { nome: 'Giocatori', valori: righe('giocatore', [
       ['vita', 'Salute', 1, 1000, 1], ['curaAlSecondo', 'Salute recuperata al secondo', 0, 500, 1], ['camminata', 'Velocità (m/s)', 1, 10, 0.1], ['scatto', 'Velocità in scatto (m/s)', 1, 10, 0.1], ['velocitaAccovacciato', 'Velocità da accovacciato (×)', 0.25, 1, 0.05], ['velocitaScivolata', 'Velocità scivolata (m/s)', 4, 10, 0.2], ['altezzaSalto', 'Altezza del salto (m)', 0, 1.5, 0.05],

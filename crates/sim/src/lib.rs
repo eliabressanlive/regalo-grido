@@ -75,9 +75,12 @@ pub mod mode {
     pub const BRINATI: u32 = 0;
     pub const DEATHMATCH: u32 = 1;
     pub const TEAM_DEATHMATCH: u32 = 2;
+    /// Gioco delle armi: tutti contro tutti, ogni uccisione dà l'arma dopo della scala.
+    pub const GUN_GAME: u32 = 3;
+    /// Giocatori contro giocatori: tutte tranne Brinati.
     #[inline]
     pub const fn is_dm(m: u32) -> bool {
-        m == DEATHMATCH || m == TEAM_DEATHMATCH
+        m == DEATHMATCH || m == TEAM_DEATHMATCH || m == GUN_GAME
     }
 }
 
@@ -170,6 +173,7 @@ pub mod ev {
     pub const RESPAWN: u32 = 40; // a giocatore: rinascita in Deathmatch
     pub const WEAPON_DROP: u32 = 41; // a vittima, b arma | (potenziata << 7)
     pub const WEAPON_TAKE: u32 = 42; // a raccoglitore, b arma | (potenziata << 7) | (solo_munizioni << 8)
+    pub const LADDER: u32 = 43; // Gioco delle armi: a giocatore, b posto raggiunto | (sceso << 8)
 }
 
 #[repr(C)]
@@ -296,6 +300,10 @@ pub struct Cfg {
     pub dm_trap_slow: f32,
     /// Quanto si paga alle rastrelliere, armi e munizioni, rispetto a Brinati.
     pub dm_rack_price: f32,
+    /// Durata massima del Gioco delle armi.
+    pub dm_ladder_secs: f32,
+    /// PvP: danno di un razzo che prende in pieno. L'esplosione da sola cala con la distanza.
+    pub dm_rocket_direct: f32,
 }
 
 #[repr(C)]
@@ -577,7 +585,7 @@ pub struct Player {
     pub slow: f32,
     /// Secondi rimasti al respawn in Deathmatch.
     pub respawn: f32,
-    /// Punti uccisione in Deathmatch (persistono alla morte).
+    /// Punti uccisione in Deathmatch (persistono alla morte). Nel Gioco delle armi, le armi già superate.
     pub score: u32,
     /// Squadra in Deathmatch a squadre: 0 = Rossa, 1 = Blu.
     pub team: u32,
@@ -764,7 +772,7 @@ pub struct Match {
     /// Per le prove: i giocatori non subiscono danni.
     pub god: u32,
     pub rescued: u32,
-    /// 0 = Brinati (cooperativa), 1 = Deathmatch (tutti contro tutti), 2 = Deathmatch a squadre.
+    /// 0 = Brinati (cooperativa), 1 = Deathmatch (tutti contro tutti), 2 = Deathmatch a squadre, 3 = Gioco delle armi.
     pub mode: u32,
     /// Punteggio delle due squadre in Deathmatch a squadre (0 = Rossa, 1 = Blu).
     pub team_score: [u32; 2],
@@ -835,6 +843,8 @@ pub struct World {
     pub trap_by: [u32; 3],
     pub trap_cd: [f32; 3],
     pub wdrops: [WeaponDrop; MAX_WEAPON_DROPS],
+    /// Armi del Gioco delle armi, nell'ordine: finisce al primo zero.
+    pub ladder: [u32; MAX_WEAPONS],
     pub anim: anim::Anim,
     pub nav: nav::Nav,
 }
@@ -883,7 +893,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 79] = [
+    const O: [usize; 80] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -962,6 +972,7 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, pview.crouch),
         offset_of!(World, anim.pthrow),
         offset_of!(World, wdrops),
+        offset_of!(World, ladder),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)
@@ -1142,7 +1153,7 @@ pub(crate) mod tests {
             grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
             grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,
             dm_duration: 300.0, dm_respawn: 3.0, dm_k_hit: 20.0, dm_k_kill: 300.0, dm_k_head: 400.0,
-            dm_melee_dmg: 50.0, dm_grenade_dmg: 110.0, dm_grenade_radius: 4.5, dm_trap_dps: 32.0, dm_trap_slow: 0.55, dm_rack_price: 0.5,
+            dm_melee_dmg: 50.0, dm_grenade_dmg: 110.0, dm_grenade_radius: 4.5, dm_trap_dps: 32.0, dm_trap_slow: 0.55, dm_rack_price: 0.5, dm_ladder_secs: 600.0, dm_rocket_direct: 150.0,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
@@ -1155,6 +1166,7 @@ pub(crate) mod tests {
         w.weapons[4] = Weapon { cost: 900.0, damage: 26.0, head: 2.0, mag: 32.0, reserve: 192.0, auto: 1.0, gap: 0.078, pvp_damage: 14.0, pvp_head: 1.7, ..w.weapons[1] };
         w.weapons_up[1] = Weapon { damage: 95.0, mag: 18.0, reserve: 162.0, ammo_cost: 2000.0, splash: 2.2, chain: 1.0, chain_range: 3.5, pvp_damage: 32.0, ..w.weapons[1] };
         w.weapons_up[2] = Weapon { damage: 62.0, mag: 4.0, reserve: 96.0, pellets: 12.0, ammo_cost: 2500.0, pvp_damage: 15.0, ..w.weapons[2] };
+        w.ladder[..4].copy_from_slice(&[1, 2, 3, 4]);
         let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET, full: MOVE | BULLET, tag: 0 };
         let boxes = [
             solid(9.9, 9.9, 13.9, 10.1, 4.0),
@@ -1510,6 +1522,108 @@ pub(crate) mod tests {
         w.m.timer = 0.01;
         enemy::tick(&mut w);
         assert_eq!(w.m.phase, phase::OVER);
+    }
+
+    #[test]
+    fn gun_game_climbs_one_weapon_per_kill_until_the_ladder_ends() {
+        let mut w = test_world(); // scala: 1, 2, 3, 4
+        w.m.mode = mode::GUN_GAME;
+        for i in 0..3 {
+            enemy::join(&mut w, i);
+        }
+        enemy::start_match(&mut w, 5);
+        assert_eq!((w.m.phase, w.m.timer), (phase::WAVE, 600.0));
+        let p = w.players[0];
+        assert_eq!((p.weapon, p.mag, p.reserve, p.grenades, p.kwh, p.score), ([1, 0], [10, 0], [90, 0], 0, 0, 0), "si parte dalla prima arma e basta");
+        let alive = |w: &mut World, i: usize| {
+            w.players[i].alive = life::UP;
+            w.players[i].hp = 100.0;
+        };
+
+        // Davanti a una rastrelliera non si compra niente.
+        (w.players[0].x, w.players[0].z, w.players[0].kwh) = (10.8, 18.0, 5000);
+        assert_eq!(site::target(&w, &w.players[0]).0, site::what::NONE);
+        w.players[0].kwh = 0;
+
+        // Un'uccisione con l'arma giusta: arma dopo, piena e in mano. Niente energia, niente arma a terra.
+        w.players[0].cooldown = 1.0;
+        assert!(enemy::hurt_player(&mut w, 0, 1, 200.0, false, 1, 15.0, 15.0));
+        let p = w.players[0];
+        assert_eq!((p.score, p.weapon, p.mag[0], p.reserve[0], p.slot, p.kwh, p.cooldown), (1, [2, 0], 2, 40, 0, 0, 0.0));
+        assert_eq!(w.stats[0].kills, 1);
+        assert!(w.wdrops.iter().all(|d| d.ttl <= 0.0));
+
+        // Lo stesso colpo che ne uccide un altro, o un razzo partito prima, non fa salire due volte.
+        assert!(enemy::hurt_player(&mut w, 0, 2, 200.0, false, 1, 15.0, 15.0));
+        assert_eq!((w.players[0].score, w.stats[0].kills), (1, 2));
+
+        // La torcia non fa salire, ma chi la subisce scende di uno e rinasce con l'arma di prima. Sotto la prima non si va.
+        alive(&mut w, 1);
+        w.event_n = 0;
+        assert!(enemy::hurt_player(&mut w, 1, 0, 200.0, false, player::TORCH, 15.0, 15.0));
+        assert_eq!((w.players[0].score, w.players[1].score), (0, 0));
+        assert!(w.events[..w.event_n as usize].iter().any(|e| e.kind == ev::LADDER && e.a == 0 && e.b == 1 << 8));
+        for _ in 0..185 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!((w.players[0].alive, w.players[0].weapon[0]), (life::UP, 1));
+        assert!(enemy::hurt_player(&mut w, 1, 0, 200.0, false, player::TORCH, 15.0, 15.0));
+        assert_eq!(w.players[0].score, 0);
+
+        // Anche chi si elimina da solo scende.
+        alive(&mut w, 0);
+        w.players[0].score = 3;
+        assert!(enemy::hurt_player(&mut w, 0, 0, 200.0, false, 9, 15.0, 15.0));
+        assert_eq!(w.players[0].score, 2);
+
+        // La ricarica non consuma la riserva.
+        for _ in 0..185 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[0].weapon[0], 3);
+        w.players[0].mag[0] = 0;
+        for _ in 0..180 {
+            w.cmd[0] = Cmd { buttons: 0, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert_eq!((w.players[0].mag[0], w.players[0].reserve[0]), (8, 72));
+
+        // L'ultimo posto è la torcia: niente in mano, e il grilletto dà il colpo.
+        w.ladder[4] = player::TORCH;
+        w.players[0].score = 3;
+        alive(&mut w, 1);
+        assert!(enemy::hurt_player(&mut w, 0, 1, 200.0, false, 4, 15.0, 15.0));
+        let p = w.players[0];
+        assert_eq!((p.score, p.weapon, p.mag, p.reserve, p.slot), (4, [0, 0], [0, 0], [0, 0], 0));
+        alive(&mut w, 1);
+        w.players[1].score = 2;
+        for i in 0..2 {
+            (w.players[i].x, w.players[i].z, w.players[i].y, w.players[i].floor) = (15.0, 19.0 - i as f32, 0.0, 0);
+        }
+        for t in 0..90 {
+            w.cmd[0] = Cmd { buttons: if t % 2 == 0 { btn::FIRE } else { 0 }, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert_eq!((w.players[1].alive, w.players[0].score, w.players[1].score), (life::DEAD, 5, 2), "due colpi di torcia completano la scala");
+        w.ladder[4] = 0;
+
+        // Con l'ultima arma si vince: per un attimo si resta in campo senza più danni, poi è finita.
+        w.players[0].score = 3;
+        alive(&mut w, 1);
+        alive(&mut w, 2);
+        assert!(enemy::hurt_player(&mut w, 0, 1, 200.0, false, 4, 15.0, 15.0));
+        assert_eq!(w.players[0].score, 4);
+        assert!(!enemy::hurt_player(&mut w, 2, 0, 200.0, false, player::TORCH, 15.0, 15.0), "chi ha vinto non può più scendere");
+        w.event_n = 0;
+        enemy::tick(&mut w);
+        assert_eq!(w.m.phase, phase::WAVE);
+        for _ in 0..60 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.m.phase, phase::OVER);
+        assert!(w.events[..w.event_n as usize].iter().any(|e| e.kind == ev::OVER && e.a == 0));
     }
 
     #[test]

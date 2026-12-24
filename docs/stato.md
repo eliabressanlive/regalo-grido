@@ -1,12 +1,23 @@
 # Stato
 
+## Gioco delle armi (24/12/2026)
+
+Quarta modalità, con la sua voce nel menu e le sue stanze: tutti contro tutti, fino a 10. Si sale una scala di 15 posti, uno a uccisione: 14 armi, dal Fusibile al Tagliabete, e per ultima la torcia; vince chi la completa o, dopo 10 minuti, chi è più avanti. Le regole per chi gioca sono nel README.
+
+- **Dove si regola:** ordine delle armi in `config/scala.json`, durata in `durataArmi` (sezione `deathmatch` di `config/gioco.json`). Durata, attesa di rientro e danno della torcia si cambiano anche dalla console. Danni e rientro sono quelli di Free for All.
+- **Come funziona:** `climb_ladder` in `crates/sim/src/enemy.rs`. Il posto nella scala sta in `score`, che in Free for All conta i punti: per questo snapshot, posto riservato e classifica non hanno campi nuovi. Conta solo l'uccisione fatta con l'arma del posto in cui si è.
+- **Fine partita:** dopo l'uccisione decisiva si resta in campo 0,8 s senza più danni, il tempo che serve alla killcam.
+- **Eliolancia:** in tutte le modalità PvP un razzo in pieno toglie 150 (`razzoDiretto`, anche dalla console) e quindi elimina; prima contava solo l'esplosione, 80-90 su 100. Chi è vicino prende gli stessi danni di prima.
+- **Aggiungere una modalità:** numero in `MODE` (core e `sim.ts`), nome in `MODE_ID` (`proto.ts`), voce in `MODE_LABEL` e `MODE_BTN` (`main.ts`).
+- **Verifiche:** passano tipi, core (61 prove), build, `test:armi` (nuova), `test:deathmatch`, `test:tdm`, `test:coop`, `test:vista`, `test:suoni` e le partite simulate `mappa`, `pacco` e `4`. Menu e classifica finale controllati in foto a 1280×720. Dopo aver aggiunto la torcia in fondo alla scala sono passate di nuovo tipi, core, build e `test:armi` nelle parti `nucleo` e `server`. Da eseguire: `test:armi browser`, `test:deathmatch`, `test:tdm`, `test:radar`, `test:rete` e `test:browser`.
+
 ## Radar e armi a metà prezzo (24/12/2026)
 
 In alto a sinistra c'è un radar, in tutte le modalità: compagni in verde, avversari che sparano in rosso, cassa in oro. Tiene 15 metri; oltre, di chi spara e della cassa resta solo la direzione sul bordo. Le uccisioni stanno ora sotto il radar.
 
 - **Come funziona:** `packages/client/radar.ts`. Uno sparo resta segnato 1,8 s dov'è partito: il radar non segue chi ha smesso di sparare. Una freccia al posto del tondo indica l'altro piano.
 - **Prezzi:** in Free for All e Deathmatch a squadre armi e munizioni alle rastrelliere costano la metà: `prezzoArmi` (0,5) in `deathmatch` di `config/gioco.json`. Le targhe mostrano il prezzo della modalità. Non cambiano il pacco (900 Wh), la SNOCUTRICE, le palline e tutto Brinati.
-- **Verifiche:** sulla versione unita alle sei armi al muro passano tipi, core (57 prove, una nuova sui prezzi), build, il prezzo di ogni rastrelliera nelle tre modalità e un ingresso in Free for All con Chrome. Prima dell'unione passavano anche `test:radar` (nuova), `test:vista`, `test:suoni` e 200 partite simulate. Da rifare sulla versione unita: `test:radar`, `test:deathmatch`, `test:tdm` e `test:browser`.
+- **Verifiche:** sulla versione unita alle sei armi al muro passano tipi, core (57 prove, una nuova sui prezzi), build, il prezzo di ogni rastrelliera nelle tre modalità e un ingresso in Free for All con Chrome. Passano anche `test:radar` (nuova), `test:tdm`, `test:deathmatch` e `test:browser`; quest'ultima al primo giro era fallita (il salto non partiva) con il PC molto lento, poi è passata due volte. Il radar costa in media 0,07 ms per fotogramma. Solo prima dell'unione: `test:vista`, `test:suoni` e 200 partite simulate.
 
 ## Deathmatch fino a 10 giocatori (24/12/2026)
 

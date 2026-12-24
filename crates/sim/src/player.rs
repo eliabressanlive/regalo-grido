@@ -11,6 +11,8 @@ const MAX_REWIND: u32 = 12;
 /// Per camminare tra i Brinati vale invece tutta la storia: il client ha urtato quelli che vedeva, anche se il comando arriva tardi.
 const MAX_WALK_REWIND: u32 = HISTORY as u32 - 2;
 pub const USE_RANGE: f32 = 1.7;
+/// La torcia come causa di un'uccisione (`ev::DEAD`): i numeri fino a 15 sono le armi.
+pub const TORCH: u32 = 20;
 /// Tiene vivo il rialzo tra un comando e l'altro, anche se la rete ne perde qualcuno.
 const AID_MEMORY: f32 = 0.25;
 
@@ -275,7 +277,10 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
             p.reload = 0.0;
             let take = (wc.mag as u32 - p.mag[s]).min(p.reserve[s]);
             p.mag[s] += take;
-            p.reserve[s] -= take;
+            // Nel Gioco delle armi non si compra niente: la riserva non finisce.
+            if w.m.mode != mode::GUN_GAME {
+                p.reserve[s] -= take;
+            }
         }
     }
     // Il sole accumulato torna da solo, ma solo dove c'è corrente.
@@ -299,7 +304,9 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     let wants_aim = wid != 0 && b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0 && p.throw_t <= 0.15;
     p.aim = (p.aim + if wants_aim { DT } else { -DT } / w.cfg.aim_secs).clamp(0.0, 1.0);
 
-    if up && pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 {
+    // Arrivati alla torcia nel Gioco delle armi non c'è altro in mano: colpisce anche il grilletto.
+    let swing = if wid == 0 && w.m.mode == mode::GUN_GAME { btn::MELEE | btn::FIRE } else { btn::MELEE };
+    if up && pressed & swing != 0 && p.melee == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 {
         p.melee = w.cfg.melee_secs;
         p.reload = 0.0;
         melee(w, i, p);
@@ -819,7 +826,7 @@ fn melee(w: &mut World, i: usize, p: &mut Player) {
             && w.pgen[k] == w.pview.generation[k]
         {
             w.players[i] = *p;
-            enemy::hurt_player(w, i, k, w.cfg.dm_melee_dmg, false, 20, p.x, p.z);
+            enemy::hurt_player(w, i, k, w.cfg.dm_melee_dmg, false, TORCH, p.x, p.z);
             *p = w.players[i];
         }
         return;

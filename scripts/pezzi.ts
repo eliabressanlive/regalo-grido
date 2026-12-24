@@ -22,6 +22,8 @@ export type Look = Turn & { k?: number; e?: number; f?: number; t?: boolean; o?:
 
 let seed = 20261224;
 export const rnd = (a = 0, b = 1): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return a + (seed / 4294967296) * (b - a); };
+/** Disegna `f` con un seme suo, poi riprende da dov'era. */
+export const seeded = (n: number, f: () => void): void => { const was = seed; seed = n >>> 0; f(); seed = was; };
 export const pick = <T,>(list: readonly T[]): T => list[Math.floor(rnd(0, list.length - 1e-6))]!;
 export const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
