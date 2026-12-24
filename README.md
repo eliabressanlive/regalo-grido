@@ -18,7 +18,8 @@ Per cambiare porte: `$env:PORT=8090; $env:UDP_PORT=8091; npm start`.
 
 | Tasto | Azione |
 |---|---|
-| WASD, Maiusc, Spazio, C | Muoversi, scattare, saltare, accovacciarsi (un tocco per abbassarsi, un altro per rialzarsi) |
+| WASD, Maiusc, Spazio | Muoversi, scattare, saltare |
+| Ctrl sinistro o C | Accovacciarsi; mentre si scatta, scivolare |
 | Mouse sinistro, destro | Sparare, mirare |
 | F | Riparare o rialzare un collega (tenere premuto), comprare, aprire, accendere |
 | R, V, Q o rotella | Ricaricare, colpo di torcia, cambiare arma |
@@ -31,21 +32,9 @@ La partita parte quando entra il primo giocatore. Per girare tutta la sede senza
 
 **Se cade la rete:** il gioco riprova da solo e il posto resta riservato per 60 secondi. Ricaricando la pagina basta premere «Rientra».
 
-## Energia e macchine
+## Energia
 
-L'energia si guadagna colpendo i Brinati e riparando, e si spende per tutto il resto. Si conta in Wh; da 1000 in su si legge in kWh con la virgola (1600 Wh = 1,6 kWh).
-
-Cinque macchine fisse, una per zona, vendono un potenziamento caro. Funzionano anche al buio.
-
-| Macchina | Dove | Costo | Effetto |
-|---|---|---|---|
-| Ricarica rapida | Vismondo, Ala ovest | 2,5 kWh | Ricariche in metà tempo |
-| Velocità doppia | Mensa, primo piano | 3 kWh | Camminata e scatto al doppio |
-| Salute doppia | Atrio est | 3,5 kWh | Il doppio della salute |
-| Cadenza doppia | Sales, Ala est | 4 kWh | Il doppio dei colpi al secondo |
-| Potenzia arma | Sala Clienti 2 | 5 kWh | L'arma in mano fa il doppio del danno, scintilla e torna piena di munizioni |
-
-I primi quattro restano anche dopo essere stati a terra e si perdono solo restando fuori fino all'ondata successiva. Quello dell'arma resta all'arma.
+L'energia si guadagna colpendo i Brinati e riparando, e si spende per tutto il resto. Nei file di `config/` è in Wh; a schermo, da 1000 in su, si legge in kWh con la virgola (1600 Wh = 1,6 kWh).
 
 ## Console amministratore
 
@@ -55,7 +44,7 @@ Chi non ha il codice non può fare niente: lo controlla il server, a ogni comand
 
 ## Cambiare le regole
 
-Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, energia, macchine), `armi.json`, `mappa.json`, `squadra.json`. Dopo una modifica basta riavviare con `npm start`.
+Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, energia), `armi.json`, `mappa.json`, `squadra.json`. Dopo una modifica basta riavviare con `npm start`.
 
 ## Verifiche
 
@@ -66,7 +55,10 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, ene
 | `npm run sim` | Mappa chiusa, stanze raggiungibili, pacco, lucernari, sagome e partite con bot. Per eseguirne una parte: `node scripts/prova-partite.ts 20 mappa`, `pacco`, `pressione`, `1`, `2`, `4` o `6` |
 | `npm run bench` | 32 Brinati a 1080p. Fallisce se supera i budget. Da eseguire da solo |
 | `npm run test:rete` | Predizione identica al server, messaggi rotti, chi bara |
-| `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita, pacco, console amministratore, accovacciata, macchine |
+| `npm run test:coop` | Sei client: rialzo, posto riservato, partita in attesa, fine partita, pacco, console amministratore |
+| `npm run test:deathmatch`, `npm run test:tdm` | Regole delle due modalità Deathmatch, nel core e con Chrome ed Edge |
+| `npm run test:accovacciamento` | Accovacciata e scivolata: velocità, mira, colpi, comandi, due browser |
+| `npm run test:ombre` | Ombre sui vetri e luce, misurate su immagini vere |
 | `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |
 | `npm run test:browser` | Chrome ed Edge dall'IP locale, pagina ricaricata, ripiego su WebSocket |
 | `npm run test:predizione` | Chrome ed Edge nell'atrio mentre entrano i Brinati: nessuno scarto dal server oltre 2 cm. Da eseguire da solo; `-- 12` per 12 giri |

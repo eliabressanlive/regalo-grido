@@ -37,9 +37,10 @@
     overflow: hidden;
     display: none;
   }
-  body:has(#ingresso:not([hidden]), #comandi-modale:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #console:not([hidden]), #perso:not([hidden])) #menu-scena {
+  body:has(#menu-principale:not([hidden]), #crea-stanza-modale:not([hidden]), #sala-attesa:not([hidden]), #visita-scheda:not([hidden]), #pausa:not([hidden]), #fine:not([hidden]), #console:not([hidden]), #perso:not([hidden])) #menu-scena {
     display: block;
   }
+  body:has(#menu-principale:not([hidden])) .telemetria.sx { display: none; }
 
   .menu-vignetta {
     position: absolute;
@@ -313,7 +314,7 @@
     background-position: center;
     filter: contrast(1.06) saturate(1.08);
   }
-  #ingresso .banner::before { background-image: url('/menu-testata.webp'); background-position: center 42%; }
+  #menu-principale .banner::before, #visita-scheda .banner::before { background-image: url('/menu-testata.webp'); background-position: center 42%; }
   #fine .banner { height: 142px; }
   #fine .banner::before { background-image: url('/menu-fine.webp'); background-position: center 50%; }
   .banner::after {
@@ -579,7 +580,7 @@
   a:hover { color: #ffd79a; text-decoration-color: #ffd79a; }
   :focus-visible { outline: 2px solid #ffd79a; outline-offset: 2px; }
 
-  #messaggio {
+  .avviso-errore {
     padding: 0.52rem 0.72rem;
     border-radius: 4px;
     font: 600 0.84rem/1.3 var(--mono);
@@ -588,12 +589,400 @@
     border: 1px solid rgba(255, 68, 82, 0.62);
     text-align: center;
   }
-  #messaggio:empty { display: none; }
-  #link-visita {
+  .avviso-errore:empty { display: none; }
+  .link-visita {
     text-align: center;
     font: 600 0.78rem/1.2 var(--mono);
     letter-spacing: 0.05em;
     padding-top: 0.15rem;
+  }
+
+  /* ---- Menu Laterale Intero + Pannello Brinati + Stanza Unificata ---- */
+  :root { --sidebar-w: clamp(19rem, 25vw, 22.5rem); }
+
+  #menu-principale {
+    inset: 0 auto 0 0;
+    margin: 0;
+    width: var(--sidebar-w);
+    height: 100vh;
+    max-height: none;
+    border-radius: 0;
+    border-left: 0;
+    border-bottom: 0;
+    border-right: 1px solid rgba(110, 162, 198, 0.44);
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1.35rem 1.45rem 1.35rem;
+    box-shadow:
+      20px 0 58px rgba(0, 0, 0, 0.78),
+      inset 0 1px 0 rgba(180, 228, 255, 0.2),
+      inset -1px 0 32px rgba(45, 120, 168, 0.14);
+  }
+  #menu-principale .banner {
+    flex: 0 0 auto;
+    margin: -1.35rem -1.45rem 0;
+    height: 152px;
+  }
+  #menu-principale .stato-riga { left: 0.75rem; right: 0.75rem; font-size: 0.58rem; letter-spacing: 0.08em; }
+  #menu-principale .stato-pill, #menu-principale .stato-v { white-space: nowrap; padding: 0.24rem 0.44rem; }
+  #menu-principale h1 { font-size: clamp(1.38rem, 1.95vw, 1.85rem); white-space: nowrap; }
+  #menu-principale .sottotitolo-azienda { letter-spacing: 0.14em; font-size: 0.62rem; }
+  #menu-intro { text-align: center; font-size: 0.86rem; }
+
+  .menu-voci {
+    display: grid;
+    gap: 0.58rem;
+    margin-top: 0.2rem;
+  }
+  .voce-modo {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.88rem 0.95rem;
+    text-align: left;
+    border-radius: 5px;
+    border: 1px solid rgba(110, 162, 198, 0.36);
+    border-left: 3px solid rgba(110, 162, 198, 0.45);
+    background: linear-gradient(155deg, rgba(12, 26, 40, 0.86) 0%, rgba(7, 15, 24, 0.92) 100%);
+    color: #eef6fc;
+    text-transform: none;
+    letter-spacing: 0;
+    box-shadow: none;
+    transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease, transform 120ms ease;
+  }
+  .voce-modo-testo { display: grid; gap: 0.16rem; min-width: 0; }
+  .voce-modo strong {
+    font: 800 1.04rem/1.15 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #f3f9ff;
+  }
+  .voce-modo small {
+    font: 500 0.72rem/1.25 system-ui, "Segoe UI", sans-serif;
+    color: #9dc2dc;
+  }
+  .voce-freccia {
+    flex: 0 0 auto;
+    font: 700 1.25rem/1 var(--mono);
+    color: var(--ambra);
+    opacity: 0.8;
+    transition: transform 140ms ease, opacity 140ms ease;
+  }
+  .voce-modo:not(:disabled):hover {
+    filter: none;
+    border-color: rgba(154, 214, 255, 0.68);
+    border-left-color: var(--ambra);
+    background: linear-gradient(155deg, rgba(18, 36, 54, 0.94) 0%, rgba(10, 20, 32, 0.96) 100%);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 0 16px rgba(255, 180, 84, 0.16);
+  }
+  .voce-modo:not(:disabled):hover .voce-freccia { transform: translateX(3px); opacity: 1; }
+  .voce-modo.attiva {
+    border-color: rgba(255, 180, 84, 0.76);
+    border-left: 4px solid var(--ambra);
+    background: linear-gradient(155deg, rgba(44, 30, 18, 0.78) 0%, rgba(12, 22, 34, 0.96) 100%);
+    box-shadow: 0 0 22px rgba(255, 160, 56, 0.22), inset 0 1px 0 rgba(255, 226, 176, 0.22);
+  }
+  .voce-modo.attiva strong { color: #ffe3b2; }
+  .voce-modo.attiva .voce-freccia { transform: translateX(3px); opacity: 1; }
+  .voce-modo:disabled {
+    opacity: 0.64;
+    cursor: not-allowed;
+    pointer-events: auto;
+    border-left-color: rgba(110, 146, 174, 0.25);
+    background: rgba(7, 14, 22, 0.72);
+    filter: saturate(0.7);
+  }
+  .voce-modo:disabled:hover { filter: saturate(0.7); box-shadow: none; transform: none; }
+  .voce-modo:disabled:active { transform: none; }
+  .coming-soon {
+    flex: 0 0 auto;
+    padding: 0.2rem 0.46rem;
+    border-radius: 3px;
+    font: 700 0.6rem/1 var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #9dc2dc;
+    background: rgba(12, 26, 40, 0.85);
+    border: 1px solid rgba(110, 162, 198, 0.38);
+    white-space: nowrap;
+  }
+
+  .menu-piede {
+    margin-top: auto;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(92, 144, 180, 0.24);
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .rientro-box {
+    display: grid;
+    gap: 0.48rem;
+    padding: 0.62rem 0.72rem;
+    border-radius: 5px;
+    background: rgba(88, 54, 14, 0.46);
+    border: 1px solid rgba(255, 180, 84, 0.62);
+    font-size: 0.82rem;
+    color: #ffe8c2;
+  }
+  .rientro-box button { padding: 0.46rem 0.82rem; font-size: 0.78rem; }
+
+  /* Pannello grande Brinati a destra del menu laterale */
+  #pannello-brinati {
+    inset: 3.3rem 2rem 2rem calc(var(--sidebar-w) + 2rem);
+    margin: 0 auto;
+    width: min(56rem, calc(100vw - var(--sidebar-w) - 4rem));
+    height: auto;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1.55rem 1.85rem;
+  }
+  .brinati-testa {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .brinati-testa h2 {
+    font-size: clamp(1.55rem, 2.8vw, 2rem);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f3f9ff;
+    text-shadow: 0 0 14px rgba(92, 225, 255, 0.36);
+  }
+  .brinati-testa > button { white-space: nowrap; }
+  .stanze-blocco {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.78rem 0.9rem;
+    background: rgba(4, 10, 17, 0.62);
+    border: 1px solid rgba(92, 144, 180, 0.32);
+    border-radius: 5px;
+  }
+  #pannello-brinati .stanze-blocco {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .stanze-testa {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .stanze-conteggio {
+    font: 700 0.72rem/1 var(--mono);
+    letter-spacing: 0.08em;
+    color: #9dc2dc;
+    font-variant-numeric: tabular-nums;
+  }
+  .stanze-lista {
+    display: grid;
+    align-content: start;
+    gap: 0.48rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-y: auto;
+    flex: 1 1 auto;
+  }
+  .stanze-lista:empty { display: none; }
+  .stanza-riga {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding: 0.66rem 0.85rem;
+    border-radius: 5px;
+    background: rgba(10, 22, 34, 0.82);
+    border: 1px solid rgba(92, 144, 180, 0.3);
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  .stanza-riga:hover {
+    border-color: rgba(140, 198, 238, 0.55);
+    background: rgba(14, 30, 46, 0.9);
+  }
+  .stanza-info { min-width: 0; display: grid; gap: 0.16rem; }
+  .stanza-info strong {
+    font-size: 0.98rem;
+    color: #eef6fc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stanza-info small {
+    font: 600 0.74rem/1.2 var(--mono);
+    color: #9dc2dc;
+    font-variant-numeric: tabular-nums;
+  }
+  .stanza-info small.attesa { color: var(--ciano); }
+  .stanza-info small.partita { color: #ffd089; }
+  .stanza-info small.fine { color: #ff9c9f; }
+  .stanza-riga button { flex: 0 0 auto; padding: 0.48rem 0.92rem; font-size: 0.78rem; }
+  .stanze-vuote {
+    margin: auto 0 !important;
+    text-align: center;
+    font-size: 0.92rem !important;
+    color: #8cb2cc !important;
+    padding: 2rem 0.5rem;
+  }
+
+  /* Modale conferma creazione stanza */
+  #crea-stanza-velo {
+    position: fixed;
+    inset: 0;
+    z-index: 24;
+    background: rgba(2, 6, 12, 0.72);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  #crea-stanza-modale {
+    z-index: 25;
+    width: min(28rem, calc(100vw - 2rem));
+  }
+  .crea-suggerimento {
+    font: 500 0.78rem/1.35 system-ui, "Segoe UI", sans-serif !important;
+    color: #8cb2cc !important;
+  }
+
+  .azioni-secondarie {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  /* Schermata stanza unificata (profilo giocatore + squadra in sala d'attesa) */
+  #sala-attesa {
+    width: min(52rem, calc(100vw - 2rem));
+    gap: 0.85rem;
+  }
+  .stanza-testa {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .stanza-testa .pausa-testa { padding-bottom: 0; min-width: 0; }
+  .stanza-testa h2 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stanza-griglia {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 1rem;
+    align-items: stretch;
+  }
+  .profilo-colonna {
+    display: grid;
+    gap: 0.72rem;
+    align-content: start;
+  }
+  .squadra-colonna {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .squadra-colonna .stanze-blocco {
+    flex: 1 1 auto;
+  }
+  .attesa-squadra {
+    display: grid;
+    align-content: start;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 15.5rem;
+    overflow-y: auto;
+  }
+  .attesa-squadra:empty { display: none; }
+  .attesa-giocatore {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.46rem 0.6rem;
+    border-radius: 4px;
+    background: rgba(10, 22, 34, 0.82);
+    border: 1px solid rgba(92, 144, 180, 0.28);
+  }
+  .attesa-giocatore-sx {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+  .attesa-dot {
+    flex: 0 0 0.62rem;
+    width: 0.62rem;
+    height: 0.62rem;
+    border-radius: 50%;
+    background: var(--colore, #ffb454);
+    box-shadow: 0 0 7px var(--colore, #ffb454);
+  }
+  .attesa-giocatore-sx div { min-width: 0; display: grid; gap: 0.08rem; }
+  .attesa-giocatore strong {
+    font-size: 0.88rem;
+    color: #eef6fc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .attesa-giocatore small {
+    font: 600 0.68rem/1.15 var(--mono);
+    color: #9dc2dc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .host-pill {
+    flex: 0 0 auto;
+    padding: 0.18rem 0.46rem;
+    border-radius: 3px;
+    font: 700 0.64rem/1 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #ffe3b2;
+    background: rgba(145, 76, 18, 0.58);
+    border: 1px solid rgba(255, 180, 84, 0.65);
+  }
+  .attesa-nota {
+    margin-top: auto !important;
+    text-align: center;
+    font: 600 0.76rem/1.38 var(--mono);
+    color: #a8cbe6 !important;
+    padding-top: 0.55rem;
+  }
+  .stanza-azioni {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+  .stanza-azioni > button:not(.btn-secondario) { flex: 1 1 14rem; }
+
+  #visita-scheda { width: min(29rem, calc(100vw - 2rem)); }
+  #visita-scheda p { text-align: center; }
+
+  @media (max-width: 780px) {
+    #menu-principale { width: min(19rem, 86vw); }
+    #pannello-brinati {
+      inset: 1rem;
+      width: auto;
+      z-index: 22;
+    }
+    .stanza-griglia { grid-template-columns: 1fr; }
   }
 
   /* ---- Menu Pausa ---- */
@@ -855,29 +1244,244 @@
   }
   .io td:first-child { box-shadow: inset 3px 0 0 var(--ambra); }
 
-  /* Nascondi gli elementi dell'HUD dietro il riepilogo finale */
+  /* Nascondi gli elementi dell'HUD dietro il riepilogo finale o il filmato killcam */
   body:has(#fine:not([hidden])) #gioco > :not(#perso) { opacity: 0; }
+  body:has(#killcam:not([hidden])) #gioco > :not(#ottica):not(#centro):not(#segno):not(#perso) { opacity: 0; }
+  body:has(#killcam:not([hidden])) #centro { opacity: 0; }
 
   /* ---- HUD in partita (invariato) ---- */
   #gioco { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000c; }
   #gelo { position: absolute; inset: 0; opacity: var(--gelo, 0); background: radial-gradient(ellipse at center, transparent 42%, #bfe4ff59 78%, #e6f5ffcc 100%); }
-  /* Inizio ondata: solo il numero, sopra la brina e il sangue disegnati nella scena. */
-  #passaggio { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
-  #passaggio b { font-size: min(52vh, 34vw); font-weight: 900; line-height: 1; letter-spacing: -.04em; padding: 0 .08em; font-variant-numeric: tabular-nums; text-shadow: none; color: transparent;
-    background: linear-gradient(180deg, #fafdff 12%, #b4dcf7 40%, #d3203a 58%, #6d0413 88%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0 .05em #2a0008) drop-shadow(0 0 .16em #ff1f3a88); animation: passaggio 3.1s both; }
-  @keyframes passaggio {
-    0% { opacity: 0; transform: scale(2.6); }
-    4% { opacity: .92; transform: scale(.92); }
-    8% { transform: scale(1.04) rotate(-1.2deg); }
-    12% { opacity: .86; transform: scale(1); }
-    55% { opacity: .7; transform: scale(1.02); }
-    100% { opacity: 0; transform: scale(1.07); }
-  }
-  @keyframes passaggio-quieto { 0%, 100% { opacity: 0; } 20%, 60% { opacity: .75; } }
   /* L'ondata è una casella del calendario dell'avvento. */
   #ondata { position: absolute; left: 1.5rem; bottom: 1.5rem; min-width: 4.2rem; padding: .35rem .7rem .45rem; text-align: center; font-size: 2.4rem; font-weight: 700; line-height: 1.1;
     color: #ffe3b8; background: #7a231cd9; border: 2px dashed #ffe3b88c; border-radius: 3px; }
   #ondata small { display: block; font-size: .72rem; font-weight: 500; }
+  #ondata.ondata-lampo {
+    animation: ondata-badge-scare 0.7s ease-out;
+  }
+  @keyframes ondata-badge-scare {
+    0% { transform: scale(1.32); background: #c40e1cf0; border-color: #ff6a74; box-shadow: 0 0 28px rgba(255, 20, 36, 0.9); }
+    35% { transform: scale(0.95) rotate(-2deg); }
+    100% { transform: scale(1); background: #7a231cd9; border-color: #ffe3b88c; box-shadow: none; }
+  }
+
+  /* ---- Jumpscare horror a tutto schermo trasparente tra le ondate (Brinati) ---- */
+  #ondata-scare {
+    --scare-dur: 1.85s;
+    position: fixed;
+    inset: 0;
+    z-index: 12;
+    pointer-events: none;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    contain: layout style;
+  }
+  #ondata-scare .scare-flash {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 46% 42% at 50% 50%, rgba(165, 8, 18, 0.16) 0%, rgba(145, 6, 16, 0.56) 62%, rgba(10, 0, 2, 0.88) 100%);
+    opacity: 0;
+    will-change: opacity;
+  }
+  #ondata-scare .scare-vignetta {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 58% 54% at 50% 50%, transparent 0%, rgba(68, 2, 8, 0.18) 58%, rgba(116, 6, 15, 0.56) 84%, rgba(14, 0, 2, 0.86) 100%),
+      linear-gradient(to bottom, rgba(112, 4, 14, 0.42) 0%, transparent 22%, transparent 78%, rgba(92, 4, 12, 0.48) 100%);
+    opacity: 0;
+    will-change: opacity;
+  }
+  #ondata-scare .scare-sangue-bordi {
+    position: absolute;
+    inset: -2%;
+    width: 104%;
+    height: 104%;
+    opacity: 0;
+    transform-origin: center;
+    filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.72));
+    will-change: transform, opacity;
+  }
+  #ondata-scare .scare-centro {
+    position: relative;
+    display: grid;
+    place-items: center;
+    justify-items: center;
+    text-align: center;
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+  #ondata-scare .scare-macchia {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: clamp(19rem, 52vmin, 35rem);
+    height: auto;
+    transform: translate(-50%, -48%);
+    opacity: 0.72;
+    filter: drop-shadow(0 0 18px rgba(130, 4, 14, 0.75));
+    will-change: transform, opacity;
+  }
+  #ondata-scare .scare-etichetta {
+    position: relative;
+    z-index: 2;
+    margin-bottom: -0.35rem;
+    font: 900 clamp(1.05rem, 2.8vmin, 1.85rem)/1 Georgia, "Times New Roman", serif;
+    letter-spacing: 0.46em;
+    padding-left: 0.46em;
+    text-transform: uppercase;
+    color: #f6d5d5;
+    text-shadow:
+      0 2px 0 #260105,
+      0 0 14px rgba(255, 22, 38, 0.92),
+      0 0 32px rgba(138, 4, 16, 0.85),
+      0 6px 18px #000;
+  }
+  #ondata-scare .scare-num-wrap {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+  }
+  #ondata-scare .scare-num {
+    position: relative;
+    display: inline-block;
+    font: 900 clamp(7.2rem, 23vmin, 15rem)/0.86 Georgia, "Times New Roman", serif;
+    letter-spacing: -0.02em;
+    font-variant-numeric: lining-nums;
+    background: linear-gradient(180deg, #ff4b55 0%, #d40f1e 34%, #82050f 70%, #3a0106 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 2px rgba(28, 1, 4, 0.85);
+    filter:
+      drop-shadow(0 4px 0 #1c0003)
+      drop-shadow(0 0 18px rgba(220, 10, 26, 0.88))
+      drop-shadow(0 0 42px rgba(110, 0, 10, 0.85))
+      drop-shadow(0 12px 26px rgba(0, 0, 0, 0.92));
+    will-change: transform, filter;
+  }
+  #ondata-scare .scare-num::before,
+  #ondata-scare .scare-num::after {
+    content: attr(data-n);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+  }
+  #ondata-scare .scare-num::before {
+    color: rgba(255, 42, 58, 0.92);
+    text-shadow: -4px 0 10px rgba(255, 20, 36, 0.95);
+    clip-path: inset(12% 0 54% 0);
+  }
+  #ondata-scare .scare-num::after {
+    color: rgba(240, 224, 224, 0.85);
+    text-shadow: 5px 0 12px rgba(190, 8, 22, 0.95);
+    clip-path: inset(56% 0 10% 0);
+  }
+  #ondata-scare .scare-gocce {
+    position: relative;
+    width: clamp(9rem, 25vmin, 16rem);
+    height: auto;
+    margin-top: -1.1rem;
+    overflow: visible;
+    transform-origin: top center;
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.75));
+    will-change: transform, opacity;
+  }
+
+  #ondata-scare.attivo .scare-flash { animation: scare-flash var(--scare-dur) linear forwards; }
+  #ondata-scare.attivo .scare-vignetta { animation: scare-vignetta var(--scare-dur) ease-out forwards; }
+  #ondata-scare.attivo .scare-sangue-bordi { animation: scare-bordi var(--scare-dur) cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  #ondata-scare.attivo .scare-centro { animation: scare-centro var(--scare-dur) cubic-bezier(0.14, 0.95, 0.28, 1) forwards; }
+  #ondata-scare.attivo .scare-macchia { animation: scare-macchia var(--scare-dur) ease-out forwards; }
+  #ondata-scare.attivo .scare-num { animation: scare-tremore var(--scare-dur) linear forwards; }
+  #ondata-scare.attivo .scare-num::before { animation: scare-glitch-a var(--scare-dur) steps(1, end) forwards; }
+  #ondata-scare.attivo .scare-num::after { animation: scare-glitch-b var(--scare-dur) steps(1, end) forwards; }
+  #ondata-scare.attivo .scare-gocce { animation: scare-gocce var(--scare-dur) cubic-bezier(0.22, 0.85, 0.36, 1) forwards; }
+
+  @keyframes scare-flash {
+    0% { opacity: 0.92; }
+    4% { opacity: 0.12; }
+    8% { opacity: 0.68; }
+    14% { opacity: 0; }
+    24% { opacity: 0.24; }
+    29% { opacity: 0; }
+    56% { opacity: 0.16; }
+    61% { opacity: 0; }
+    100% { opacity: 0; }
+  }
+  @keyframes scare-vignetta {
+    0% { opacity: 0; }
+    5% { opacity: 1; }
+    22% { opacity: 0.88; }
+    68% { opacity: 0.72; }
+    100% { opacity: 0; }
+  }
+  @keyframes scare-bordi {
+    0% { opacity: 0; transform: scale(1.16) translateY(-10px); }
+    5% { opacity: 0.95; transform: scale(1.01) translateY(0); }
+    16% { opacity: 0.88; transform: scale(1) translateY(3px); }
+    70% { opacity: 0.74; transform: scale(1.005) translateY(16px); }
+    100% { opacity: 0; transform: scale(1.02) translateY(28px); }
+  }
+  @keyframes scare-centro {
+    0% { opacity: 0; transform: scale(2.45) rotate(-3deg); }
+    5% { opacity: 1; transform: scale(0.95) rotate(1.4deg); }
+    10% { opacity: 1; transform: scale(1.04) rotate(-0.8deg); }
+    16% { opacity: 1; transform: scale(1) rotate(0deg); }
+    72% { opacity: 0.96; transform: scale(1.06) rotate(0.3deg); }
+    86% { opacity: 0.58; transform: scale(1.14) skewX(-3deg); }
+    100% { opacity: 0; transform: scale(1.24) skewX(5deg); }
+  }
+  @keyframes scare-macchia {
+    0% { opacity: 0; transform: translate(-50%, -48%) scale(0.55) rotate(-8deg); }
+    6% { opacity: 0.84; transform: translate(-50%, -48%) scale(1.08) rotate(2deg); }
+    72% { opacity: 0.64; transform: translate(-50%, -44%) scale(1.14) rotate(3deg); }
+    100% { opacity: 0; transform: translate(-50%, -40%) scale(1.2) rotate(4deg); }
+  }
+  @keyframes scare-tremore {
+    0% { transform: translate(0, 0) skewX(0deg); }
+    4% { transform: translate(-11px, 6px) skewX(-6deg); }
+    8% { transform: translate(9px, -7px) skewX(5deg); }
+    12% { transform: translate(-7px, -4px) skewX(-3deg); }
+    16% { transform: translate(6px, 5px) skewX(2deg); }
+    21% { transform: translate(-4px, 2px) skewX(-1.5deg); }
+    26% { transform: translate(3px, -2px) skewX(0deg); }
+    34% { transform: translate(-1px, 1px); }
+    52% { transform: translate(0, 0); }
+    55% { transform: translate(9px, -3px) skewX(7deg); }
+    58% { transform: translate(-7px, 2px) skewX(-5deg); }
+    61% { transform: translate(0, 0) skewX(0deg); }
+    78% { transform: translate(-2px, 1px); }
+    82% { transform: translate(6px, -2px) skewX(-6deg); }
+    85% { transform: translate(0, 0) skewX(0deg); }
+    100% { transform: translate(0, 4px); }
+  }
+  @keyframes scare-glitch-a {
+    0%, 3%, 15%, 23%, 29%, 54%, 60%, 80%, 86%, 100% { opacity: 0; transform: translate(0, 0); }
+    4%, 10% { opacity: 0.95; transform: translate(-14px, -3px) skewX(-10deg); }
+    8% { opacity: 0.85; transform: translate(11px, 2px) skewX(6deg); }
+    24% { opacity: 0.8; transform: translate(-9px, 1px) skewX(-8deg); }
+    55% { opacity: 0.9; transform: translate(13px, -2px) skewX(11deg); }
+    81% { opacity: 0.78; transform: translate(-12px, 2px) skewX(-9deg); }
+  }
+  @keyframes scare-glitch-b {
+    0%, 5%, 17%, 25%, 30%, 56%, 61%, 82%, 87%, 100% { opacity: 0; transform: translate(0, 0); }
+    6%, 12% { opacity: 0.88; transform: translate(15px, 3px) skewX(9deg); }
+    10% { opacity: 0.75; transform: translate(-10px, -2px) skewX(-7deg); }
+    26% { opacity: 0.72; transform: translate(10px, -1px) skewX(7deg); }
+    57% { opacity: 0.85; transform: translate(-14px, 3px) skewX(-10deg); }
+    83% { opacity: 0.72; transform: translate(12px, -2px) skewX(8deg); }
+  }
+  @keyframes scare-gocce {
+    0% { opacity: 0; transform: scaleY(0.12) translateY(-10px); }
+    8% { opacity: 0.92; transform: scaleY(0.45) translateY(0); }
+    72% { opacity: 0.9; transform: scaleY(1.12) translateY(14px); }
+    100% { opacity: 0; transform: scaleY(1.28) translateY(28px); }
+  }
   #stanza { position: absolute; left: 1.5rem; bottom: 7.6rem; color: #cfdeea; }
   #arma { position: absolute; right: 1.5rem; bottom: 1.4rem; text-align: right; font-variant-numeric: tabular-nums; }
   #colpi { font-size: 2.6rem; font-weight: 700; line-height: 1; } #riserva { color: var(--brina); font-size: 1.2rem; margin-left: .3rem; }
@@ -887,14 +1491,27 @@
   #granate i.cuoce { animation: corto .35s linear infinite; }
   #miccia { position: absolute; left: 50%; top: calc(50% + 28px); width: 72px; height: 4px; margin-left: -36px; background: #0009; border-radius: 2px; overflow: hidden; }
   #miccia i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff3b30, #ffb454); transform-origin: left; transform: scaleX(var(--miccia, 1)); }
+  #calore { position: absolute; left: 50%; top: calc(50% + 34px); width: 118px; margin-left: -59px; text-align: center; }
+  #calore-testo { display: block; font: 700 0.68rem/1.1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: #ffd9a8; margin-bottom: 3px; }
+  #calore b { display: block; width: 100%; height: 5px; background: #000a; border: 1px solid #ffffff26; border-radius: 3px; overflow: hidden; }
+  #calore i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ffd468 0%, #ff8228 65%, #ff2b3a 100%); transform-origin: left; transform: scaleX(var(--calore, 0)); }
+  #calore.caldo b { border-color: #ff8228aa; box-shadow: 0 0 8px #ff5c2880; }
+  #calore.blocco #calore-testo { color: #ff6a60; animation: corto .4s linear infinite; }
+  #calore.blocco b { border-color: #ff3b30cc; box-shadow: 0 0 10px #ff2b3a99; }
+  #calore.blocco i { background: #ff3338; }
   #kwh { font-size: 1.35rem; font-weight: 600; color: #ffd79a; }
   #guadagni { position: absolute; right: 9rem; bottom: 6.4rem; margin: 0; padding: 0; list-style: none; text-align: right; color: #ffd79a; font-weight: 600; }
   #guadagni li { animation: sale .8s ease-out forwards; } @keyframes sale { to { transform: translateY(-1.6rem); opacity: 0; } }
-  #badge { font-size: .85rem; color: #bfe3c9; } #badge:empty { display: none; }
-  #macchine { display: flex; gap: .3rem; justify-content: flex-end; margin-bottom: .2rem; } #macchine:empty { display: none; }
-  #macchine span { padding: .08rem .42rem; font-size: .74rem; font-weight: 600; color: #fff; background: #0c1824cc; border-bottom: 3px solid var(--luce); border-radius: 3px; }
-  #nome-arma.potenziata { background: linear-gradient(90deg, #ffd87a, #ff9ad8, #a9a0ff, #7fe9ff, #ffd87a) 0 / 300% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 1px 2px #000); animation: scintilla 5s linear infinite; }
-  @keyframes scintilla { to { background-position: 300% 0; } }
+  #badge { display: flex; justify-content: flex-end; gap: .35rem; flex-wrap: wrap; margin-bottom: .22rem; font-size: .78rem; } #badge:empty { display: none; }
+  .badge-chip {
+    display: inline-flex; align-items: center; gap: .32rem;
+    padding: .12rem .48rem; border-radius: 3px; font-weight: 700; letter-spacing: .03em;
+    color: #f6fbff; background: #0c1824cc; border: 1px solid var(--bc, #bfe3c9);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--bc, #bfe3c9) 40%, transparent);
+    text-shadow: 0 1px 3px #000;
+  }
+  .badge-chip::before { content: ""; width: .48rem; height: .48rem; border-radius: 50%; background: var(--bc, #bfe3c9); box-shadow: 0 0 6px var(--bc, #bfe3c9); }
+  #nome-arma.potenziata { color: #ffe57a; text-shadow: 0 0 12px #38e8ffcc, 0 1px 4px #000; font-weight: 700; letter-spacing: .04em; }
   #batteria { position: absolute; left: 1.5rem; bottom: 9.4rem; padding: .1rem .5rem; font-size: .9rem; color: #0f1a12; background: #8fdba6; border-radius: 3px; text-shadow: none; } #batteria.tempesta { background: var(--ambra); }
   #fiato { position: absolute; right: 1.5rem; bottom: 1rem; width: 8rem; height: 3px; background: #ffffff26; } #fiato i { display: block; height: 100%; width: 100%; background: #cfe6f7; transform-origin: right; transform: scaleX(var(--fiato, 1)); }
   #centro { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: var(--mirino, 1); }
@@ -938,14 +1555,340 @@
   .bonus-pill.morte { background: rgba(128, 16, 26, 0.86); border-color: #ff6b72; box-shadow: 0 0 18px rgba(255, 42, 58, 0.45); }
   .bonus-pill.doppi { background: rgba(122, 82, 12, 0.86); border-color: #ffd85e; box-shadow: 0 0 18px rgba(255, 204, 64, 0.45); }
   .bonus-pill.lampeggia { animation: badge-pulse 0.6s ease-in-out infinite; }
-  #squadra { position: absolute; top: 1rem; right: 1rem; margin: 0; padding: 0; list-style: none; text-align: right; }
-  #squadra li::after { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-left: .5rem; background: var(--colore); }
-  #squadra small { color: #ffb0a4; margin-left: .4rem; } #squadra small:empty { display: none; }
+  #pausa-squadra {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.32rem;
+    max-height: 9.5rem;
+    overflow-y: auto;
+  }
+  #pausa-squadra .attesa-giocatore { padding: 0.32rem 0.48rem; gap: 0.4rem; }
+  #pausa-squadra .attesa-giocatore strong { font-size: 0.80rem; }
+  #pausa-squadra .attesa-giocatore small { font-size: 0.64rem; }
+  .stato-giocatore {
+    flex: 0 0 auto;
+    padding: 0.16rem 0.44rem;
+    border-radius: 3px;
+    font: 700 0.64rem/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #ffd0cc;
+    background: rgba(128, 22, 30, 0.62);
+    border: 1px solid rgba(255, 90, 98, 0.55);
+  }
+  .stato-giocatore:empty { display: none; }
   #terra { position: absolute; inset: auto 0 22%; margin: auto; width: 20rem; padding: .6rem .9rem .8rem; text-align: center; background: #0c1824cc; border-radius: 4px; }
   #terra strong { display: block; font-size: 1.15rem; } #terra span { color: var(--brina); }
   #terra i { position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: #ff6a55; transform-origin: left; transform: scaleX(var(--resta, 1)); } #terra.aiuto i { background: #7fd9a2; }
   .soccorso { position: absolute; left: 0; top: 0; width: max-content; padding: .15rem .5rem; font-weight: 600; color: #fff; background: #a32c22e0; border: 2px solid #ffd9d2; border-radius: 3px; will-change: transform; }
   .soccorso::before { content: "+"; margin-right: .35rem; font-weight: 800; }
+
+  /* ---- HUD Deathmatch: timer, classifica live, kill feed, respawn ---- */
+  #dm-timer {
+    position: absolute;
+    left: 50%;
+    top: 1rem;
+    transform: translateX(-50%);
+    padding: 0.32rem 1.05rem;
+    border-radius: 5px;
+    font: 800 1.48rem/1.1 var(--mono);
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+    color: #f3f9ff;
+    background: rgba(6, 14, 24, 0.82);
+    border: 1px solid rgba(110, 174, 218, 0.48);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+  #dm-timer.poco { color: #ffd089; border-color: rgba(255, 180, 84, 0.72); }
+  #dm-timer.urgente {
+    color: #ffd5d8;
+    background: rgba(108, 12, 20, 0.88);
+    border-color: rgba(255, 68, 82, 0.85);
+    box-shadow: 0 0 22px rgba(255, 28, 42, 0.45);
+    animation: badge-pulse 0.8s ease-in-out infinite;
+  }
+
+  #dm-classifica {
+    position: absolute;
+    right: 1.25rem;
+    top: 1rem;
+    width: min(14.5rem, 36vw);
+    margin: 0;
+    padding: 0.42rem 0.55rem;
+    list-style: none;
+    display: grid;
+    gap: 0.22rem;
+    border-radius: 5px;
+    background: rgba(6, 14, 24, 0.72);
+    border: 1px solid rgba(92, 144, 180, 0.34);
+    font: 600 0.78rem/1.25 system-ui, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  #dm-classifica li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.16rem 0.34rem;
+    border-radius: 3px;
+    color: #cfe0ec;
+  }
+  #dm-classifica li.io {
+    color: #ffe3b2;
+    background: rgba(255, 168, 64, 0.18);
+    box-shadow: inset 2px 0 0 var(--ambra);
+    font-weight: 700;
+  }
+  #dm-classifica .dm-sx { display: flex; align-items: center; gap: 0.36rem; min-width: 0; }
+  #dm-classifica .dm-pos { width: 1.1rem; font: 700 0.72rem/1 var(--mono); color: #8cb2cc; }
+  #dm-classifica li.io .dm-pos { color: #ffd089; }
+  #dm-classifica .dm-nome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dm-classifica .dm-pt { flex: 0 0 auto; font: 800 0.8rem/1 var(--mono); color: #ffd79a; }
+
+  #tdm-barra {
+    position: absolute;
+    left: 50%;
+    top: 0.9rem;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.24rem 0.52rem;
+    border-radius: 7px;
+    background: rgba(6, 14, 24, 0.82);
+    border: 1px solid rgba(114, 166, 206, 0.36);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  }
+  #tdm-barra[hidden] { display: none; }
+  .tdm-sc {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.2rem 0.58rem;
+    border-radius: 5px;
+    font: 700 0.72rem/1 var(--mono);
+    letter-spacing: 0.08em;
+    border: 1px solid transparent;
+  }
+  .tdm-sc strong { font: 800 1.28rem/1 var(--mono); letter-spacing: 0; }
+  .tdm-sc.rossa { color: #ffbcc2; background: rgba(232, 72, 85, 0.22); border-color: rgba(232, 72, 85, 0.48); }
+  .tdm-sc.rossa strong { color: #ff7a84; }
+  .tdm-sc.blu { color: #bce0ff; background: rgba(59, 158, 255, 0.22); border-color: rgba(59, 158, 255, 0.48); }
+  .tdm-sc.blu strong { color: #7ac4ff; }
+  .tdm-sc.mia { box-shadow: 0 0 0 2px rgba(255, 226, 158, 0.72); }
+  #tdm-timer-val {
+    min-width: 3.4rem;
+    text-align: center;
+    font: 800 1.15rem/1 var(--mono);
+    letter-spacing: 0.06em;
+    color: #f4f8fc;
+  }
+  #tdm-timer-val.poco { color: #ffd07a; }
+  #tdm-timer-val.urgente { color: #ff5864; }
+
+  .tdm-scelta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    margin-bottom: 0.55rem;
+  }
+  .tdm-scelta[hidden] { display: none; }
+  .tdm-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.52rem 0.72rem;
+    border-radius: 6px;
+    font: 700 0.84rem/1.1 system-ui, "Segoe UI", sans-serif;
+    cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(8, 16, 28, 0.72);
+    color: #d7e6f2;
+    transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  }
+  .tdm-btn span { font: 700 0.76rem/1 var(--mono); opacity: 0.85; }
+  .tdm-btn.rossa { border-color: rgba(232, 72, 85, 0.46); }
+  .tdm-btn.rossa:hover:not(:disabled), .tdm-btn.rossa.attiva { background: rgba(232, 72, 85, 0.28); border-color: #ff6c78; color: #fff; box-shadow: 0 0 0 1px rgba(255, 108, 120, 0.55); }
+  .tdm-btn.blu { border-color: rgba(59, 158, 255, 0.46); }
+  .tdm-btn.blu:hover:not(:disabled), .tdm-btn.blu.attiva { background: rgba(59, 158, 255, 0.28); border-color: #6ab9ff; color: #fff; box-shadow: 0 0 0 1px rgba(106, 185, 255, 0.55); }
+  .tdm-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .tdm-gruppo-titolo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.22rem 0.48rem;
+    margin-top: 0.35rem;
+    border-radius: 4px;
+    font: 700 0.72rem/1.1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    border-left: 3px solid var(--tc, #ffb454);
+    background: rgba(255, 255, 255, 0.05);
+    color: #d8e8f4;
+  }
+  .tdm-gruppo-titolo:first-child { margin-top: 0; }
+  .tdm-pill {
+    display: inline-block;
+    padding: 0.12rem 0.42rem;
+    border-radius: 3px;
+    font: 700 0.72rem/1.15 var(--mono);
+    text-transform: uppercase;
+    color: #fff;
+    background: color-mix(in srgb, var(--tc, #ffb454) 34%, rgba(8, 16, 26, 0.9));
+    border: 1px solid var(--tc, #ffb454);
+  }
+
+  #dm-feed {
+    position: absolute;
+    left: 1.25rem;
+    top: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.28rem;
+    max-width: min(24rem, 48vw);
+  }
+  #dm-feed li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    width: fit-content;
+    padding: 0.22rem 0.56rem;
+    border-radius: 4px;
+    background: rgba(6, 14, 24, 0.78);
+    border: 1px solid rgba(92, 144, 180, 0.32);
+    font: 600 0.78rem/1.2 system-ui, "Segoe UI", sans-serif;
+    color: #d9e9f5;
+    animation: feed-in 4.6s ease-out forwards;
+  }
+  #dm-feed li.io { border-color: rgba(255, 180, 84, 0.65); background: rgba(44, 24, 12, 0.82); }
+  #dm-feed .kf-arma {
+    padding: 0.08rem 0.34rem;
+    border-radius: 3px;
+    font: 700 0.66rem/1.15 var(--mono);
+    text-transform: uppercase;
+    color: #ffd089;
+    background: rgba(255, 180, 84, 0.14);
+  }
+  #dm-feed .kf-testa { color: #ff6a55; font-weight: 800; }
+  @keyframes feed-in {
+    0% { opacity: 0; transform: translateX(-10px); }
+    8% { opacity: 1; transform: translateX(0); }
+    82% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+
+  #dm-respawn {
+    position: absolute;
+    inset: auto 0 20%;
+    margin: auto;
+    width: min(22rem, calc(100vw - 2rem));
+    padding: 0.72rem 1rem 0.95rem;
+    text-align: center;
+    background: rgba(10, 16, 26, 0.86);
+    border: 1px solid rgba(255, 76, 88, 0.56);
+    border-radius: 6px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  }
+  #dm-respawn strong { display: block; font-size: 1.15rem; color: #ffe3e5; }
+  #dm-respawn span { display: block; margin-top: 0.18rem; font: 600 0.8rem/1.3 var(--mono); color: #9dc2dc; }
+  #dm-respawn i {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 4px;
+    width: 100%;
+    background: linear-gradient(90deg, #ff3b4a, #ffb454);
+    transform-origin: left;
+    transform: scaleX(var(--respawn, 1));
+  }
+
+  /* ---- Filmato Ultima Uccisione (Slow Motion Final Killcam) ---- */
+  #killcam {
+    position: fixed;
+    inset: 0;
+    z-index: 18;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .kc-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.95rem 1.8rem;
+    background: linear-gradient(to bottom, rgba(3, 6, 12, 0.92), rgba(3, 6, 12, 0.72));
+    border-bottom: 1px solid rgba(255, 64, 76, 0.45);
+    backdrop-filter: blur(4px);
+  }
+  .kc-bar.bottom {
+    background: linear-gradient(to top, rgba(3, 6, 12, 0.95), rgba(3, 6, 12, 0.74));
+    border-bottom: 0;
+    border-top: 1px solid rgba(110, 174, 218, 0.35);
+    padding-bottom: 1.15rem;
+  }
+  .kc-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    font: 800 0.84rem/1 var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #ffe3e5;
+    text-shadow: 0 0 14px rgba(255, 36, 52, 0.55);
+  }
+  .kc-speed {
+    padding: 0.28rem 0.62rem;
+    border-radius: 4px;
+    font: 800 0.82rem/1 var(--mono);
+    letter-spacing: 0.08em;
+    color: #ffe3b2;
+    background: rgba(145, 76, 18, 0.52);
+    border: 1px solid rgba(255, 180, 84, 0.62);
+    font-variant-numeric: tabular-nums;
+  }
+  .kc-info { display: grid; gap: 0.18rem; min-width: 0; }
+  #kc-titolo {
+    font-size: clamp(1.1rem, 2.4vw, 1.45rem);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #fff4df;
+    text-shadow: 0 2px 10px #000;
+  }
+  #kc-dettaglio {
+    font: 600 0.78rem/1.2 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #9fd4f5;
+  }
+  .kc-azioni { pointer-events: auto; }
+  .kc-progresso {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .kc-progresso i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, #ff3444, #ffb454, #5ce1ff);
+    transform-origin: left;
+    transform: scaleX(var(--kc-p, 0));
+  }
+  #fine.dm .badge-blackout {
+    color: #ffe7bf;
+    background: rgba(112, 62, 12, 0.86);
+    border-color: rgba(255, 180, 84, 0.72);
+    box-shadow: 0 0 16px rgba(255, 168, 56, 0.36);
+  }
+  .fine-azioni { display: grid; gap: 0.5rem; }
 
   /* ---- Overlay connessione persa (nessun figlio HTML dentro #perso!) ---- */
   #perso {
@@ -1008,13 +1951,22 @@
   #misure { position: absolute; top: 1rem; left: 1rem; margin: 0; padding: .6rem .8rem; background: #000a; font: 12px/1.5 ui-monospace, Consolas, monospace; }
 
   @media (prefers-reduced-motion: reduce) {
-    #allarme-luce, .led-rosso, .led-ambra, .sagoma, .lucina-petto, .bulb, #cenere i, h1, .arco-linea, .emblema-anello, #perso::before, #perso::after {
+    #allarme-luce, .led-rosso, .led-ambra, .sagoma, .lucina-petto, .bulb, #cenere i, h1, .arco-linea, .emblema-anello, #perso::before, #perso::after, #ondata.ondata-lampo {
       animation: none !important;
     }
     #cenere { display: none; }
-    #passaggio b { animation-name: passaggio-quieto; }
     #allarme-luce { opacity: 0.42; }
     #guadagni li { animation-timing-function: steps(1, end); }
+    #ondata-scare.attivo .scare-flash,
+    #ondata-scare.attivo .scare-num::before,
+    #ondata-scare.attivo .scare-num::after { animation: none !important; opacity: 0 !important; }
+    #ondata-scare.attivo .scare-num,
+    #ondata-scare.attivo .scare-macchia,
+    #ondata-scare.attivo .scare-sangue-bordi,
+    #ondata-scare.attivo .scare-gocce { animation: none !important; opacity: 0.85; transform: none; }
+    #ondata-scare.attivo .scare-macchia { transform: translate(-50%, -48%); }
+    #ondata-scare.attivo .scare-centro,
+    #ondata-scare.attivo .scare-vignetta { animation: scare-vignetta 1.6s ease-in-out forwards !important; }
   }
 </style>
 </head>
@@ -1089,29 +2041,139 @@
 
 <div id="gioco" hidden>
   <div id="gelo"></div>
-  <div id="passaggio" role="status"></div>
-  <div id="ondata"><small>ondata</small><span id="numero">–</span></div>
+  <div id="ondata-scare" aria-hidden="true" hidden>
+    <div class="scare-flash"></div>
+    <div class="scare-vignetta"></div>
+    <svg class="scare-sangue-bordi" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="sangue-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#3c0207" stop-opacity="0.96"/>
+          <stop offset="55%" stop-color="#8e0814" stop-opacity="0.9"/>
+          <stop offset="100%" stop-color="#b80d1c" stop-opacity="0.72"/>
+        </linearGradient>
+      </defs>
+      <!-- Schizzi e colature dall'alto -->
+      <path d="M-10 -10 H430 C395 44 352 24 338 86 C332 118 310 118 306 76 C300 32 252 40 236 132 C228 184 202 184 198 124 C192 60 144 68 126 196 C116 266 84 268 78 182 C72 110 34 118 -10 165 Z" fill="url(#sangue-g)"/>
+      <path d="M1480 -10 H1930 V220 C1884 176 1846 154 1834 252 C1824 326 1790 322 1784 226 C1778 134 1724 118 1702 184 C1688 228 1662 218 1658 148 C1652 68 1592 64 1564 112 C1546 144 1524 134 1522 72 C1518 28 1498 12 1480 -10 Z" fill="url(#sangue-g)"/>
+      <path d="M740 -10 H1180 C1148 36 1112 22 1098 92 C1092 126 1072 122 1068 74 C1062 26 1004 20 982 144 C972 204 948 202 942 126 C936 44 876 34 854 88 C842 118 820 110 816 58 C812 18 776 16 740 -10 Z" fill="url(#sangue-g)" opacity="0.82"/>
+      <!-- Schizzi agli angoli inferiori -->
+      <path d="M-10 1090 V840 C44 878 86 922 146 958 C184 980 242 972 288 1010 C328 1044 374 1062 420 1090 Z" fill="#5e040c" opacity="0.88"/>
+      <path d="M1930 1090 V812 C1864 858 1826 914 1756 952 C1704 980 1648 978 1592 1024 C1556 1054 1518 1068 1474 1090 Z" fill="#5e040c" opacity="0.88"/>
+      <!-- Gocce e schizzi sparsi sui lati -->
+      <g fill="#9e0a16" opacity="0.86">
+        <ellipse cx="142" cy="318" rx="18" ry="26" transform="rotate(-14 142 318)"/>
+        <circle cx="96" cy="382" r="9"/>
+        <circle cx="212" cy="242" r="11"/>
+        <ellipse cx="288" cy="176" rx="8" ry="15" transform="rotate(12 288 176)"/>
+        <circle cx="172" cy="442" r="6"/>
+        <ellipse cx="1772" cy="368" rx="16" ry="24" transform="rotate(16 1772 368)"/>
+        <circle cx="1828" cy="436" r="10"/>
+        <circle cx="1694" cy="264" r="12"/>
+        <ellipse cx="1616" cy="196" rx="9" ry="14" transform="rotate(-18 1616 196)"/>
+        <circle cx="1744" cy="498" r="6.5"/>
+        <ellipse cx="242" cy="884" rx="22" ry="13" transform="rotate(24 242 884)"/>
+        <circle cx="338" cy="942" r="9"/>
+        <circle cx="152" cy="798" r="8"/>
+        <ellipse cx="1668" cy="892" rx="20" ry="12" transform="rotate(-22 1668 892)"/>
+        <circle cx="1584" cy="952" r="9.5"/>
+        <circle cx="1784" cy="764" r="7.5"/>
+      </g>
+      <g fill="#450208" opacity="0.78">
+        <path d="M24 480 L118 524 L52 544 Z"/>
+        <path d="M1896 520 L1788 574 L1862 598 Z"/>
+        <circle cx="122" cy="612" r="7"/>
+        <circle cx="1814" cy="662" r="8"/>
+      </g>
+    </svg>
+    <div class="scare-centro">
+      <svg class="scare-macchia" viewBox="0 0 560 420" aria-hidden="true">
+        <path d="M282 74 C324 72 364 102 384 138 C426 146 462 182 448 218 C438 244 406 252 386 268 C374 304 338 336 296 330 C268 326 248 346 216 332 C178 316 164 276 142 252 C104 226 106 176 144 156 C168 144 184 112 216 94 C238 82 260 75 282 74 Z" fill="#6f040d" opacity="0.52"/>
+        <g fill="#9e0916" opacity="0.72">
+          <path d="M168 134 L72 94 L132 152 Z"/>
+          <path d="M394 142 L494 104 L424 168 Z"/>
+          <path d="M148 258 L64 294 L158 282 Z"/>
+          <path d="M402 262 L498 308 L414 292 Z"/>
+          <path d="M286 78 L274 22 L302 76 Z"/>
+          <circle cx="98" cy="186" r="8"/>
+          <circle cx="468" cy="224" r="9"/>
+          <circle cx="128" cy="322" r="7"/>
+          <circle cx="446" cy="342" r="6.5"/>
+          <circle cx="218" cy="52" r="6"/>
+          <circle cx="358" cy="58" r="7.5"/>
+        </g>
+      </svg>
+      <div class="scare-etichetta">ONDATA</div>
+      <div class="scare-num-wrap">
+        <span id="scare-num" class="scare-num" data-n="1">1</span>
+        <svg class="scare-gocce" viewBox="0 0 300 170" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <linearGradient id="goccia-g" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4e0209"/>
+              <stop offset="55%" stop-color="#a50a17"/>
+              <stop offset="100%" stop-color="#e01727"/>
+            </linearGradient>
+          </defs>
+          <path d="M52 0 C58 26 60 66 56 84 C54 94 46 94 44 84 C40 66 42 26 48 0 Z" fill="url(#goccia-g)"/>
+          <path d="M96 0 C104 34 108 104 102 134 C99 148 89 148 86 134 C80 104 84 34 92 0 Z" fill="url(#goccia-g)"/>
+          <path d="M138 0 C143 22 145 58 142 74 C140 82 134 82 132 74 C129 58 131 22 136 0 Z" fill="url(#goccia-g)"/>
+          <path d="M174 0 C183 42 187 122 180 156 C177 170 165 170 162 156 C155 122 159 42 168 0 Z" fill="url(#goccia-g)"/>
+          <path d="M214 0 C220 30 223 82 218 106 C216 118 206 118 204 106 C199 82 202 30 208 0 Z" fill="url(#goccia-g)"/>
+          <path d="M250 0 C255 20 256 48 253 64 C251 72 245 72 243 64 C240 48 241 20 246 0 Z" fill="url(#goccia-g)"/>
+          <circle cx="94" cy="134" r="3.5" fill="#ff7a84" opacity="0.65"/>
+          <circle cx="171" cy="156" r="4" fill="#ff7a84" opacity="0.65"/>
+          <circle cx="211" cy="106" r="3" fill="#ff7a84" opacity="0.6"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+  <div id="dm-timer" hidden>05:00</div>
+  <div id="tdm-barra" hidden>
+    <span id="tdm-score-0" class="tdm-sc rossa"><small>ROSSA</small><strong>0</strong></span>
+    <span id="tdm-timer-val">05:00</span>
+    <span id="tdm-score-1" class="tdm-sc blu"><strong>0</strong><small>BLU</small></span>
+  </div>
+  <ul id="dm-feed" aria-live="polite" hidden></ul>
+  <ul id="dm-classifica" aria-label="Classifica" hidden></ul>
+  <div id="ondata"><small id="ondata-label">ondata</small><span id="numero">–</span></div>
   <div id="stanza"></div>
   <div id="batteria" hidden></div>
-  <div id="arma"><div id="macchine"></div><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span><div id="granate" aria-label="Palline esplosive"><i></i><i></i><i></i><i></i></div></div>
+  <div id="arma"><div id="badge"></div><div id="kwh"></div><div id="nome-arma"></div><span id="colpi"></span><span id="riserva"></span><div id="granate" aria-label="Palline esplosive"><i></i><i></i><i></i><i></i></div></div>
   <ul id="guadagni"></ul>
   <div id="fiato"><i></i></div>
   <div id="ottica" hidden><i></i></div>
   <div id="centro"><b></b><b></b><b></b><b></b></div>
   <svg id="segno" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 2l6 6M24 2l-6 6M2 24l6-6M24 24l-6-6"/></svg>
   <div id="miccia" hidden><i></i></div>
+  <div id="calore" hidden><span id="calore-testo"></span><b><i></i></b></div>
   <div id="direzione" hidden></div>
   <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
   <div id="annuncio" role="status" hidden></div>
   <div id="bonus" aria-live="polite"></div>
-  <ul id="squadra"></ul>
   <div id="terra" role="status" hidden><strong id="terra-titolo"></strong><span id="terra-testo"></span><i></i></div>
+  <div id="dm-respawn" role="status" hidden><strong id="dm-respawn-titolo"></strong><span id="dm-respawn-testo"></span><i></i></div>
   <div id="soccorsi"></div>
   <div id="perso" role="alert" hidden></div>
   <pre id="misure" hidden></pre>
 </div>
 
-<form id="ingresso" class="scheda">
+<div id="killcam" hidden>
+  <div class="kc-bar top">
+    <div class="kc-live"><span class="led-rosso"></span>Ultima uccisione &middot; Slow Motion</div>
+    <div id="kc-velocita" class="kc-speed">0.25&times;</div>
+  </div>
+  <div class="kc-bar bottom">
+    <div class="kc-info">
+      <strong id="kc-titolo"></strong>
+      <span id="kc-dettaglio"></span>
+    </div>
+    <div class="kc-azioni">
+      <button id="kc-salta" class="btn-secondario" type="button">Classifica</button>
+    </div>
+    <div class="kc-progresso"><i></i></div>
+  </div>
+</div>
+
+<aside id="menu-principale" class="scheda" aria-label="Menu principale">
   <div class="banner" aria-hidden="true">
     <div class="stato-riga">
       <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
@@ -1125,27 +2187,162 @@
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
   </svg>
-  <p id="intro">È la vigilia e la corrente c'è solo qui dentro. Difendete la sede dai Brinati, più a lungo che potete.</p>
-  <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off" autofocus></label>
-  <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
-  <div id="campo-skin"><span class="campo-etichetta">Personaggio</span><div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Personaggio"></div></div>
-  <button id="entra">Entra</button>
-  <button id="apri-comandi" class="btn-secondario" type="button">Comandi e mira</button>
-  <p id="messaggio" role="status"></p>
-  <p id="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
-</form>
+  <p id="menu-intro">È la vigilia e la corrente c'è solo qui dentro. Difendete la sede dai Brinati, più a lungo che potete.</p>
+  <div id="rientro-box" class="rientro-box" hidden>
+    <span id="rientro-testo"></span>
+    <button id="rientra-stanza" type="button">Rientra</button>
+  </div>
+  <nav class="menu-voci" aria-label="Modalità di gioco">
+    <span class="campo-etichetta">Modalità</span>
+    <button id="voce-deathmatch" class="voce-modo" type="button" aria-expanded="false" disabled>
+      <span class="voce-modo-testo">
+        <strong>Deathmatch</strong>
+        <small>Tutti contro tutti &middot; 5 min &middot; 1–6 giocatori</small>
+      </span>
+      <span class="voce-freccia" aria-hidden="true">&rsaquo;</span>
+    </button>
+    <button id="voce-tdm" class="voce-modo" type="button" aria-expanded="false" disabled>
+      <span class="voce-modo-testo">
+        <strong>Deathmatch a squadre</strong>
+        <small>Squadra Rossa vs Blu &middot; 5 min &middot; max 5v5</small>
+      </span>
+      <span class="voce-freccia" aria-hidden="true">&rsaquo;</span>
+    </button>
+    <button id="voce-brinati" class="voce-modo" type="button" aria-expanded="false" disabled>
+      <span class="voce-modo-testo">
+        <strong>Brinati</strong>
+        <small>Cooperativa a ondate &middot; 1–6 giocatori</small>
+      </span>
+      <span class="voce-freccia" aria-hidden="true">&rsaquo;</span>
+    </button>
+  </nav>
+  <p id="menu-messaggio" class="avviso-errore" role="status"></p>
+  <div class="menu-piede">
+    <p id="menu-visita" class="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
+  </div>
+</aside>
 
-<div id="comandi-modale" class="scheda" hidden>
+<section id="pannello-brinati" class="scheda" aria-label="Stanze Brinati" hidden>
+  <div class="brinati-testa">
+    <div class="pausa-testa">
+      <svg class="emblema-fv" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#091522" stroke="#477396" stroke-width="1.5"/>
+        <circle class="emblema-anello" cx="24" cy="24" r="19" fill="none" stroke="#ff2838" stroke-width="1.6" stroke-dasharray="10 6"/>
+        <path d="M12 18 H36 M12 30 H36 M18 12 V36 M30 12 V36" stroke="#2c5372" stroke-width="1"/>
+        <path d="M27 7 L15 26 H24 L21 41 L33 22 H24 Z" fill="#ffb454" stroke="#ffe7bd" stroke-width="1" stroke-linejoin="round"/>
+        <circle cx="13" cy="13" r="2.2" fill="#ff3644"/>
+        <circle cx="35" cy="35" r="2" fill="#6ae0ff"/>
+      </svg>
+      <div>
+        <span id="modo-kicker" class="pausa-kicker">Modalità cooperativa &middot; 1–6 giocatori</span>
+        <h2 id="modo-titolo">Brinati</h2>
+      </div>
+    </div>
+    <button id="apri-crea-stanza" type="button">Crea nuova stanza</button>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
+  </svg>
+  <div class="stanze-blocco">
+    <div class="stanze-testa">
+      <span class="campo-etichetta">Stanze attive</span>
+      <span id="stanze-conteggio" class="stanze-conteggio">0</span>
+    </div>
+    <ul id="stanze-lista" class="stanze-lista"></ul>
+    <p id="stanze-vuote" class="stanze-vuote">Caricamento…</p>
+  </div>
+  <p id="brinati-messaggio" class="avviso-errore" role="status"></p>
+</section>
+
+<div id="crea-stanza-velo" hidden></div>
+<form id="crea-stanza-modale" class="scheda" role="dialog" aria-labelledby="crea-titolo" hidden>
   <div class="pausa-testa">
     <div>
-      <span class="pausa-kicker">Personalizzazione</span>
-      <h2>Comandi e mira</h2>
+      <span id="crea-kicker" class="pausa-kicker">Modalità Brinati</span>
+      <h2 id="crea-titolo">Crea una stanza</h2>
     </div>
   </div>
-  <label class="riga toggle-riga">Mira a toggle <input id="mira-toggle-lobby" type="checkbox"><output id="mira-toggle-lobby-stato"></output></label>
-  <div id="comandi-modale-corpo"></div>
-  <button id="chiudi-comandi" type="button">Fatto</button>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H135 L148 3 L162 11 L178 6 L194 9 L212 3 L228 10 L246 7 H400" stroke="url(#arco-g1)" stroke-width="1.4" fill="none" class="arco-linea"/>
+  </svg>
+  <label>Nome della stanza <input id="nome-stanza" maxlength="24" autocomplete="off" placeholder="Opzionale (es. Pausa pranzo)"></label>
+  <p class="crea-suggerimento">Se lasciato vuoto verrà assegnato un nome automatico.</p>
+  <p id="crea-messaggio" class="avviso-errore" role="status"></p>
+  <div class="azioni-secondarie">
+    <button id="annulla-crea-stanza" class="btn-secondario" type="button">Esci</button>
+    <button id="conferma-crea-stanza" type="submit">Conferma</button>
+  </div>
+</form>
+
+<div id="sala-attesa" class="scheda" hidden>
+  <div class="stanza-testa">
+    <div class="pausa-testa">
+      <svg class="emblema-fv" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#091522" stroke="#477396" stroke-width="1.5"/>
+        <circle class="emblema-anello" cx="24" cy="24" r="19" fill="none" stroke="#ff2838" stroke-width="1.6" stroke-dasharray="10 6"/>
+        <path d="M12 18 H36 M12 30 H36 M18 12 V36 M30 12 V36" stroke="#2c5372" stroke-width="1"/>
+        <path d="M27 7 L15 26 H24 L21 41 L33 22 H24 Z" fill="#ffb454" stroke="#ffe7bd" stroke-width="1" stroke-linejoin="round"/>
+        <circle cx="13" cy="13" r="2.2" fill="#ff3644"/>
+        <circle cx="35" cy="35" r="2" fill="#6ae0ff"/>
+      </svg>
+      <div>
+        <span id="attesa-kicker" class="pausa-kicker">Sala d'attesa</span>
+        <h2 id="attesa-nome"></h2>
+      </div>
+    </div>
+    <span id="attesa-conteggio" class="stanze-conteggio">0 / 6</span>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.5" fill="none" class="arco-linea"/>
+  </svg>
+  <div class="stanza-griglia">
+    <div class="profilo-colonna">
+      <span class="campo-etichetta">Il tuo profilo</span>
+      <label id="campo-nome">Il tuo nome <input id="nome" maxlength="16" autocomplete="off" placeholder="Es. Marco"></label>
+      <label id="campo-ruolo">Reparto <select id="ruolo"></select></label>
+      <div id="campo-skin"><span class="campo-etichetta">Personaggio</span><div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Personaggio"></div></div>
+    </div>
+    <div class="squadra-colonna">
+      <div class="stanze-blocco">
+        <div class="stanze-testa">
+          <span id="attesa-lista-etichetta" class="campo-etichetta">Squadra</span>
+          <span id="squadra-stato" class="stanze-conteggio"></span>
+        </div>
+        <div id="tdm-scelta" class="tdm-scelta" hidden>
+          <button id="tdm-btn-rossa" class="tdm-btn rossa" type="button">Squadra Rossa <span id="tdm-cnt-rossa">0/5</span></button>
+          <button id="tdm-btn-blu" class="tdm-btn blu" type="button">Squadra Blu <span id="tdm-cnt-blu">0/5</span></button>
+        </div>
+        <ul id="attesa-squadra" class="attesa-squadra"></ul>
+        <p id="attesa-nota" class="attesa-nota"></p>
+      </div>
+    </div>
+  </div>
+  <p id="attesa-messaggio" class="avviso-errore" role="status"></p>
+  <div class="stanza-azioni">
+    <button id="esci-attesa" class="btn-secondario" type="button">Torna al menu</button>
+    <button id="avvia-partita" type="button" hidden>Avvia partita</button>
+    <button id="entra-partita" type="button" hidden>Entra in partita</button>
+  </div>
 </div>
+
+<form id="visita-scheda" class="scheda" hidden>
+  <div class="banner" aria-hidden="true">
+    <div class="stato-riga">
+      <span class="stato-pill"><span class="led-rosso"></span>Blackout solare &middot; Vigilia</span>
+      <span class="stato-v">Riserva 230V</span>
+    </div>
+  </div>
+  <div class="titolo-box">
+    <h1>REGALO-GRIDO</h1>
+    <div class="sottotitolo-azienda">Sede Regalgrid &middot; Visita della sede</div>
+  </div>
+  <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 7 H118 L130 2 L144 12 L158 5 L176 9 L196 3 L212 11 L228 6 L246 10 L264 4 L278 7 H400" stroke="url(#arco-g1)" stroke-width="1.6" fill="none" class="arco-linea"/>
+  </svg>
+  <p>Tutte le porte sono aperte e non c'è nessun nemico: serve a riconoscere le stanze.</p>
+  <button id="entra-visita" type="submit">Inizia la visita</button>
+  <p class="link-visita"><a href="/">Torna al menu principale</a></p>
+</form>
 
 <div id="pausa" class="scheda" hidden>
   <div class="pausa-testa">
@@ -1166,12 +2363,20 @@
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H135 L148 3 L162 11 L178 6 L194 9 L212 3 L228 10 L246 7 H400" stroke="url(#arco-g1)" stroke-width="1.4" fill="none" class="arco-linea"/>
   </svg>
+  <div id="pausa-squadra-box" class="stanze-blocco" hidden>
+    <div class="stanze-testa">
+      <span class="campo-etichetta">Squadra in sede</span>
+      <span id="pausa-squadra-conteggio" class="stanze-conteggio">0 / 6</span>
+    </div>
+    <ul id="pausa-squadra" class="attesa-squadra"></ul>
+  </div>
   <dl id="riepilogo-comandi"></dl>
   <div class="opzioni-blocco">
     <label class="riga">Sensibilità <input id="sens" type="range" min="0.2" max="3" step="0.05"><output></output></label>
     <label class="riga">Campo visivo <input id="fov" type="range" min="70" max="110" step="1"><output></output></label>
     <label class="riga">Volume <input id="volume" type="range" min="0" max="1" step="0.05"><output></output></label>
     <label class="riga toggle-riga">Mira a toggle <input id="mira-toggle" type="checkbox"><output id="mira-toggle-stato"></output></label>
+    <label class="riga toggle-riga">Accovacciamento a toggle <input id="accovaccia-toggle" type="checkbox"><output id="accovaccia-toggle-stato"></output></label>
   </div>
   <details id="comandi-box">
     <summary>Personalizza comandi</summary>
@@ -1183,7 +2388,10 @@
       </div>
     </div>
   </details>
-  <button id="apri-console" class="btn-secondario" type="button">Console amministratore (F2)</button>
+  <div class="azioni-secondarie">
+    <button id="apri-console" class="btn-secondario" type="button">Console admin (F2)</button>
+    <button id="pausa-menu" class="btn-secondario" type="button">Torna al menu</button>
+  </div>
   <p class="avviso-pausa">La partita non si ferma mentre sei in pausa.</p>
 </div>
 
@@ -1205,7 +2413,7 @@
     <p id="admin-soli">Per ora in partita ci sei solo tu.</p>
     <button id="admin-riavvia" class="btn-secondario" type="button">Riavvia la partita</button>
     <span class="campo-etichetta">Valori di gioco</span>
-    <p>Valgono subito e per tutti, finché il server resta acceso. La salute dei Brinati cambia per quelli che devono ancora arrivare.</p>
+    <p id="admin-valori-nota">Valgono subito e per tutti, finché il server resta acceso. La salute dei Brinati cambia per quelli che devono ancora arrivare.</p>
     <div id="admin-valori"></div>
     <button id="admin-ripristina" class="btn-secondario" type="button">Rimetti i valori iniziali</button>
   </div>
@@ -1215,19 +2423,23 @@
 <div id="fine" class="scheda" hidden>
   <div class="banner" aria-hidden="true">
     <div class="stato-riga">
-      <span class="stato-pill"><span class="led-rosso"></span>Rete collassata</span>
-      <span class="stato-v">0 Wh residui</span>
+      <span id="fine-pill" class="stato-pill"><span class="led-rosso"></span>Rete collassata</span>
+      <span id="fine-v" class="stato-v">0 Wh residui</span>
     </div>
   </div>
   <div class="titolo-box">
-    <span class="badge-blackout"><span class="led-rosso"></span>Batterie esaurite &middot; Blackout totale</span>
+    <span id="fine-badge" class="badge-blackout"><span class="led-rosso"></span>Batterie esaurite &middot; Blackout totale</span>
     <h2 id="fine-titolo"></h2>
   </div>
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 7 H105 L120 2 L134 12 L152 4 L172 9 L190 2 L208 11 L226 5 L246 10 L264 3 L280 7 H400" stroke="url(#arco-g1)" stroke-width="1.5" fill="none" class="arco-linea"/>
   </svg>
-  <table><thead><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>Energia spesa</th></tr></thead><tbody id="fine-righe"></tbody></table>
-  <button id="rigioca" type="button">Un'altra partita</button>
+  <table><thead id="fine-testa"><tr><th>Nome</th><th>Brinati</th><th>Alla testa</th><th>Precisione</th><th>Pannelli</th><th>Rialzi</th><th>Energia spesa</th></tr></thead><tbody id="fine-righe"></tbody></table>
+  <div class="fine-azioni">
+    <button id="rivedi-killcam" class="btn-secondario" type="button" hidden>Rivedi ultima uccisione</button>
+    <button id="rigioca" type="button">Un'altra partita</button>
+    <button id="fine-menu" class="btn-secondario" type="button">Torna al menu</button>
+  </div>
 </div>
 
 <script type="module" src="/client.js"></script>

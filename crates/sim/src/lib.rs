@@ -17,7 +17,7 @@ mod site;
 use std::cell::UnsafeCell;
 use std::mem::offset_of;
 
-pub const MAX_PLAYERS: usize = 6;
+pub const MAX_PLAYERS: usize = 10;
 pub const MAX_ENEMIES: usize = 32;
 pub const MAX_BOXES: usize = 768;
 pub const MAX_OPENINGS: usize = 32;
@@ -38,9 +38,11 @@ pub const HISTORY: usize = 32;
 pub const PANELS: u32 = 5;
 pub const DT: f32 = 1.0 / 60.0;
 pub const EYE: f32 = 1.65;
+/// Occhi da accovacciato e in scivolata.
+pub const EYE_CROUCH: f32 = 1.05;
+pub const EYE_SLIDE: f32 = 0.90;
 /// Occhi di chi è a terra.
 pub const EYE_DOWN: f32 = 0.6;
-pub const EYE_CROUCH: f32 = 1.05;
 
 pub mod btn {
     pub const FWD: u32 = 1;
@@ -64,6 +66,23 @@ pub mod phase {
     pub const PAUSE: u32 = 1;
     pub const WAVE: u32 = 2;
     pub const OVER: u32 = 3;
+}
+
+/// Modalità di gioco (`Match::mode`).
+pub mod mode {
+    pub const BRINATI: u32 = 0;
+    pub const DEATHMATCH: u32 = 1;
+    pub const TEAM_DEATHMATCH: u32 = 2;
+    #[inline]
+    pub const fn is_dm(m: u32) -> bool {
+        m == DEATHMATCH || m == TEAM_DEATHMATCH
+    }
+}
+
+/// Due giocatori sono alleati (stesso slot o stessa squadra in Deathmatch a squadre).
+#[inline]
+pub(crate) fn is_ally(w: &World, a: usize, b: usize) -> bool {
+    a < MAX_PLAYERS && b < MAX_PLAYERS && (a == b || (w.m.mode == mode::TEAM_DEATHMATCH && w.players[a].team == w.players[b].team))
 }
 
 /// Condizione di un giocatore (`Player::alive`).
@@ -142,7 +161,11 @@ pub mod ev {
     pub const INVERTER: u32 = 33; // a giocatore: inverter FV attivato (Ala ovest)
     pub const DROP_SPAWN: u32 = 34; // a tipo drop (1..3)
     pub const DROP_TAKE: u32 = 35; // a giocatore, b tipo drop (1..3)
-    pub const PERK: u32 = 36; // a giocatore, b macchina (site::perk)
+    pub const SNOC_START: u32 = 36; // a giocatore, b arma: inserita nella SNOCUTRICE
+    pub const SNOC_READY: u32 = 37; // a giocatore, b arma: pronta per il ritiro
+    pub const SNOC_TAKE: u32 = 38; // a giocatore, b arma: ritirata o restituita potenziata
+    pub const OVERHEAT: u32 = 39; // a giocatore, b arma
+    pub const RESPAWN: u32 = 40; // a giocatore: rinascita in Deathmatch
 }
 
 #[repr(C)]
@@ -167,9 +190,12 @@ pub struct Cfg {
     pub jump_h: f32,
     pub jump_cost: f32,
     pub air_control: f32,
-    /// Quanta velocità e quanta dispersione restano da accovacciati.
     pub crouch_speed: f32,
+    pub crouch_secs: f32,
     pub crouch_spread: f32,
+    pub slide_speed: f32,
+    pub slide_secs: f32,
+    pub slide_cost: f32,
     // ondate
     pub base: f32,
     pub per_wave: f32,
@@ -230,11 +256,12 @@ pub struct Cfg {
     pub trap_secs: [f32; 3],
     /// Quanta velocità resta a chi è rallentato da un'arma.
     pub slowed: f32,
-    pub k_badge: [f32; 4],
+    pub k_badge: [f32; 3],
     pub aid_fast: f32,
     pub reload_fast: f32,
-    pub fix_fast: f32,
-    pub tough: f32,
+    pub k_snoc: f32,
+    pub snoc_secs: f32,
+    pub snoc_wait: f32,
     // granate
     pub grenade_start: f32,
     pub grenade_max: f32,
@@ -247,15 +274,17 @@ pub struct Cfg {
     pub grenade_self_radius: f32,
     pub grenade_self_dmg: f32,
     pub grenade_throw: f32,
-    // macchine
-    /// Prezzi, nell'ordine di `site::perk`.
-    pub k_machine: [f32; 5],
-    /// Durata della ricarica; poi quante volte tanto velocità, cadenza, salute e danno.
-    pub perk_reload: f32,
-    pub perk_speed: f32,
-    pub perk_rate: f32,
-    pub perk_hp: f32,
-    pub perk_dmg: f32,
+    // deathmatch
+    pub dm_duration: f32,
+    pub dm_respawn: f32,
+    pub dm_k_hit: f32,
+    pub dm_k_kill: f32,
+    pub dm_k_head: f32,
+    pub dm_melee_dmg: f32,
+    pub dm_grenade_dmg: f32,
+    pub dm_grenade_radius: f32,
+    pub dm_trap_dps: f32,
+    pub dm_trap_slow: f32,
 }
 
 #[repr(C)]
@@ -298,6 +327,17 @@ pub struct Weapon {
     pub rocket: f32,
     /// Numero di salti di arco elettrico verso nemici vicini (0 = nessuno).
     pub chain: f32,
+    /// Raggio in metri di ciascun salto di arco elettrico (0 = predefinito 4,5 m).
+    pub chain_range: f32,
+    /// Secondi di uso continuo prima del surriscaldamento (0 = non si surriscalda).
+    pub overheat: f32,
+    /// Secondi di blocco dopo il surriscaldamento.
+    pub cool_lock: f32,
+    /// Moltiplicatore di velocità mentre l'arma è attiva (0 = nessun rallentamento).
+    pub heavy: f32,
+    /// Danno base e moltiplicatore testa ribilanciati per il Deathmatch (PvP).
+    pub pvp_damage: f32,
+    pub pvp_head: f32,
 }
 
 pub const MOVE: u32 = 1;
@@ -512,12 +552,28 @@ pub struct Player {
     pub throw_t: f32,
     /// Tick da cui vale l'ultima caduta o l'ultimo rialzo: vedi `player::on_foot`.
     pub life_at: u32,
-    /// Quanto è accovacciato, da 0 a 1.
+    /// 1 se l'arma nello slot è stata potenziata dalla SNOCUTRICE.
+    pub upgraded: [u32; 2],
+    /// Calore accumulato (0..1) e secondi di blocco per surriscaldamento.
+    pub heat: f32,
+    pub overheated: f32,
+    /// Secondi di rallentamento (trappole o armi rallentanti in Deathmatch).
+    pub slow: f32,
+    /// Secondi rimasti al respawn in Deathmatch.
+    pub respawn: f32,
+    /// Punti uccisione in Deathmatch (persistono alla morte).
+    pub score: u32,
+    /// Squadra in Deathmatch a squadre: 0 = Rossa, 1 = Blu.
+    pub team: u32,
+    /// Fattore accovacciamento fluido (0 = in piedi, 1 = accovacciato).
     pub crouch: f32,
-    /// Macchine già pagate, un bit per numero (`site::perk`). Si perdono solo restando fuori dall'ondata.
-    pub perks: u32,
-    /// Quali delle due armi sono potenziate.
-    pub power: [u32; 2],
+    /// Secondi rimanenti di scivolata (0 = fermo/non in scivolata).
+    pub slide_t: f32,
+    /// Attesa prima di poter scivolare di nuovo.
+    pub slide_cd: f32,
+    /// Direzione orizzontale bloccata all'inizio della scivolata.
+    pub slide_x: f32,
+    pub slide_z: f32,
 }
 
 /// Stato della sede, uguale per tutti: viaggia in ogni snapshot.
@@ -548,7 +604,7 @@ pub struct Site {
     pub switch_t: [f32; MAX_ZONES],
     /// Ordine di accensione: si spegne la più vecchia.
     pub lit_at: [u32; MAX_ZONES],
-    /// Inverter FV nell'Ala ovest (T1 IT) attivo: sblocca il Quadro generale e l'Ala est.
+    /// Inverter FV nell'Ala ovest (T1 Prodotto) attivo: sblocca il Quadro generale e l'Ala est.
     pub inverter: u32,
     /// Secondi rimasti di Morte istantanea (0 = inattiva).
     pub insta_t: f32,
@@ -558,6 +614,12 @@ pub struct Site {
     pub drops_wave: u32,
     /// Drop a terra: [x, y, z, secondi rimasti, tipo (1..3)].
     pub drops: [[f32; 5]; MAX_DROPS],
+    /// SNOCUTRICE: 0 libera, 1 elabora, 2 pronta da ritirare.
+    pub snoc_state: u32,
+    pub snoc_t: f32,
+    pub snoc_by: u32,
+    pub snoc_w: u32,
+    pub snoc_slot: u32,
 }
 
 #[repr(C)]
@@ -576,6 +638,8 @@ pub struct Stats {
     pub aids: u32,
     pub downs: u32,
     pub spent: u32,
+    /// Tick dell'ultima uccisione (usato in Deathmatch per lo spareggio in caso di parità).
+    pub last_kill: u32,
 }
 
 #[repr(C)]
@@ -631,6 +695,19 @@ pub struct View {
     pub buff: [u32; MAX_ENEMIES],
 }
 
+/// Giocatori come li vede chi agisce in Deathmatch: riavvolti sul server, interpolati sul client.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PlayerView {
+    pub x: [f32; MAX_PLAYERS],
+    pub y: [f32; MAX_PLAYERS],
+    pub z: [f32; MAX_PLAYERS],
+    pub yaw: [f32; MAX_PLAYERS],
+    pub alive: [u32; MAX_PLAYERS],
+    pub generation: [u32; MAX_PLAYERS],
+    pub crouch: [f32; MAX_PLAYERS],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Shot {
@@ -671,6 +748,12 @@ pub struct Match {
     /// Per le prove: i giocatori non subiscono danni.
     pub god: u32,
     pub rescued: u32,
+    /// 0 = Brinati (cooperativa), 1 = Deathmatch (tutti contro tutti), 2 = Deathmatch a squadre.
+    pub mode: u32,
+    /// Punteggio delle due squadre in Deathmatch a squadre (0 = Rossa, 1 = Blu).
+    pub team_score: [u32; 2],
+    /// Tick dell'ultima uccisione di ciascuna squadra (spareggio).
+    pub team_last_kill: [u32; 2],
 }
 
 #[repr(C)]
@@ -696,6 +779,7 @@ pub struct Grenade {
 pub struct World {
     pub cfg: Cfg,
     pub weapons: [Weapon; MAX_WEAPONS],
+    pub weapons_up: [Weapon; MAX_WEAPONS],
     pub map: Map,
     pub cmd: [Cmd; MAX_PLAYERS],
     pub players: [Player; MAX_PLAYERS],
@@ -705,8 +789,6 @@ pub struct World {
     pub view: View,
     pub hist: [View; HISTORY],
     pub panels: [u32; MAX_OPENINGS],
-    /// Pannelli montati da un Manutentore, più duri da strappare.
-    pub tough: [u32; MAX_OPENINGS],
     pub site: Site,
     pub m: Match,
     pub shots: [Shot; MAX_SHOTS],
@@ -715,11 +797,21 @@ pub struct World {
     pub event_n: u32,
     pub grenades: [Grenade; MAX_GRENADES],
     pub grenade_seq: u32,
+    pub pview: PlayerView,
+    pub phist: [PlayerView; HISTORY],
+    pub pgen: [u32; MAX_PLAYERS],
+    /// Chi ha attivato ciascuna trappola (immune alla propria trappola, riceve i punti) e timer dei danni periodici.
+    pub trap_by: [u32; 3],
+    pub trap_cd: [f32; 3],
     pub anim: anim::Anim,
     pub nav: nav::Nav,
 }
 
 impl World {
+    pub fn weapon_cfg(&self, id: u32, upgraded: u32) -> Weapon {
+        if upgraded != 0 { self.weapons_up[id as usize] } else { self.weapons[id as usize] }
+    }
+
     pub fn event(&mut self, kind: u32, a: u32, b: u32, x: f32, y: f32, z: f32) {
         let n = self.event_n as usize;
         if self.m.authority != 0 && n < MAX_EVENTS {
@@ -759,7 +851,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 69] = [
+    const O: [usize; 78] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -827,6 +919,15 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, anim.bone_mats),
         offset_of!(World, grenades),
         offset_of!(World, anim.pbone_mats),
+        offset_of!(World, anim.pweapon),
+        offset_of!(World, anim.pflags),
+        offset_of!(World, weapons_up),
+        offset_of!(World, pview.x),
+        offset_of!(World, pview.y),
+        offset_of!(World, pview.z),
+        offset_of!(World, pview.yaw),
+        offset_of!(World, pview.alive),
+        offset_of!(World, pview.crouch),
         offset_of!(World, anim.pthrow),
         size_of::<World>(),
     ];
@@ -899,6 +1000,20 @@ pub extern "C" fn start_match(seed: u32) {
     enemy::start_match(world(), seed);
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn set_mode(m: u32) {
+    let w = world();
+    w.m.mode = m;
+    if mode::is_dm(m) {
+        site::reset(w);
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn set_team(i: usize, team: u32) {
+    if i < MAX_PLAYERS {
+        world().players[i].team = team & 1;
+    }
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn step_player(i: usize) {
     if i < MAX_PLAYERS {
         player::step(world(), i);
@@ -938,7 +1053,7 @@ pub extern "C" fn state_hash() -> u32 {
     let w = world();
     for p in &w.players {
         [p.x, p.z, p.vx, p.vz, p.stamina, p.hp, p.bloom].iter().for_each(|v| mix(v.to_bits()));
-        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.crouch.to_bits(), p.perks, p.power[0], p.power[1]].iter().for_each(|v| mix(*v));
+        [p.kwh, p.shots, p.mag[0], p.reserve[0], p.alive, p.lives, p.floor, p.y.to_bits(), p.grenades, p.cook.to_bits(), p.upgraded[0], p.upgraded[1], p.heat.to_bits(), p.overheated.to_bits(), p.crouch.to_bits(), p.slide_t.to_bits()].iter().for_each(|v| mix(*v));
     }
     for g in &w.grenades {
         if g.fuse > 0.0 {
@@ -953,7 +1068,7 @@ pub extern "C" fn state_hash() -> u32 {
         mix(w.en.kind[e]);
     }
     mix(w.m.wave);
-    [w.site.zones, w.site.lit, w.site.gates, w.site.gift, w.site.insta_t.to_bits(), w.site.double_pts].iter().for_each(|v| mix(*v));
+    [w.site.zones, w.site.lit, w.site.gates, w.site.gift, w.site.insta_t.to_bits(), w.site.double_pts, w.site.snoc_state, w.site.snoc_w].iter().for_each(|v| mix(*v));
     for d in &w.site.drops {
         if d[3] > 0.0 {
             d.iter().for_each(|v| mix(v.to_bits()));
@@ -972,7 +1087,8 @@ pub(crate) mod tests {
         let mut w: Box<World> = unsafe { Box::<World>::new_zeroed().assume_init() };
         w.cfg = Cfg {
             walk: 4.2, sprint: 6.4, sprint_secs: 4.0, rest_secs: 6.0, accel: 14.0, radius: 0.35, aim_secs: 0.2, aim_speed: 0.6,
-            run_out: 0.2, hp: 100.0, heal_wait: 5.0, heal_rate: 40.0, melee_dmg: 60.0, melee_secs: 0.7, melee_range: 1.7, jump_h: 0.55, jump_cost: 0.12, air_control: 0.25, crouch_speed: 0.5, crouch_spread: 0.65,
+            run_out: 0.2, hp: 100.0, heal_wait: 5.0, heal_rate: 40.0, melee_dmg: 60.0, melee_secs: 0.7, melee_range: 1.7, jump_h: 0.55, jump_cost: 0.12, air_control: 0.25,
+            crouch_speed: 0.55, crouch_secs: 0.16, crouch_spread: 0.68, slide_speed: 7.8, slide_secs: 0.55, slide_cost: 0.18,
             base: 6.0, per_wave: 2.2, per_player: 0.55, hp0: 90.0, hp_step: 30.0, hp_linear: 10.0, hp_growth: 1.08, pause: 12.0,
             first_pause: 1.0, gap: 2.0, gap_decay: 0.92, gap_min: 0.3, last_wait: 60.0,
             slow: 1.3, jog: 3.0, run: 5.6, hit: 40.0, windup: 0.4, recover: 0.7, reach: 1.5, tear_secs: 2.4, climb_secs: 1.0,
@@ -981,19 +1097,24 @@ pub(crate) mod tests {
             down_secs: 30.0, aid_secs: 3.5, aid_hp: 50.0, safe_secs: 1.5, solo_lives: 2.0, solo_secs: 5.0, k_aid: 60.0,
             instalment: 250.0, per_head: 500.0, k_gift: 900.0, gift_open: 1.5, gift_wait: 10.0, lit_max: 3.0, lit_storm: 2.0, switch_wait: 20.0,
             storm_every: 4.0, storm_late: 8.0, lit_pull: 2.0, far: 30.0, k_trap: 800.0, trap_wait: 45.0, trap_secs: [15.0, 6.0, 20.0],
-            slowed: 0.5, k_badge: [2000.0, 1800.0, 1500.0, 1500.0],
-            aid_fast: 0.5, reload_fast: 0.6, fix_fast: 0.5, tough: 2.0,
+            slowed: 0.5, k_badge: [1500.0, 2000.0, 2500.0],
+            aid_fast: 0.5, reload_fast: 0.6, k_snoc: 5000.0, snoc_secs: 3.5, snoc_wait: 12.0,
             grenade_start: 2.0, grenade_max: 4.0, grenade_wave: 2.0, grenade_cost: 250.0, grenade_fuse: 3.5, grenade_speed: 13.5,
             grenade_radius: 5.0, grenade_dmg: 420.0, grenade_self_radius: 3.8, grenade_self_dmg: 65.0, grenade_throw: 0.45,
-            k_machine: [2500.0, 3000.0, 4000.0, 3500.0, 5000.0], perk_reload: 0.5, perk_speed: 2.0, perk_rate: 2.0, perk_hp: 2.0, perk_dmg: 2.0,
+            dm_duration: 300.0, dm_respawn: 3.0, dm_k_hit: 20.0, dm_k_kill: 300.0, dm_k_head: 400.0,
+            dm_melee_dmg: 50.0, dm_grenade_dmg: 110.0, dm_grenade_radius: 4.5, dm_trap_dps: 32.0, dm_trap_slow: 0.55,
         };
         w.weapons[1] = Weapon {
             damage: 30.0, head: 3.0, pellets: 1.0, spread: 0.0, spread_aim: 0.0, bloom: 0.0, gap: 0.15, mag: 10.0, reserve: 90.0,
             reload: 1.3, auto: 0.0, range: 60.0, knock: 0.0, cost: 0.0, ammo_cost: 150.0, kick: 0.0,
             burst: 1.0, burst_gap: 0.0, pierce: 1.0, pin: 0.0, cone: 0.0, slow: 0.0, solar: 0.0, gift: 1.0,
-            splash: 0.0, rocket: 0.0, chain: 0.0,
+            splash: 0.0, rocket: 0.0, chain: 0.0, chain_range: 0.0, overheat: 0.0, cool_lock: 0.0, heavy: 0.0, pvp_damage: 20.0, pvp_head: 2.0,
         };
-        w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, ..w.weapons[1] };
+        w.weapons[2] = Weapon { cost: 500.0, mag: 2.0, reserve: 40.0, pellets: 9.0, pvp_damage: 11.0, pvp_head: 1.4, ..w.weapons[1] };
+        w.weapons[3] = Weapon { cost: 700.0, damage: 85.0, head: 3.2, mag: 8.0, reserve: 72.0, pvp_damage: 36.0, pvp_head: 1.9, ..w.weapons[1] };
+        w.weapons[4] = Weapon { cost: 900.0, damage: 26.0, head: 2.0, mag: 32.0, reserve: 192.0, auto: 1.0, gap: 0.078, pvp_damage: 14.0, pvp_head: 1.7, ..w.weapons[1] };
+        w.weapons_up[1] = Weapon { damage: 95.0, mag: 18.0, reserve: 162.0, ammo_cost: 2000.0, splash: 2.2, chain: 1.0, chain_range: 3.5, pvp_damage: 32.0, ..w.weapons[1] };
+        w.weapons_up[2] = Weapon { damage: 62.0, mag: 4.0, reserve: 96.0, pellets: 12.0, ammo_cost: 2500.0, pvp_damage: 15.0, ..w.weapons[2] };
         let solid = |x1, z1, x2, z2, y2| MBox { x1, z1, x2, z2, y1: 0.0, y2, flags: MOVE | BULLET, full: MOVE | BULLET, tag: 0 };
         let boxes = [
             solid(9.9, 9.9, 13.9, 10.1, 4.0),
@@ -1014,7 +1135,10 @@ pub(crate) mod tests {
         w.map.n_racks = 1;
         w.map.rooms[0] = Room { x1: 10.0, z1: 10.0, x2: 20.0, z2: 20.0, floor: 0, zone: 0 };
         w.map.n_rooms = 1;
-        w.map.spawn = [[15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0], [14.0, 17.0], [14.0, 18.0]];
+        w.map.spawn = [
+            [15.0, 17.0], [16.0, 17.0], [15.0, 18.0], [16.0, 18.0], [14.0, 17.0],
+            [14.0, 18.0], [17.0, 17.0], [17.0, 18.0], [13.0, 17.0], [13.0, 18.0],
+        ];
         w.nav.build(&w.map);
         w.site.gift = u32::MAX;
         site::reset(&mut w);
@@ -1202,5 +1326,131 @@ pub(crate) mod tests {
         w.view.kind[0] = kind::ZAMPOGNARO;
         let hit = ray::enemy(&w.view, 0, o, d);
         assert!(matches!(hit, Some((_, true))), "a 1.88 m si colpisce in testa lo Zampognaro");
+    }
+
+    #[test]
+    fn deathmatch_rules_combat_respawn_reset_traps_and_tiebreak() {
+        let mut w = test_world();
+        w.m.mode = mode::DEATHMATCH;
+        // Aggiungi una timbratrice e una trappola Luminarie per verificare che timbratrice sia disabilitata e trappola funzioni.
+        w.map.points[0] = Point { x: 10.3, z: 12.0, floor: 0, kind: 3, arg: 1, room: 0 };
+        w.map.points[1] = Point { x: 10.3, z: 15.0, floor: 0, kind: 4, arg: 0, room: 0 };
+        w.map.n_points = 2;
+        enemy::join(&mut w, 0);
+        enemy::join(&mut w, 1);
+        enemy::start_match(&mut w, 77);
+
+        assert_eq!(w.m.phase, phase::WAVE);
+        assert_eq!(w.m.timer, 300.0);
+        assert_eq!(w.site.zones, u32::MAX);
+        assert_eq!(w.site.lit, u32::MAX);
+        for i in 0..2 {
+            assert_eq!(w.players[i].alive, life::UP);
+            assert!([2, 3, 4].contains(&w.players[i].weapon[0]), "primaria casuale fra 2,3,4: {}", w.players[i].weapon[0]);
+            assert_eq!(w.players[i].weapon[1], 1, "secondaria = pistola");
+            assert_eq!(w.players[i].kwh, 0, "0 kWh allo spawn");
+            assert_eq!(w.players[i].safe, 0.0, "nessuna protezione allo spawn");
+        }
+        // La timbratrice non è selezionabile in Deathmatch.
+        (w.players[0].x, w.players[0].z) = (10.8, 12.0);
+        assert_ne!(site::target(&w, &w.players[0]).0, site::what::BADGE);
+
+        // Posiziona 0 e 1 di fronte per uno scontro a fuoco con Abete (36 body, 68.4 testa).
+        (w.players[0].x, w.players[0].z, w.players[0].weapon[0], w.players[0].mag[0]) = (15.0, 17.0, 3, 8);
+        (w.players[1].x, w.players[1].z, w.players[1].kwh, w.players[1].weapon[0]) = (15.0, 14.0, 1200, 3);
+        w.players[1].score = 2; // punti già accumulati da 1 devono restare dopo la morte!
+        w.stats[1].last_kill = 10;
+        enemy::remember(&mut w);
+
+        // Due colpi alla testa di 0 eliminano 1 istantaneamente (niente stato a terra).
+        let head_pitch = -((EYE - 1.62f32).atan2(3.0) / std::f32::consts::TAU * 65536.0) as i32;
+        for _ in 0..2 {
+            w.players[0].cooldown = 0.0;
+            w.players[0].prev = 0;
+            w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: head_pitch, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[1].alive, life::DEAD, "morte istantanea a 0 HP");
+        assert!(w.players[1].respawn > 2.5 && w.players[1].respawn <= 3.0);
+        assert_eq!(w.players[0].score, 1, "1 punto per uccisione");
+        assert_eq!(w.players[0].kwh, 20 + 20 + 400, "20 per colpo + 400 per headshot");
+        assert_eq!(w.en.state.iter().filter(|s| **s != st::FREE).count(), 0, "nessun Brinato");
+
+        // Dopo 3 secondi 1 rinasce perdendo kWh e armi, ma mantenendo i 2 punti.
+        for _ in 0..185 {
+            enemy::tick(&mut w);
+        }
+        assert_eq!(w.players[1].alive, life::UP);
+        assert_eq!(w.players[1].kwh, 0, "alla morte si perdono i kWh");
+        assert_eq!(w.players[1].score, 2, "i punti delle uccisioni restano");
+        assert_eq!(w.players[1].weapon[1], 1, "secondaria sempre pistola");
+        assert_eq!(w.players[1].safe, 0.0, "nessuna protezione al respawn");
+
+        // Trappola Luminarie rallenta e danneggia gli avversari nella stanza, ma non chi l'ha attivata.
+        w.players[0].kwh = 1000;
+        (w.players[0].x, w.players[0].z, w.players[0].prev) = (10.9, 15.0, 0);
+        (w.players[1].x, w.players[1].z, w.players[1].hp) = (14.0, 15.0, 100.0);
+        w.cmd[0] = Cmd { buttons: btn::USE, yaw: 16384, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        assert!(w.site.trap_t[site::trap::LIGHTS] > 0.0);
+        assert!(w.players[1].hp < 100.0 && w.players[1].slow > 0.0, "trappola danneggia e rallenta avversario");
+        assert_eq!(w.players[0].hp, 100.0, "attivatore immune alla propria trappola");
+        assert_eq!(w.players[0].slow, 0.0);
+
+        // Spareggio: 0 fa la seconda uccisione più tardi di 1 -> parità 2-2, vince 0 (ultima uccisione)!
+        w.players[0].score = 2;
+        w.stats[0].last_kill = 500;
+        w.stats[1].last_kill = 100;
+        assert_eq!(enemy::dm_winner(&w), Some(0));
+
+        // Scade il tempo -> fine partita.
+        w.m.timer = 0.01;
+        enemy::tick(&mut w);
+        assert_eq!(w.m.phase, phase::OVER);
+    }
+
+    #[test]
+    fn crouch_slide_precision_and_pvp_hitbox() {
+        let mut w = test_world();
+        w.m.mode = mode::DEATHMATCH;
+        enemy::join(&mut w, 0);
+        enemy::join(&mut w, 1);
+        enemy::start_match(&mut w, 123);
+        (w.players[0].x, w.players[0].z, w.players[0].yaw) = (15.0, 18.0, 0);
+        (w.players[1].x, w.players[1].z, w.players[1].yaw) = (15.0, 14.5, 0);
+        w.players[0].weapon[0] = 4; // Sonaglio (spread + bloom)
+        w.players[0].mag[0] = 32;
+
+        // 1) Accovacciamento rallenta e migliora il bloom
+        for _ in 0..30 {
+            w.cmd[0] = Cmd { buttons: btn::FWD | btn::CROUCH, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert!(w.players[0].crouch > 0.99);
+        assert!(w.players[0].vx.hypot(w.players[0].vz) < w.cfg.walk * 0.65);
+
+        // 2) Scatto da accovacciato rialza, poi accovacciati in scatto avvia la scivolata
+        for _ in 0..35 {
+            w.cmd[0] = Cmd { buttons: btn::FWD | btn::SPRINT, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+            player::step(&mut w, 0);
+            enemy::tick(&mut w);
+        }
+        assert!(w.players[0].crouch < 0.05 && w.players[0].running != 0);
+        (w.players[0].x, w.players[0].z) = (15.0, 18.0);
+        w.cmd[0] = Cmd { buttons: btn::FWD | btn::SPRINT | btn::CROUCH, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        player::step(&mut w, 0);
+        assert!(w.players[0].slide_t > 0.4, "scivolata avviata da scatto");
+        let slide_spd = w.players[0].vx.hypot(w.players[0].vz);
+        assert!(slide_spd > w.cfg.sprint, "spinta scivolata sopra lo scatto: {slide_spd}");
+
+        // 3) Hitbox PvP abbassata quando 1 è accovacciato
+        (w.players[1].x, w.players[1].z, w.players[1].crouch) = (15.0, 14.5, 1.0);
+        enemy::remember(&mut w);
+        let cur = w.phist[w.m.tick as usize % HISTORY];
+        w.pview = cur;
+        assert!(ray::player(&w.pview, 1, [15.0, 1.62, 18.0], [0.0, 0.0, -1.0]).is_none(), "colpo a quota testa in piedi passa sopra chi è accovacciato");
+        assert!(matches!(ray::player(&w.pview, 1, [15.0, 1.06, 18.0], [0.0, 0.0, -1.0]), Some((_, true))), "colpo a 1,06 m colpisce in testa chi è accovacciato");
     }
 }

@@ -69,13 +69,36 @@ export class Page {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result?.value;
   }
-  /** Apre il gioco e preme «Entra». */
-  async enter(url: string): Promise<void> {
+  /** Apre il gioco, apre Brinati, Deathmatch o Deathmatch a squadre dal menu laterale, crea o sceglie una stanza ed entra in partita. */
+  async enter(url: string, opts: { crea?: boolean; nomeStanza?: string; modo?: 'brinati' | 'deathmatch' | 'team_deathmatch' } = {}): Promise<void> {
     await this.load(url);
-    await this.js('document.querySelector("#entra").click()');
-    // Dentro davvero: posto assegnato e primo stato ricevuto. Con una rete lenta non è immediato.
+    if (url.includes('visita')) {
+      await this.js('document.querySelector("#entra-visita").click()');
+    } else {
+      const btnId = opts.modo === 'team_deathmatch' ? '#voce-tdm' : opts.modo === 'deathmatch' ? '#voce-deathmatch' : '#voce-brinati';
+      await this.js(`document.querySelector(${JSON.stringify(btnId)}).click()`);
+      for (let i = 0; i < 60; i++) {
+        if (await this.js('document.querySelector("#stanze-vuote").textContent !== "Caricamento…" || document.querySelector("#stanze-lista button") !== null')) break;
+        await sleep(50);
+      }
+      const joinedExisting = !opts.crea && await this.js(`(() => {
+        const b = document.querySelector('#stanze-lista button:not(:disabled)');
+        if (!b) return false;
+        b.click();
+        return true;
+      })()`);
+      if (!joinedExisting) {
+        await this.js('document.querySelector("#apri-crea-stanza").click()');
+        if (opts.nomeStanza) await this.js(`document.querySelector('#nome-stanza').value = ${JSON.stringify(opts.nomeStanza)}`);
+        await this.js('document.querySelector("#conferma-crea-stanza").click()');
+      }
+    }
+    // Dentro davvero: in partita, in pre-ingresso (partita già avviata) oppure in sala d'attesa (se host, avvia).
     for (let i = 0; i < 100; i++) {
-      if (await this.js('prova.stato().id >= 0 && !prova.stato().perso')) return;
+      const s = await this.js('({ id: prova.stato().id, perso: prova.stato().perso, attesa: prova.stato().attesa, avvia: !document.querySelector("#avvia-partita").hidden, entra: !document.querySelector("#entra-partita").hidden })');
+      if (s.id >= 0 && !s.perso) return;
+      if (s.entra) await this.js('document.querySelector("#entra-partita").click()');
+      else if (s.attesa && s.avvia) await this.js('document.querySelector("#avvia-partita").click()');
       await sleep(50);
     }
     throw new Error('non è entrato in partita entro 5 s');

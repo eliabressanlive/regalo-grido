@@ -1,8 +1,8 @@
 [
-  { "id": "operation", "nome": "Operation / Service", "colore": "#f28c28" },
-  { "id": "it", "nome": "IT", "colore": "#4aa8ff" },
+  { "id": "it", "nome": "IT", "colore": "#f28c28" },
+  { "id": "prodotto", "nome": "Prodotto", "colore": "#4aa8ff" },
   { "id": "trigenera", "nome": "Trigenera", "colore": "#e0464b" },
-  { "id": "sales", "nome": "Sales", "colore": "#ff6b6b" },
+  { "id": "operation-sales", "nome": "Operation/Sales", "colore": "#ff6b6b" },
   { "id": "support", "nome": "Support", "colore": "#4fb477" },
   { "id": "tecnico", "nome": "Ufficio Tecnico", "colore": "#b674f5" },
   { "id": "marketing", "nome": "Marketing", "colore": "#f2cf46" },

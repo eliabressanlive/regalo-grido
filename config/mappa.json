@@ -12,11 +12,11 @@
     { "id": "piano1", "nome": "Primo piano", "costo": 2000 }
   ],
   "stanze": [
-    { "id": "T1", "nome": "IT", "zona": "ovest", "r": [0, 0, 6, 8.6] },
-    { "id": "T2", "nome": "Operation / Service", "zona": "ovest", "r": [6, 0, 12, 6.9] },
+    { "id": "T1", "nome": "Prodotto", "zona": "ovest", "r": [0, 0, 6, 8.6] },
+    { "id": "T2", "nome": "IT", "zona": "ovest", "r": [6, 0, 12, 6.9] },
     { "id": "T3", "nome": "General Manager", "zona": "ovest", "r": [12, 0, 18.2, 6.9] },
     { "id": "T4", "nome": "CEO", "zona": "partenza", "r": [18.2, 0, 25.3, 6.9] },
-    { "id": "T5", "nome": "Sales", "zona": "est", "r": [25.3, 0, 30.3, 8.6] },
+    { "id": "T5", "nome": "Operation/Sales", "zona": "est", "r": [25.3, 0, 30.3, 8.6] },
     { "id": "T6", "nome": "Support", "zona": "atrioest", "r": [30.3, 0, 35.0, 8.6] },
     { "id": "T7", "nome": "Ufficio Tecnico", "zona": "atrioest", "r": [35.0, 0, 42.5, 7.2] },
     { "id": "T8", "nome": "Corridoio ovest", "zona": "ovest", "r": [6, 6.9, 15.5, 8.6] },
@@ -206,7 +206,7 @@
     ]
   },
   "rastrelliere": [
-    { "arma": "schiaccianoci", "stanza": "T4", "lato": "O", "c": 3.4 },
+    { "arma": "schiaccianoci", "stanza": "T14", "lato": "N", "c": 26.6 },
     { "arma": "fusibile", "stanza": "T11", "lato": "O", "c": 16.2 },
     { "arma": "abete", "stanza": "T11", "lato": "N", "c": 13.7 },
     { "arma": "sonaglio", "stanza": "T2", "lato": "O", "c": 3 },
@@ -225,8 +225,8 @@
     { "tipo": "quadro", "che": "piano1", "stanza": "P3", "lato": "N", "c": 37.2 },
     { "tipo": "timbratrice", "che": "sicurezza", "stanza": "T17", "lato": "O", "c": 14.8 },
     { "tipo": "timbratrice", "che": "straordinari", "stanza": "T1", "lato": "O", "c": 6 },
-    { "tipo": "timbratrice", "che": "manutentore", "stanza": "P7", "lato": "E", "c": 12.2 },
-    { "tipo": "timbratrice", "che": "contatori", "stanza": "P2", "lato": "N", "c": 45.4 },
+    { "tipo": "timbratrice", "che": "salute", "stanza": "P7", "lato": "E", "c": 12.2 },
+    { "tipo": "snocutrice", "stanza": "P3", "lato": "O", "c": 9.65 },
     { "tipo": "trappola", "che": "luminarie", "stanza": "T8", "lato": "N", "c": 13.6 },
     { "tipo": "trappola", "che": "albero", "stanza": "T12", "lato": "E", "c": 14.8 },
     { "tipo": "trappola", "che": "tapparella", "stanza": "T17", "lato": "S", "c": 41.2 },
@@ -239,12 +239,7 @@
     { "tipo": "estintore", "stanza": "T25", "lato": "S", "c": 46.4 },
     { "tipo": "granate", "stanza": "P9", "lato": "E", "c": 11.76 },
     { "tipo": "granate", "stanza": "T2", "lato": "S", "c": 9.8 },
-    { "tipo": "inverter", "stanza": "T1", "lato": "O", "c": 4.5 },
-    { "tipo": "macchina", "che": "ricarica", "stanza": "T10", "lato": "E", "c": 10.4 },
-    { "tipo": "macchina", "che": "velocita", "stanza": "P6", "lato": "S", "c": 27.7 },
-    { "tipo": "macchina", "che": "cadenza", "stanza": "T5", "lato": "S", "c": 27.5 },
-    { "tipo": "macchina", "che": "salute", "stanza": "T17", "lato": "E", "c": 10.2 },
-    { "tipo": "macchina", "che": "potenzia", "stanza": "T22", "lato": "E", "c": 24.15 }
+    { "tipo": "inverter", "stanza": "T1", "lato": "O", "c": 4.5 }
   ],
   "pacchi": [
     { "stanza": "T1", "lato": "S", "c": 2 },

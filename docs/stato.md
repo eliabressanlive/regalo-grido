@@ -1,20 +1,23 @@
 # Stato
 
-## Console, accovacciata, macchine, granate e inizio ondata (23/12/2026)
+## Unione dei due lavori paralleli (24/12/2026)
 
-- **Pacco di Natale:** ogni acquisto dà una sola arma, e la prende solo chi ha pagato. Dopo averla presa, o persa, si può ricomprare.
-- **Console amministratore** (F2, con il codice stampato dal server): riavvio, espulsioni e valori di gioco. I limiti dei valori sono in `packages/sim/valori.ts` e li applica il server.
-- **Accovacciata** (C): metà velocità, mira più ferma, occhi a 1,05 m. Scatto e salto rialzano. I Brinati colpiscono come prima: abbassarsi non ripara.
-- **Cinque macchine** fisse, una per zona, da 2,5 a 5 kWh: costi e moltiplicatori sono in `config/gioco.json` (`macchine`), i posti in `config/mappa.json`. Funzionano al buio: il prezzo è l'unico limite.
-- **Energia in Wh:** nel codice i valori restano numeri interi; `packages/sim/energia.ts` è l'unico punto che li scrive, con la virgola da 1000 in su.
-- **Granata:** il gesto è in `arma.ts` (`COOK` e `TOSS`), lo scoppio in `esplosione.ts`. Danno, raggio e tempi non sono cambiati.
-- **Inizio ondata:** `passaggio.ts` disegna brina e sangue in 3,3 s. Il centro resta trasparente e il numero svanisce entro 3 s; il primo Brinato compare dopo 1,5 s e deve ancora superare le barricate.
-- Tutti gli effetti hanno la versione per chi chiede meno movimento: lampi attenuati, niente onda d'urto né scossoni.
+Due serie di commit partivano da `3e9174a` e facevano in parte le stesse cose. Dove si sovrapponevano è rimasta la versione che era già su `main`.
 
-- **Verifiche:** passano `npm run check`, `npm run build`, `test:sim`, `test:coop`, `test:rete`, `test:browser`, `test:latenza`, `test:predizione`, `test:vista`, `test:suoni` e `npm run bench` (nove limiti su nove).
-  In 50 partite simulate per numero di giocatori l'ondata mediana con 1, 2, 4 e 6 è rimasta fra 6 e 11, come prima.
+| Argomento | Cosa è rimasto |
+|---|---|
+| Accovacciata | Quella di `main`, con scivolata e bersaglio abbassato in Deathmatch |
+| Macchine | Timbratrici e SNOCUTRICE di `main`. Le cinque macchine dell'altra serie non ci sono: velocità e cadenza doppie non esistono nel gioco |
+| Inizio ondata | Quello di `main` |
+| Energia | Cifre in Wh, e in kWh con la virgola da 1000 in su. Le scrive solo `packages/sim/energia.ts` |
+| Granata | Gesto di lancio in `arma.ts` (`COOK` e `TOSS`), scoppio in `esplosione.ts`, grande quanto il raggio vero anche in Deathmatch e per i razzi. Danno, raggio e tempi sono quelli di `main` |
 
-**Da giudicare giocando:** i giocatori simulati non comprano mai le macchine, quindi prezzi ed equilibrio con i potenziamenti non sono provati. Anche il volume dell'allarme va sentito in cuffia.
+I compagni si vedono lanciare: la sinistra lascia l'arma, carica dietro la spalla e frusta in avanti (`THROW_PATH` in `anim.rs`). Le macchine scartate si ritrovano nel commit `0ad0da7`.
+
+**Verifiche.** Passano tipi, core, partite simulate, `test:coop`, `test:deathmatch`, `test:tdm`, `test:accovacciamento`, `test:ombre`, `test:browser`, `test:vista`, `test:rete`, `test:predizione` e `test:suoni`. Due punti aperti, presenti anche su `main` prima dell'unione (`ef3115e`):
+
+- `npm run bench` supera due limiti su nove: triangoli (357.282 nella peggiore immagine, 304.552 prima dell'unione, limite 300.000) e avvio (6,3 s, prima 6,8 s, limite 5 s). La fluidità resta nei limiti: p95 16,8 ms.
+- `npm run test:latenza` è instabile: chiede oltre il 90% di colpi confermati, ma ne conta meno di venti. Sulla versione unita ha dato 88,2% e poi 100%, su `main` 90,0%.
 
 ## Scatti vicino al portone dell'atrio: corretti
 
@@ -147,7 +150,7 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 | Nessuno esce dall'edificio | Sì: 1.000.000 di passi su 8 combinazioni di zone aperte |
 | Pacco in una stanza a caso su 20 | Sì: su 10.000 partite ogni stanza esce tra il 4,8% e il 5,2% delle volte |
 | Un gruppo nuovo cade tra l'ondata 5 e la 8 | Con i bot: 5 da soli o in due, 6 in quattro |
-| Nessuna fonte di energia oltre il 70% nelle ondate 1–6 | Sì, la più alta è la precisione, 46–56% |
+| Nessuna fonte di kWh oltre il 70% nelle ondate 1–6 | Sì, la più alta è la precisione, 46–56% |
 | Prima porta pagabile tra la fine della prima e della seconda ondata | Sì |
 | Primo piano aperto tra l'ondata 4 e la 7 | In quattro sempre e in due quasi sempre, all'ondata 4. **Da soli di rado**: 4 partite su 30, e 0 su 7 nell'ultima serie |
 | La sagoma si vede prima che la barricata ceda, 9 volte su 10 | Sul vetro c'è da almeno 1 s in 71 casi su 72. Che chi gioca la noti è da giudicare |
@@ -170,14 +173,14 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 |---|---|
 | Quattro giocatori, il quinto resta fuori | Sì |
 | A terra 30 s, rialzo in 3,5 s, due rialzi automatici da soli | Sì |
-| Chi perde la rete rientra entro 60 s con posto, posizione, energia e colpi | Sì, da solo in circa 1,2 s. Vale anche ricaricando la pagina |
+| Chi perde la rete rientra entro 60 s con posto, posizione, kWh e colpi | Sì, da solo in circa 1,2 s. Vale anche ricaricando la pagina |
 | Giocabile con 80 ms e 3% di perdita simulati | Sì: vedi `prestazioni.md` |
 | Limiti di velocità con 32 nemici | Tutti tranne le pause di memoria, come in M1 |
 
 **Regole scelte qui**
 
 - A terra si spara ma non ci si muove, e i Brinati ignorano chi è a terra.
-- Il conto alla rovescia si ferma mentre un compagno aiuta. Chi rialza non può sparare e guadagna 60 Wh.
+- Il conto alla rovescia si ferma mentre un compagno aiuta. Chi rialza non può sparare e guadagna 60 kWh.
 - Se restano tutti scollegati la partita si ferma e aspetta, al massimo 60 s.
 - Una seconda scheda con la stessa chiave prende il posto della prima, che si ferma.
 - Un collegamento muto viene chiuso dal server dopo 6 s.
@@ -188,7 +191,7 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 | Criterio | Esito |
 |---|---|
 | Tutto il piano terra come volumi, giocabile la zona di partenza | Sì, 25 stanze con targhe. Le altre si vedono con `?visita` |
-| Fusibile, Schiaccianoci, Brinato, barricate, ondate, energia | Sì |
+| Fusibile, Schiaccianoci, Brinato, barricate, ondate, kWh | Sì |
 | Sagome sul vetro | Sì, visibili prima che i nemici arrivino all'ingresso |
 | Mappa chiusa | Sì: 1.000.000 di passi, nessuna uscita |
 | Budget con 32 nemici | Quasi: fuori limite 2 pause di memoria su 265 e 21 frame su circa 36.000 in 10 minuti. Vedi `prestazioni.md` |

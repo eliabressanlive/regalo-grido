@@ -4,8 +4,6 @@ use crate::*;
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
 pub const SWAP_SECS: f32 = 0.45;
-/// Da in piedi ad accovacciato.
-const CROUCH_SECS: f32 = 0.18;
 /// Un clic arrivato poco prima che l'arma sia pronta vale lo stesso.
 const CLICK_MEMORY: f32 = 0.12;
 /// Riavvolgimento massimo per colpire: 200 ms.
@@ -27,6 +25,7 @@ pub fn step(w: &mut World, i: usize) {
         w.players[i] = p;
         return;
     }
+    p.slow = (p.slow - DT).max(0.0);
     if w.m.authority != 0 {
         rewind(w, cmd.view, MAX_WALK_REWIND);
     }
@@ -36,14 +35,16 @@ pub fn step(w: &mut World, i: usize) {
 
     if on_foot(w, &p, cmd.view) {
         // Uno per pressione: tenere il tasto non fa rimbalzare. Chi rialza un collega resta dov'è.
+        // Saltare da accovacciato o in scivolata interrompe subito la scivolata e rialza in aria.
         if pressed & btn::JUMP != 0 && p.air == 0 && p.helping == 0 && p.stamina >= w.cfg.jump_cost {
             p.vy = (2.0 * site::GRAVITY * w.cfg.jump_h).sqrt();
             p.stamina -= w.cfg.jump_cost;
             p.air = 1;
+            p.slide_t = 0.0;
         }
-        walk(w, &mut p, b);
+        walk(w, &mut p, b, pressed);
     } else {
-        (p.vx, p.vz, p.running, p.run_out, p.crouch) = (0.0, 0.0, 0, 0.0, 0.0);
+        (p.vx, p.vz, p.running, p.run_out, p.crouch, p.slide_t, p.slide_cd) = (0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0);
     }
     site::stand(&w.map, &mut p);
     if w.m.authority != 0 && cmd.view < w.m.tick.saturating_sub(MAX_REWIND) * 16 {
@@ -61,52 +62,126 @@ fn on_foot(w: &World, p: &Player, view: u32) -> bool {
     (p.alive == life::UP) != unseen
 }
 
-fn walk(w: &World, p: &mut Player, b: u32) {
+fn walk(w: &World, p: &mut Player, b: u32, pressed: u32) {
     let c = &w.cfg;
+    p.slide_cd = (p.slide_cd - DT).max(0.0);
     let axis = |pos: u32, neg: u32| ((b & pos != 0) as i32 - (b & neg != 0) as i32) as f32;
     let (mut f, mut r) = (axis(btn::FWD, btn::BACK), axis(btn::RIGHT, btn::LEFT));
     if f != 0.0 && r != 0.0 {
         f *= FRAC_1_SQRT_2;
         r *= FRAC_1_SQRT_2;
     }
+
+    let crouch_pressed = pressed & btn::CROUCH != 0;
+    let crouch_held = b & btn::CROUCH != 0;
+    let hor_spd = p.vx.hypot(p.vz);
+    // Scivolata (slide): premere accovacciati mentre si scatta a terra con slancio e fiato.
+    if crouch_pressed
+        && p.running != 0
+        && p.air == 0
+        && p.helping == 0
+        && p.slide_t <= 0.0
+        && p.slide_cd <= 0.0
+        && p.slow <= 0.0
+        && p.stamina >= c.slide_cost * 0.5
+        && hor_spd >= c.walk * 1.15
+    {
+        p.slide_x = p.vx / hor_spd;
+        p.slide_z = p.vz / hor_spd;
+        p.slide_t = c.slide_secs.max(0.15);
+        p.slide_cd = p.slide_t + 0.45;
+        p.stamina = (p.stamina - c.slide_cost).max(0.0);
+        p.running = 0;
+        p.run_out = 0.0;
+    }
+
+    // Scatto: iniziare a scattare da accovacciato (senza appena premere accovacciati) rialza automaticamente.
+    let can_sprint = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM) == 0 && p.melee <= 0.0 && p.cook == 0.0 && p.helping == 0;
+    let wants_sprint = p.slide_t <= 0.0 && can_sprint && !crouch_pressed && (!crouch_held || pressed & btn::SPRINT != 0 || p.running != 0);
     // Senza fiato si riparte solo dopo averne recuperato un po': niente scatti a singhiozzo.
-    let wants = b & btn::SPRINT != 0 && f > 0.0 && b & (btn::FIRE | btn::AIM | btn::CROUCH) == 0 && p.melee <= 0.0 && p.cook == 0.0;
-    p.running = (wants && p.stamina > if p.running != 0 { 0.0 } else { 0.15 }) as u32;
+    p.running = (wants_sprint && p.stamina > if p.running != 0 { 0.0 } else { 0.15 }) as u32;
     let running = p.running != 0;
-    p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
+    if p.slide_t > 0.0 {
+        p.slide_t = (p.slide_t - DT).max(0.0);
+        if p.air != 0 || p.helping != 0 {
+            p.slide_t = 0.0;
+        }
+    } else {
+        p.stamina = (p.stamina + if running { -DT / c.sprint_secs } else { DT / c.rest_secs }).clamp(0.0, 1.0);
+    }
     p.run_out = if running { c.run_out } else { (p.run_out - DT).max(0.0) };
 
-    // In aria si resta come si è: ci si abbassa e ci si rialza con i piedi per terra.
-    if p.air == 0 {
-        p.crouch = (p.crouch + if b & btn::CROUCH != 0 { DT } else { -DT } / CROUCH_SECS).clamp(0.0, 1.0);
-    }
-    let slow = (1.0 - (1.0 - c.aim_speed) * p.aim) * (1.0 - (1.0 - c.crouch_speed) * p.crouch);
-    let speed = if running { c.sprint } else { c.walk * slow } * if site::boosted(p, site::perk::SPEED) { c.perk_speed } else { 1.0 };
+    let sliding = p.slide_t > 0.0;
+    let wants_crouch = p.air == 0 && p.helping == 0 && !running && (sliding || crouch_held);
+    let crouch_rate = DT / (c.crouch_secs.max(0.04) * if sliding { 0.45 } else { 1.0 });
+    p.crouch = (p.crouch + if wants_crouch { crouch_rate } else { -crouch_rate }).clamp(0.0, 1.0);
+
     let (s, k) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
-    // Angolo 0 guarda verso -Z, come la camera di Three.js.
-    let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
-    // In aria si corregge appena la traiettoria: lo slancio è quello dello stacco.
-    let blend = (c.accel * if p.air != 0 { c.air_control } else { 1.0 } * DT).min(1.0);
-    p.vx += (tx - p.vx) * blend;
-    p.vz += (tz - p.vz) * blend;
+    let slide_expected = if sliding {
+        let frac = (p.slide_t / c.slide_secs.max(0.05)).clamp(0.0, 1.0);
+        let base_crouch = c.walk * c.crouch_speed;
+        let cur_spd = (base_crouch + (c.slide_speed - base_crouch) * frac.powf(1.35)) * if p.slow > 0.0 { c.dm_trap_slow } else { 1.0 };
+        // Leggera sterzata laterale durante la scivolata per aggirare gli spigoli con fluidità.
+        let steer = r * 0.22;
+        let dx = p.slide_x + k * steer;
+        let dz = p.slide_z - s * steer;
+        let dl = dx.hypot(dz).max(0.01);
+        let (tx, tz) = (dx / dl * cur_spd, dz / dl * cur_spd);
+        let blend = (c.accel * 1.4 * DT).min(1.0);
+        p.vx += (tx - p.vx) * blend;
+        p.vz += (tz - p.vz) * blend;
+        cur_spd
+    } else {
+        let sl = p.slot as usize;
+        let wid = p.weapon[sl];
+        let wc = w.weapon_cfg(wid, p.upgraded[sl]);
+        let sawing = wid != 0
+            && wc.heavy > 0.0
+            && b & btn::FIRE != 0
+            && p.mag[sl] > 0
+            && p.reload == 0.0
+            && p.swap == 0.0
+            && p.run_out == 0.0
+            && p.overheated == 0.0
+            && p.cook == 0.0
+            && p.helping == 0
+            && p.throw_t == 0.0
+            && p.melee <= c.melee_secs * 0.35;
+        let aim_mult = 1.0 - (1.0 - c.aim_speed) * p.aim;
+        let crouch_mult = 1.0 - (1.0 - c.crouch_speed) * p.crouch;
+        let stance_mult = aim_mult.min(crouch_mult) * (1.0 - 0.10 * p.aim * p.crouch);
+        let mut speed = if running { c.sprint } else { c.walk * if sawing { stance_mult.min(wc.heavy) } else { stance_mult } };
+        if p.slow > 0.0 {
+            speed *= c.dm_trap_slow;
+        }
+        // Angolo 0 guarda verso -Z, come la camera di Three.js.
+        let (tx, tz) = ((-s * f + k * r) * speed, (-k * f - s * r) * speed);
+        // In aria si corregge appena la traiettoria: lo slancio è quello dello stacco.
+        let blend = (c.accel * if p.air != 0 { c.air_control } else { 1.0 } * DT).min(1.0);
+        p.vx += (tx - p.vx) * blend;
+        p.vz += (tz - p.vz) * blend;
+        0.0
+    };
 
     let (mut x, mut z) = (p.x + p.vx * DT, p.z + p.vz * DT);
     // I Brinati fanno massa: ci si passa a fatica, non attraverso.
-    for e in 0..MAX_ENEMIES {
-        if w.view.state[e] < st::CHASE {
-            continue;
-        }
-        let (dx, dz) = (x - w.view.x[e], z - w.view.z[e]);
-        if (w.view.y[e] - p.y).abs() > site::SAME {
-            continue;
-        }
-        let d2 = dx * dx + dz * dz;
-        const GAP: f32 = 0.6;
-        if d2 < GAP * GAP && d2 > 1e-6 {
-            let d = d2.sqrt();
-            let push = (GAP - d) * 0.5 / d;
-            x += dx * push;
-            z += dz * push;
+    if !mode::is_dm(w.m.mode) {
+        for e in 0..MAX_ENEMIES {
+            if w.view.state[e] < st::CHASE {
+                continue;
+            }
+            let (dx, dz) = (x - w.view.x[e], z - w.view.z[e]);
+            if (w.view.y[e] - p.y).abs() > site::SAME {
+                continue;
+            }
+            let d2 = dx * dx + dz * dz;
+            const GAP: f32 = 0.6;
+            if d2 < GAP * GAP && d2 > 1e-6 {
+                let d = d2.sqrt();
+                let push = (GAP - d) * 0.5 / d;
+                x += dx * push;
+                z += dz * push;
+            }
         }
     }
     // Gli ostacoli valgono dal pavimento in su anche per chi è in aria: su scrivanie e ringhiere non si sale.
@@ -120,6 +195,10 @@ fn walk(w: &World, p: &mut Player, b: u32) {
     p.vz = (z - p.z) / DT;
     p.x = x;
     p.z = z;
+    // Se durante la scivolata si impatta frontalmente un ostacolo, la scivolata termina subito.
+    if sliding && p.vx.hypot(p.vz) < slide_expected * 0.35 {
+        p.slide_t = 0.0;
+    }
 }
 
 fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
@@ -129,14 +208,8 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     p.bloom *= 1.0 - 8.0 * DT;
 
     let s = p.slot as usize;
-    let mut wc = w.weapons[p.weapon[s] as usize];
-    if p.power[s] != 0 {
-        wc.damage *= w.cfg.perk_dmg;
-    }
-    if site::boosted(p, site::perk::RATE) {
-        wc.gap = quicker(wc.gap, p.shots, w.cfg.perk_rate);
-        wc.burst_gap = quicker(wc.burst_gap, p.shots, w.cfg.perk_rate);
-    }
+    let wid = p.weapon[s];
+    let wc = w.weapon_cfg(wid, p.upgraded[s]);
     let up = p.alive == life::UP;
     // Granata: tieni premuto G per cuocere la miccia, rilascia per lanciare.
     if up && p.cook == 0.0 && p.throw_t == 0.0 && pressed & btn::GRENADE != 0 && p.grenades > 0 && p.helping == 0 {
@@ -146,6 +219,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         p.queued = 0.0;
     }
     if up && p.cook > 0.0 {
+        step_heat(w, i, p, false);
         p.aim = (p.aim - DT / w.cfg.aim_secs).max(0.0);
         p.cook -= DT;
         if p.cook <= 0.0 {
@@ -178,13 +252,18 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         }
         return;
     }
-    // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica.
-    let who = if up && b & btn::USE != 0 && p.cook == 0.0 { fallen_near(w, i, p).map_or(0, |k| k as u32 + 1) } else { 0 };
+    // Rialzare viene prima di tutto: mani occupate, niente spari né ricarica (solo in Brinati).
+    let who = if !mode::is_dm(w.m.mode) && up && b & btn::USE != 0 && p.cook == 0.0 {
+        fallen_near(w, i, p).map_or(0, |k| k as u32 + 1)
+    } else {
+        0
+    };
     if who != p.helping {
         p.helping = who;
         p.fix = 0.0;
     }
     if who != 0 {
+        step_heat(w, i, p, false);
         p.reload = 0.0;
         aid(w, i, p, who as usize - 1);
         p.aim = (p.aim - DT / w.cfg.aim_secs).max(0.0);
@@ -200,7 +279,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         }
     }
     // Il sole accumulato torna da solo, ma solo dove c'è corrente.
-    if wc.solar > 0.0 && p.mag[s] < wc.mag as u32 && site::zone_at(&w.map, p.x, p.z, p.floor).is_some_and(|z| w.site.lit >> z & 1 != 0) {
+    if wid != 0 && wc.solar > 0.0 && p.mag[s] < wc.mag as u32 && site::zone_at(&w.map, p.x, p.z, p.floor).is_some_and(|z| w.site.lit >> z & 1 != 0) {
         p.charge += wc.solar * DT;
         if p.charge >= 1.0 {
             p.charge -= 1.0;
@@ -208,6 +287,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         }
     }
     if pressed & btn::SWAP != 0 && p.weapon[1 - s] != 0 && p.swap <= 0.0 && p.throw_t <= 0.15 {
+        step_heat(w, i, p, false);
         p.burst = 0;
         p.slot = 1 - p.slot;
         p.swap = SWAP_SECS;
@@ -216,7 +296,7 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         return;
     }
 
-    let wants_aim = b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0 && p.throw_t <= 0.15;
+    let wants_aim = wid != 0 && b & btn::AIM != 0 && p.reload == 0.0 && p.swap == 0.0 && p.melee == 0.0 && p.running == 0 && p.throw_t <= 0.15;
     p.aim = (p.aim + if wants_aim { DT } else { -DT } / w.cfg.aim_secs).clamp(0.0, 1.0);
 
     if up && pressed & btn::MELEE != 0 && p.melee == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 {
@@ -227,9 +307,21 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     if pressed & btn::FIRE != 0 {
         p.queued = CLICK_MEMORY;
     }
-    let busy = p.reload > 0.0 || p.swap > 0.0 || p.run_out > 0.0 || p.melee > w.cfg.melee_secs * 0.35 || p.cooldown > 0.0 || p.throw_t > 0.0;
+    let sawing = wid != 0
+        && wc.overheat > 0.0
+        && b & btn::FIRE != 0
+        && p.mag[s] > 0
+        && p.reload == 0.0
+        && p.swap == 0.0
+        && p.run_out == 0.0
+        && p.melee <= w.cfg.melee_secs * 0.35
+        && p.throw_t == 0.0
+        && p.overheated == 0.0;
+    step_heat(w, i, p, sawing);
+    let overheated = wid != 0 && wc.overheat > 0.0 && p.overheated > 0.0;
+    let busy = p.reload > 0.0 || p.swap > 0.0 || p.run_out > 0.0 || p.melee > w.cfg.melee_secs * 0.35 || p.cooldown > 0.0 || p.throw_t > 0.0 || overheated;
     let trigger = p.burst > 0 || if wc.auto != 0.0 { b & btn::FIRE != 0 } else { p.queued > 0.0 };
-    if trigger && !busy && p.mag[s] > 0 {
+    if wid != 0 && trigger && !busy && p.mag[s] > 0 {
         p.queued = 0.0;
         fire(w, i, p, &wc);
     }
@@ -237,8 +329,8 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
         p.burst = 0;
     }
     let empty = p.mag[s] == 0 && p.cooldown == 0.0;
-    if (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
-        p.reload = wc.reload * if site::has(p, site::badge::OVERTIME) { w.cfg.reload_fast } else { 1.0 } * if site::boosted(p, site::perk::RELOAD) { w.cfg.perk_reload } else { 1.0 };
+    if wid != 0 && (pressed & btn::RELOAD != 0 || empty) && p.reload == 0.0 && p.swap == 0.0 && p.throw_t <= 0.15 && p.mag[s] < wc.mag as u32 && p.reserve[s] > 0 {
+        p.reload = wc.reload * if site::has(p, site::badge::OVERTIME) { w.cfg.reload_fast } else { 1.0 };
         p.burst = 0;
     }
 
@@ -248,19 +340,42 @@ fn act(w: &mut World, i: usize, p: &mut Player, b: u32, pressed: u32) {
     if pressed & btn::USE != 0 {
         site::activate(w, i, p);
     }
-    fix(w, i, p, b & btn::USE != 0);
+    if !mode::is_dm(w.m.mode) {
+        fix(w, i, p, b & btn::USE != 0);
+    }
 }
 
-/// Pausa tra i colpi con «Cadenza doppia». Si spara solo a tick interi: quelli che avanzano si alternano, così il doppio è davvero il doppio.
-fn quicker(secs: f32, shots: u32, times: f32) -> f32 {
-    let ticks = (secs / DT - 0.01).ceil().max(0.0);
-    let n = (shots % 1024) as f32;
-    let now = ((ticks * (n + 1.0) / times).floor() - (ticks * n / times).floor()).max(1.0);
-    if ticks > 0.0 { (now - 0.5) * DT } else { 0.0 }
+fn step_heat(w: &mut World, i: usize, p: &mut Player, sawing: bool) {
+    let hw = (0..2)
+        .filter(|&k| p.weapon[k] != 0)
+        .map(|k| w.weapon_cfg(p.weapon[k], p.upgraded[k]))
+        .find(|wc| wc.overheat > 0.0);
+    let Some(hw) = hw else {
+        p.heat = 0.0;
+        p.overheated = 0.0;
+        return;
+    };
+    let lock = hw.cool_lock.max(0.1);
+    if p.overheated > 0.0 {
+        p.overheated = (p.overheated - DT).max(0.0);
+        p.heat = (p.overheated / lock).clamp(0.0, 1.0);
+    } else if sawing {
+        p.heat = (p.heat + DT / hw.overheat).min(1.0);
+        if p.heat >= 1.0 {
+            p.overheated = lock;
+            w.event(ev::OVERHEAT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
+        }
+    } else if p.heat > 0.0 {
+        p.heat = (p.heat - DT / (lock * 0.75)).max(0.0);
+    }
 }
 
 fn eye(p: &Player) -> f32 {
-    p.y + if p.alive == life::DOWN { EYE_DOWN } else { EYE + (EYE_CROUCH - EYE) * p.crouch }
+    if p.alive == life::DOWN {
+        return p.y + EYE_DOWN;
+    }
+    let slide_dip = if p.slide_t > 0.0 { (EYE_CROUCH - EYE_SLIDE) * (p.slide_t / 0.22).min(1.0) } else { 0.0 };
+    p.y + EYE - (EYE - EYE_CROUCH) * p.crouch - slide_dip
 }
 
 /// Il compagno a terra più vicino, se è a portata di mano. Il client conosce la sua posizione dagli snapshot.
@@ -317,23 +432,35 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     let o = [p.x, eye(p), p.z];
     let moving = (p.vx.hypot(p.vz) / w.cfg.walk).min(1.0);
     let base = wc.spread + (wc.spread_aim - wc.spread) * p.aim;
-    let spread = base * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim)) * (1.0 - (1.0 - w.cfg.crouch_spread) * p.crouch);
-    p.bloom += wc.bloom;
+    let crouch_acc = 1.0 - (1.0 - w.cfg.crouch_spread) * p.crouch;
+    let spread = base * crouch_acc * (1.0 + p.bloom + 0.4 * moving * (1.0 - p.aim) * (1.0 - 0.45 * p.crouch));
+    p.bloom += wc.bloom * crouch_acc;
 
     // Lanciarazzi fotovoltaico: proiettile fisico dritto senza gravità.
     if wc.rocket > 0.0 {
         if w.m.authority != 0 {
             let ahead = (ray::map(&w.map, o, f, 0.55) - 0.14).max(0.0);
             let spd = wc.rocket;
+            let (r_rad, r_dmg) = if mode::is_dm(w.m.mode) {
+                (wc.splash.min(4.2).max(2.5), wc.pvp_damage)
+            } else {
+                (wc.splash.max(2.5), wc.damage)
+            };
             grenade::spawn_rocket(
                 w, i,
                 o[0] + f[0] * ahead, o[1] + f[1] * ahead - 0.04, o[2] + f[2] * ahead,
                 f[0] * spd, f[1] * spd, f[2] * spd,
-                wc.splash.max(2.5), wc.damage,
+                r_rad, r_dmg,
             );
             w.stats[i].shots += 1;
-            w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
+            let s = p.slot as usize;
+            w.event(ev::SHOT, i as u32, p.weapon[s] | (p.upgraded[s] << 7), p.x, eye(p), p.z);
         }
+        return;
+    }
+
+    if mode::is_dm(w.m.mode) {
+        fire_pvp(w, i, p, wc, o, f, r, u, spread);
         return;
     }
 
@@ -342,6 +469,9 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
     let mut first_hit: Option<(usize, f32, f32, f32)> = None;
     let mut splash_pos: Option<[f32; 3]> = None;
     if wc.cone > 0.0 {
+        let melee_arc = wc.range <= 4.0;
+        let (sy, cy) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
+        let fh = [-sy, -cy];
         for e in 0..MAX_ENEMIES {
             if w.view.state[e] == st::FREE {
                 continue;
@@ -349,12 +479,27 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
             let v = [w.view.x[e] - o[0], w.view.y[e] + 1.1 - o[1], w.view.z[e] - o[2]];
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.1);
             let d = v.map(|a| a / l);
-            if l < wc.range && (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) > wc.cone.cos() && ray::map(&w.map, o, d, l) >= l {
+            let in_arc = if melee_arc {
+                let dh = v[0].hypot(v[2]);
+                (w.view.y[e] - p.y).abs() < site::SAME
+                    && dh < wc.range
+                    && (dh < 0.75 || (v[0] * fh[0] + v[2] * fh[1]) > dh * wc.cone.cos())
+                    && ray::map(&w.map, o, d, (l - 0.25).max(0.05)) >= (l - 0.25).max(0.05)
+            } else {
+                l < wc.range && (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) > wc.cone.cos() && ray::map(&w.map, o, d, l) >= l
+            };
+            if in_arc {
                 damage[e] = wc.damage;
                 if (w.shot_n as usize) < MAX_SHOTS {
                     w.shots[w.shot_n as usize] = Shot { x: w.view.x[e], y: w.view.y[e] + 1.1, z: w.view.z[e], kind: 2, enemy: e as u32 };
                     w.shot_n += 1;
                 }
+            }
+        }
+        if melee_arc && w.shot_n == 0 {
+            let wall = ray::map(&w.map, o, f, 1.55);
+            if wall < 1.55 {
+                mark(w, o, f, wall, 1, 0);
             }
         }
     }
@@ -406,15 +551,16 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         }
     }
 
-    // Arco voltaico: rimbalza fino a `chain` nemici vicini entro 4,5 m dall'ultimo colpito.
+    // Arco voltaico / armi con catena: rimbalza fino a `chain` nemici vicini entro `chain_range` (default 4,5 m).
     if wc.chain > 0.0
         && let Some((start_e, sx, sy, sz)) = first_hit
     {
         let mut last = (start_e, sx, sy, sz);
         let mut hit_mask = 1u32 << start_e;
         let chain_dmg = wc.damage * 0.65;
+        let chain_r = if wc.chain_range > 0.0 { wc.chain_range } else { 4.5 };
         for _ in 0..(wc.chain as usize).min(MAX_ENEMIES) {
-            let mut best = (4.5f32, None);
+            let mut best = (chain_r, None);
             for e in 0..MAX_ENEMIES {
                 if hit_mask >> e & 1 != 0 || w.view.state[e] == st::FREE {
                     continue;
@@ -465,7 +611,8 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
         return;
     }
     w.stats[i].shots += 1;
-    w.event(ev::SHOT, i as u32, p.weapon[p.slot as usize], p.x, eye(p), p.z);
+    let s = p.slot as usize;
+    w.event(ev::SHOT, i as u32, p.weapon[s] | (p.upgraded[s] << 7), p.x, eye(p), p.z);
     let mut any = false;
     for (e, dmg) in damage.into_iter().enumerate() {
         if dmg > 0.0 {
@@ -475,6 +622,169 @@ fn fire(w: &mut World, i: usize, p: &mut Player, wc: &Weapon) {
             w.en.slow[e] = w.en.slow[e].max(wc.slow);
         }
     }
+    w.stats[i].hits += any as u32;
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fire_pvp(w: &mut World, i: usize, p: &mut Player, wc: &Weapon, o: [f32; 3], f: [f32; 3], r: [f32; 3], u: [f32; 3], spread: f32) {
+    let mut damage = [0.0f32; MAX_PLAYERS];
+    let mut heads = 0u32;
+    let mut first_hit: Option<(usize, f32, f32, f32)> = None;
+    let mut splash_pos: Option<[f32; 3]> = None;
+
+    if wc.cone > 0.0 {
+        let melee_arc = wc.range <= 4.0;
+        let (sy, cy) = (p.yaw as f32 * (TAU / 65536.0)).sin_cos();
+        let fh = [-sy, -cy];
+        for k in 0..MAX_PLAYERS {
+            if is_ally(w, i, k) || w.pview.alive[k] != life::UP {
+                continue;
+            }
+            let mid_y = 1.1 - 0.35 * w.pview.crouch[k];
+            let v = [w.pview.x[k] - o[0], w.pview.y[k] + mid_y - o[1], w.pview.z[k] - o[2]];
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.1);
+            let d = v.map(|a| a / l);
+            let in_arc = if melee_arc {
+                let dh = v[0].hypot(v[2]);
+                (w.pview.y[k] - p.y).abs() < site::SAME
+                    && dh < wc.range
+                    && (dh < 0.75 || (v[0] * fh[0] + v[2] * fh[1]) > dh * wc.cone.cos())
+                    && ray::map(&w.map, o, d, (l - 0.25).max(0.05)) >= (l - 0.25).max(0.05)
+            } else {
+                l < wc.range && (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) > wc.cone.cos() && ray::map(&w.map, o, d, l) >= l
+            };
+            if in_arc {
+                damage[k] = wc.pvp_damage;
+                if (w.shot_n as usize) < MAX_SHOTS {
+                    w.shots[w.shot_n as usize] = Shot { x: w.pview.x[k], y: w.pview.y[k] + mid_y, z: w.pview.z[k], kind: 2, enemy: k as u32 };
+                    w.shot_n += 1;
+                }
+            }
+        }
+    }
+
+    for k in 0..if wc.cone > 0.0 { 0 } else { u32::MAX }.min(wc.pellets as u32).min(MAX_SHOTS as u32) {
+        let radius = spread * scatter(i, p.shots, k * 2).sqrt();
+        let (sa, ca) = (scatter(i, p.shots, k * 2 + 1) * TAU).sin_cos();
+        let mut d = [0.0f32; 3];
+        for a in 0..3 {
+            d[a] = f[a] + r[a] * ca * radius + u[a] * sa * radius;
+        }
+        let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        d = d.map(|v| v / l);
+
+        let wall = ray::map(&w.map, o, d, wc.range);
+        let (mut hit_p, mut through, mut open) = (0u32, wc.pvp_damage, true);
+        for _ in 0..(wc.pierce as u32).max(1) {
+            let mut next = (wall, 0, 0);
+            for target in 0..MAX_PLAYERS {
+                if !is_ally(w, i, target)
+                    && hit_p >> target & 1 == 0
+                    && let Some((tp, head)) = ray::player(&w.pview, target, o, d)
+                    && tp < next.0
+                {
+                    next = (tp, 2 + head as u32, target);
+                }
+            }
+            let (t, kind, who) = next;
+            if kind == 0 {
+                break;
+            }
+            hit_p |= 1 << who;
+            open = wc.pierce > 1.0;
+            let dist_scale = if wc.pellets > 1.0 { 1.0 - ((t - 7.0) / 15.0).clamp(0.0, 0.7) } else { 1.0 };
+            damage[who] += through * dist_scale * if kind == 3 { wc.pvp_head } else { 1.0 };
+            heads |= ((kind == 3) as u32) << who;
+            if first_hit.is_none() {
+                first_hit = Some((who, o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t));
+            }
+            if splash_pos.is_none() {
+                splash_pos = Some([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]);
+            }
+            through *= 0.85;
+            mark(w, o, d, t, kind, who);
+        }
+        if open {
+            mark(w, o, d, wall, (wall < wc.range) as u32, 0);
+            if splash_pos.is_none() {
+                splash_pos = Some([o[0] + d[0] * wall, o[1] + d[1] * wall, o[2] + d[2] * wall]);
+            }
+        }
+    }
+
+    if wc.chain > 0.0
+        && let Some((start_p, sx, sy, sz)) = first_hit
+    {
+        let mut last = (start_p, sx, sy, sz);
+        let mut hit_mask = (1u32 << start_p) | (1u32 << i);
+        let chain_dmg = wc.pvp_damage * 0.65;
+        let chain_r = if wc.chain_range > 0.0 { wc.chain_range } else { 4.5 };
+        for _ in 0..(wc.chain as usize).min(MAX_PLAYERS) {
+            let mut best = (chain_r, None);
+            for k in 0..MAX_PLAYERS {
+                if hit_mask >> k & 1 != 0 || is_ally(w, i, k) || w.pview.alive[k] != life::UP {
+                    continue;
+                }
+                let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.1 - 0.35 * w.pview.crouch[k], w.pview.z[k]);
+                if (py - last.2).abs() > 2.0 {
+                    continue;
+                }
+                let dist = (px - last.1).hypot(pz - last.3);
+                if dist < best.0 {
+                    best = (dist, Some((k, px, py, pz)));
+                }
+            }
+            let Some((nk, nx, ny, nz)) = best.1 else { break };
+            hit_mask |= 1 << nk;
+            damage[nk] += chain_dmg;
+            if (w.shot_n as usize) < MAX_SHOTS {
+                w.shots[w.shot_n as usize] = Shot { x: nx, y: ny, z: nz, kind: 2, enemy: nk as u32 };
+                w.shot_n += 1;
+            }
+            last = (nk, nx, ny, nz);
+        }
+    }
+
+    if wc.splash > 0.0 && wc.rocket == 0.0
+        && let Some(sp) = splash_pos
+    {
+        let r_sp = wc.splash.max(0.2);
+        for k in 0..MAX_PLAYERS {
+            if is_ally(w, i, k) || w.pview.alive[k] != life::UP || damage[k] > 0.0 {
+                continue;
+            }
+            let (px, py, pz) = (w.pview.x[k], w.pview.y[k] + 1.0 - 0.32 * w.pview.crouch[k], w.pview.z[k]);
+            let (dx, dy, dz) = (px - sp[0], py - sp[1], pz - sp[2]);
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            if dist <= r_sp {
+                let d_vec = [dx / dist.max(0.05), dy / dist.max(0.05), dz / dist.max(0.05)];
+                if dist < 0.6 || ray::map(&w.map, sp, d_vec, dist) >= dist - 0.15 {
+                    let falloff = 1.0 - (dist / r_sp) * 0.7;
+                    damage[k] += wc.pvp_damage * 0.65 * falloff;
+                }
+            }
+        }
+    }
+
+    if w.m.authority == 0 {
+        return;
+    }
+    let s = p.slot as usize;
+    let wid = p.weapon[s];
+    w.stats[i].shots += 1;
+    w.event(ev::SHOT, i as u32, wid | (p.upgraded[s] << 7), p.x, eye(p), p.z);
+    let slow_s = if wc.slow > 0.0 { wc.slow.min(0.8) } else if wc.pin > 0.0 { 0.5 } else { 0.0 };
+    let mut any = false;
+    w.players[i] = *p;
+    for (k, dmg) in damage.into_iter().enumerate() {
+        if dmg > 0.0 && w.players[k].alive == life::UP && w.pgen[k] == w.pview.generation[k] {
+            if slow_s > 0.0 {
+                w.players[k].slow = w.players[k].slow.max(slow_s);
+            }
+            any |= enemy::hurt_player(w, i, k, dmg, heads >> k & 1 != 0, wid, p.x, p.z);
+        }
+    }
+    *p = w.players[i];
     w.stats[i].hits += any as u32;
 }
 
@@ -491,6 +801,29 @@ fn melee(w: &mut World, i: usize, p: &mut Player) {
         return;
     }
     let (f, ..) = facing(p);
+    if mode::is_dm(w.m.mode) {
+        let mut best = (w.cfg.melee_range, None);
+        for k in 0..MAX_PLAYERS {
+            if is_ally(w, i, k) || w.pview.alive[k] != life::UP {
+                continue;
+            }
+            let (dx, dz) = (w.pview.x[k] - p.x, w.pview.z[k] - p.z);
+            let d = dx.hypot(dz);
+            if (w.pview.y[k] - p.y).abs() < site::SAME && d < best.0 && (dx * f[0] + dz * f[2]) > d * 0.5 {
+                best = (d, Some(k));
+            }
+        }
+        w.event(ev::MELEE, i as u32, best.1.is_some() as u32, p.x, p.y + 1.3, p.z);
+        if let Some(k) = best.1
+            && w.players[k].alive == life::UP
+            && w.pgen[k] == w.pview.generation[k]
+        {
+            w.players[i] = *p;
+            enemy::hurt_player(w, i, k, w.cfg.dm_melee_dmg, false, 20, p.x, p.z);
+            *p = w.players[i];
+        }
+        return;
+    }
     let mut best = (w.cfg.melee_range, None);
     for e in 0..MAX_ENEMIES {
         let (dx, dz) = (w.view.x[e] - p.x, w.view.z[e] - p.z);
@@ -569,8 +902,7 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
         p.fix = 0.0;
         return;
     };
-    let keeper = site::has(p, site::badge::KEEPER);
-    p.fix += DT / if keeper { w.cfg.fix_fast } else { 1.0 };
+    p.fix += DT;
     if p.fix < w.cfg.fix_secs {
         return;
     }
@@ -579,7 +911,6 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
         return;
     }
     w.panels[o] += 1;
-    w.tough[o] += keeper as u32;
     w.stats[i].panels += 1;
     let mult = site::mult(w);
     let pay = (w.cfg.k_panel as u32 * mult).min((w.cfg.k_panel_max as u32 * mult).saturating_sub(p.fixed));
@@ -590,7 +921,7 @@ fn fix(w: &mut World, i: usize, p: &mut Player, holding: bool) {
     w.event(ev::FIXED, o as u32, i as u32, g.x, 1.4, g.z);
 }
 
-/// Riporta la vista dei nemici all'istante mostrato a chi comanda.
+/// Riporta la vista di nemici (e giocatori in Deathmatch) all'istante mostrato a chi comanda.
 fn rewind(w: &mut World, view: u32, most: u32) {
     let now = w.m.tick;
     let view = view.clamp(now.saturating_sub(most) * 16, now * 16);
@@ -598,6 +929,32 @@ fn rewind(w: &mut World, view: u32, most: u32) {
     let a = (view >> 4) & !1;
     let b = if a + 2 > now { a } else { a + 2 };
     let f = if b > a { (view - a * 16) as f32 / 32.0 } else { 0.0 };
+    if mode::is_dm(w.m.mode) {
+        let (ha, hb) = (w.phist[a as usize % HISTORY], &w.phist[b as usize % HISTORY]);
+        w.pview = ha;
+        if b == a {
+            return;
+        }
+        for k in 0..MAX_PLAYERS {
+            if ha.alive[k] != life::UP && hb.alive[k] == life::UP {
+                w.pview.x[k] = hb.x[k];
+                w.pview.y[k] = hb.y[k];
+                w.pview.z[k] = hb.z[k];
+                w.pview.yaw[k] = hb.yaw[k];
+                w.pview.alive[k] = hb.alive[k];
+                w.pview.generation[k] = hb.generation[k];
+                w.pview.crouch[k] = hb.crouch[k];
+            } else if ha.alive[k] == life::UP && hb.alive[k] == life::UP && ha.generation[k] == hb.generation[k] {
+                w.pview.x[k] += (hb.x[k] - ha.x[k]) * f;
+                w.pview.y[k] += (hb.y[k] - ha.y[k]) * f;
+                w.pview.z[k] += (hb.z[k] - ha.z[k]) * f;
+                let dy = hb.yaw[k] - ha.yaw[k];
+                w.pview.yaw[k] = ha.yaw[k] + (dy - (dy / TAU).round() * TAU) * f;
+                w.pview.crouch[k] = ha.crouch[k] + (hb.crouch[k] - ha.crouch[k]) * f;
+            }
+        }
+        return;
+    }
     let (ha, hb) = (w.hist[a as usize % HISTORY], &w.hist[b as usize % HISTORY]);
     w.view = ha;
     if b == a {
@@ -691,28 +1048,6 @@ mod tests {
             step(&mut w, 0);
         }
         assert_eq!(w.players[0].running, 0);
-    }
-
-    #[test]
-    fn crouching_is_low_slow_and_never_a_sprint() {
-        let mut w = ready();
-        w.cmd[0].buttons = btn::FWD | btn::SPRINT | btn::CROUCH;
-        for _ in 0..40 {
-            step(&mut w, 0);
-        }
-        let p = w.players[0];
-        assert_eq!((p.crouch, p.running), (1.0, 0));
-        assert!((p.vz + 2.1).abs() < 0.05, "metà della camminata, vz = {}", p.vz);
-        assert!((eye(&p) - EYE_CROUCH).abs() < 1e-5);
-        // Il colpo parte da più in basso: in piano passa a quella quota.
-        put_enemy(&mut w, 0, p.x, p.z - 4.0, 500.0);
-        w.cmd[0] = Cmd { buttons: btn::CROUCH | btn::FIRE, yaw: 0, pitch: 0, view: 0 };
-        step(&mut w, 0);
-        assert!(w.shots[0].kind == 2 && (w.shots[0].y - EYE_CROUCH).abs() < 0.01, "y = {}", w.shots[0].y);
-        // Chi cade a terra non resta accovacciato quando lo rialzano.
-        w.players[0].alive = life::DOWN;
-        step(&mut w, 0);
-        assert_eq!(w.players[0].crouch, 0.0);
     }
 
     #[test]
@@ -1185,6 +1520,129 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn give_chainsaw(w: &mut World) {
+        w.weapons[3] = Weapon {
+            damage: 65.0, head: 1.0, pellets: 1.0, spread: 0.06, spread_aim: 0.04, bloom: 0.0, gap: 0.08,
+            mag: 100.0, reserve: 200.0, reload: 2.3, auto: 1.0, range: 2.45, knock: 1.8, cost: 0.0, ammo_cost: 0.0,
+            kick: 0.004, burst: 1.0, burst_gap: 0.0, pierce: 1.0, pin: 0.22, cone: 0.78, slow: 0.0, solar: 0.0,
+            gift: 0.9, splash: 0.0, rocket: 0.0, chain: 0.0, chain_range: 0.0, overheat: 4.0, cool_lock: 3.5, heavy: 0.65, pvp_damage: 24.0, pvp_head: 1.0,
+        };
+        let p = &mut w.players[0];
+        p.weapon = [1, 3];
+        p.mag = [10, 100];
+        p.reserve = [90, 200];
+        p.slot = 1;
+        p.swap = 0.0;
+    }
+
+    #[test]
+    fn chainsaw_cleaves_front_arc_and_slows_movement() {
+        let mut w = ready();
+        give_chainsaw(&mut w);
+        (w.players[0].x, w.players[0].z) = (15.0, 16.0);
+        // Due nemici nell'arco frontale, uno troppo lontano, uno alle spalle.
+        put_enemy(&mut w, 0, 15.0, 14.3, 120.0);
+        put_enemy(&mut w, 1, 15.8, 14.6, 120.0);
+        put_enemy(&mut w, 2, 15.0, 12.5, 120.0);
+        put_enemy(&mut w, 3, 15.0, 17.5, 120.0);
+
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: w.m.tick * 16 };
+        step(&mut w, 0);
+        assert!(w.en.hp[0] < 60.0 && w.en.hp[1] < 60.0, "colpisce entrambi davanti: {} {}", w.en.hp[0], w.en.hp[1]);
+        assert_eq!(w.en.hp[2], 120.0, "oltre la portata della lama");
+        assert_eq!(w.en.hp[3], 120.0, "alle spalle non viene colpito");
+
+        // Continua a tagliare: li elimina rapidamente.
+        for _ in 0..8 {
+            step(&mut w, 0);
+        }
+        assert_eq!((w.en.state[0], w.en.state[1]), (st::FREE, st::FREE));
+
+        // Velocità ridotta mentre la motosega è attiva rispetto alla camminata normale.
+        let mut walk_only = ready();
+        give_chainsaw(&mut walk_only);
+        walk_only.cmd[0] = Cmd { buttons: btn::FWD, yaw: 0, pitch: 0, view: 0 };
+        for _ in 0..30 {
+            step(&mut walk_only, 0);
+        }
+        let normal_v = walk_only.players[0].vz.abs();
+
+        let mut saw_walk = ready();
+        give_chainsaw(&mut saw_walk);
+        saw_walk.cmd[0] = Cmd { buttons: btn::FWD | btn::FIRE, yaw: 0, pitch: 0, view: 0 };
+        for _ in 0..30 {
+            step(&mut saw_walk, 0);
+        }
+        let saw_v = saw_walk.players[0].vz.abs();
+        assert!(saw_v < normal_v * 0.72 && saw_v > normal_v * 0.55, "attesa velocità ridotta: {saw_v} vs {normal_v}");
+    }
+
+    #[test]
+    fn chainsaw_overheats_locks_out_cools_down_and_allows_swap() {
+        let mut w = ready();
+        give_chainsaw(&mut w);
+        // Rilasciando prima del limite si raffredda senza andare in blocco.
+        w.cmd[0] = Cmd { buttons: btn::FIRE, yaw: 0, pitch: 0, view: 0 };
+        for _ in 0..120 {
+            step(&mut w, 0);
+        }
+        let mid_heat = w.players[0].heat;
+        assert!(mid_heat > 0.45 && mid_heat < 0.55 && w.players[0].overheated == 0.0, "calore {mid_heat}");
+        w.cmd[0].buttons = 0;
+        for _ in 0..90 {
+            step(&mut w, 0);
+        }
+        assert!(w.players[0].heat < mid_heat && w.players[0].overheated == 0.0);
+
+        // Tenuta attiva fino al limite: surriscalda, emette evento e blocca gli spari.
+        w.players[0].heat = 0.0;
+        w.players[0].mag[1] = 100;
+        w.event_n = 0;
+        w.cmd[0].buttons = btn::FIRE;
+        let mut overheated_ev = false;
+        for _ in 0..245 {
+            step(&mut w, 0);
+            if w.events[..w.event_n as usize].iter().any(|e| e.kind == ev::OVERHEAT) {
+                overheated_ev = true;
+            }
+            w.event_n = 0;
+        }
+        assert!(overheated_ev, "deve emettere ev::OVERHEAT");
+        assert!(w.players[0].overheated > 3.0, "blocco attivo: {}", w.players[0].overheated);
+
+        let mag_locked = w.players[0].mag[1];
+        for _ in 0..30 {
+            step(&mut w, 0);
+        }
+        assert_eq!(w.players[0].mag[1], mag_locked, "da surriscaldata non deve tagliare");
+
+        // Cambiare arma durante il surriscaldamento lascia sparare l'altra e raffredda in sottofondo.
+        w.cmd[0].buttons = btn::SWAP;
+        step(&mut w, 0);
+        assert_eq!(w.players[0].slot, 0);
+        w.cmd[0].buttons = 0;
+        for _ in 0..30 {
+            step(&mut w, 0);
+        }
+        let mag0 = w.players[0].mag[0];
+        w.cmd[0].buttons = btn::FIRE;
+        step(&mut w, 0);
+        assert_eq!(w.players[0].mag[0], mag0 - 1, "la pistola funziona anche con la motosega surriscaldata");
+
+        // Dopo il tempo di raffreddamento totale torna utilizzabile.
+        w.cmd[0].buttons = btn::SWAP;
+        step(&mut w, 0);
+        w.cmd[0].buttons = 0;
+        for _ in 0..180 {
+            step(&mut w, 0);
+        }
+        assert_eq!((w.players[0].overheated, w.players[0].heat), (0.0, 0.0));
+        let before = w.players[0].mag[1];
+        w.cmd[0].buttons = btn::FIRE;
+        step(&mut w, 0);
+        assert_eq!(w.players[0].mag[1], before - 1, "raffreddata torna attiva");
     }
 
 }

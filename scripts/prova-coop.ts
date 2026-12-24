@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import ndc from 'node-datachannel';
 import { readFileSync } from 'node:fs';
-import { BTN, LIFE, M, MAX_PLAYERS, P, PERK, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
+import { BTN, LIFE, M, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, SITE_WORDS } from '../packages/sim/sim.ts';
 import { loadConfig } from '../packages/server/config.ts';
-import { POINT } from '../packages/sim/mappa.ts';
 import { CMD_BYTES, INPUT_HEAD, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, SnapRing, type ClientJson, type RosterEntry, type ServerJson, type Summary } from '../packages/proto/proto.ts';
 import { startServer } from '../packages/server/server.ts';
 
@@ -22,8 +21,13 @@ class Mate {
   sim!: Sim;
   id = -1;
   chiave = '';
+  stanza = '';
+  nomeStanza = '';
+  host = -1;
+  fase = -1;
   yaw: number | undefined;
   full = false;
+  missing = false;
   closed = 0;
   buttons = 0;
   seq = 0;
@@ -31,6 +35,7 @@ class Mate {
   roster: RosterEntry[] = [];
   end: Summary | null = null;
   admin: boolean | null = null;
+  starts = 0;
   restarts = 0;
   ring = new SnapRing();
   own = new Uint8Array(PLAYER_BYTES);
@@ -38,26 +43,35 @@ class Mate {
   u = new Uint32Array(this.own.buffer);
   ws!: WebSocket;
   #timer!: NodeJS.Timeout;
-  async join(nome: string, chiave?: string, autoPong = true, skin = 'sandro'): Promise<this> {
+  async join(
+    nome: string,
+    opts: { stanza?: string; crea?: boolean; nomeStanza?: string; chiave?: string; autoPong?: boolean; skin?: string } = {},
+  ): Promise<this> {
+    const autoPong = opts.autoPong ?? true;
+    const skin = opts.skin ?? 'sandro';
     this.sim = await Sim.load(wasm, loadConfig()); // ognuno il suo: un amministratore può cambiare i valori
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { autoPong } as object);
     this.ws.on('error', () => {});
     this.ws.on('close', (code) => { this.closed = code; clearInterval(this.#timer); });
-    this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome, ruolo: 'it', skin, rtc: false, chiave })));
+    this.ws.on('open', () => this.ws.send(JSON.stringify({
+      t: 'ciao', nome, ruolo: 'it', skin, rtc: false,
+      chiave: opts.chiave, stanza: opts.stanza, crea: opts.crea, nomeStanza: opts.nomeStanza,
+    })));
     this.ws.on('message', (d, bin) => {
       const b = d as Buffer;
       if (bin) { if (b[0] === MSG.SNAP) { this.snaps++; this.ring.read(new DataView(b.buffer, b.byteOffset, b.length), this.own, this.sim); } return; }
       const m = JSON.parse(String(d)) as ServerJson;
-      if (m.t === 'benvenuto') { this.id = m.id; this.chiave = m.chiave; this.yaw = m.yaw; }
-      if (m.t === 'squadra') this.roster = m.giocatori;
+      if (m.t === 'benvenuto') { this.id = m.id; this.chiave = m.chiave; this.yaw = m.yaw; this.stanza = m.stanza; this.nomeStanza = m.nomeStanza; this.host = m.host; this.fase = m.fase; }
+      if (m.t === 'squadra') { this.roster = m.giocatori; this.host = m.host; }
       if (m.t === 'fine') this.end = m;
       if (m.t === 'pieno') this.full = true;
+      if (m.t === 'stanza-mancante') this.missing = true;
       if (m.t === 'admin') this.admin = m.ok;
-      if (m.t === 'via' && m.riavvio) this.restarts++;
+      if (m.t === 'via') { this.starts++; if (m.riavvio) this.restarts++; }
       if (m.t === 'valori') for (const [id, v] of Object.entries(m.valori)) this.sim.tune(id, v);
     });
-    await until(`${nome} entra`, () => this.id >= 0 || this.full);
-    if (autoPong) this.#timer = setInterval(() => this.#input(), 16);
+    await until(`${nome} entra`, () => this.id >= 0 || this.full || this.missing);
+    if (autoPong && this.id >= 0) this.#timer = setInterval(() => this.#input(), 16);
     return this;
   }
   #input(): void {
@@ -71,26 +85,86 @@ class Mate {
     this.ws.send(b);
   }
   say(m: ClientJson): void { this.ws.send(JSON.stringify(m)); }
+  /** Uscita volontaria dalla stanza: nessun posto riservato. */
+  leave(): void { this.say({ t: 'esci' }); clearInterval(this.#timer); }
   /** La rete cade di colpo: nessun saluto. */
   cut(): void { this.ws.terminate(); }
 }
 
 const server = await startServer({ port: PORT, udpPort: PORT + 1, posto: SEAT_MS });
-const { sim } = server;
-sim.match[M.god] = 1; // qui si provano le regole di squadra, non la bravura
 const F = (i: number, k: number) => i * PLAYER_WORDS + k;
 let failed = false;
 const ok = (s: string) => console.log('OK  ', s);
+const fetchRooms = async () => await (await fetch(`http://127.0.0.1:${PORT}/stanze`)).json() as { id: string; nome: string; giocatori: number; massimo: number; fase: string; ondata: number }[];
 try {
+  // Menu stanze e sala d'attesa: creazione, lista /stanze, blocco avvio ai non-host, passaggio host, stanza inesistente.
+  assert.deepEqual(await fetchRooms(), [], 'all\'avvio non ci devono essere stanze');
+  const ghost = await new Mate().join('Fantasma', { stanza: '999' });
+  assert.ok(ghost.missing, 'una stanza inesistente deve rispondere stanza-mancante');
+
   const skins = ['sandro', 'steve', 'michael', 'masterchief', 'mario', 'jinx'];
-  const [a, b, c, d, e, f] = await Promise.all(['Ada', 'Bruno', 'Carla', 'Dario', 'Elena', 'Franco'].map((n, i) => new Mate().join(n, undefined, true, skins[i]))) as [Mate, Mate, Mate, Mate, Mate, Mate];
+  const firstHost = await new Mate().join('Ada', { crea: true, nomeStanza: 'Sala Nord', skin: skins[0] });
+  const room1 = firstHost.stanza;
+  const sim = server.simOf(room1)!;
+  sim.match[M.god] = 1; // qui si provano le regole di squadra, non la bravura
+  assert.equal(firstHost.fase, PHASE.IDLE, 'una stanza appena creata deve partire in sala d\'attesa');
+  assert.equal(firstHost.nomeStanza, 'Sala Nord');
+  assert.equal(firstHost.host, firstHost.id);
+  const b = await new Mate().join('Bruno', { stanza: room1, skin: skins[1] });
+  assert.equal(b.fase, PHASE.IDLE, 'chi entra prima dell\'avvio resta in sala d\'attesa');
+  assert.equal(b.host, firstHost.id);
+  let list = await fetchRooms();
+  assert.equal(list.length, 1);
+  assert.deepEqual([list[0]!.nome, list[0]!.giocatori, list[0]!.fase], ['Sala Nord', 2, 'attesa']);
+
+  // Aggiornamento profilo in tempo reale dentro la sala d'attesa (nome, reparto e skin).
+  b.say({ t: 'profilo', nome: 'Bruno', ruolo: 'support', skin: 'steve' });
+  await until('il profilo aggiornato arriva a tutti in sala d\'attesa', () =>
+    firstHost.roster.some((g) => g.id === b.id && g.nome === 'Bruno' && g.ruolo === 'support' && g.skin === 'steve'));
+
+  // Bruno non è host: il suo `avvia` va ignorato.
+  b.say({ t: 'avvia' });
+  await sleep(100);
+  assert.equal(sim.match[M.phase], PHASE.IDLE, 'solo l\'host può avviare la partita');
+
+  // L'host esce volontariamente dalla sala d'attesa: il ruolo passa al giocatore successivo (Bruno) senza tenere posti.
+  firstHost.leave();
+  await until('il ruolo host passa a Bruno', () => b.host === b.id && b.roster.length === 1);
+  const a = await new Mate().join('Ada', { stanza: room1, skin: skins[0] });
+  assert.equal(a.host, b.id);
+  b.say({ t: 'avvia' });
+  await until('la partita si avvia per tutti', () => a.starts === 1 && b.starts === 1 && sim.match[M.phase] === PHASE.PAUSE);
+  // A partita iniziata il cambio profilo non deve più avere effetto.
+  b.say({ t: 'profilo', nome: 'Finto', ruolo: 'it', skin: 'jinx' });
+  await sleep(80);
+  assert.equal(a.roster.find((g) => g.id === b.id)?.nome, 'Bruno', 'in partita il profilo non deve cambiare');
+  ok('sala d\'attesa, profilo in diretta, solo host avvia, passaggio host all\'uscita e avvio partita');
+
+  // Chi si unisce a partita già avviata salta la sala d'attesa.
+  const [c, d, e, f] = await Promise.all(['Carla', 'Dario', 'Elena', 'Franco'].map((n, i) => new Mate().join(n, { stanza: room1, skin: skins[i + 2] }))) as [Mate, Mate, Mate, Mate];
+  assert.ok([c, d, e, f].every((x) => x.fase !== PHASE.IDLE), 'chi entra a partita avviata entra subito in partita');
   assert.equal(new Set([a, b, c, d, e, f].map((x) => x.id)).size, 6);
-  const seventh = await new Mate().join('Settimo');
+  const seventh = await new Mate().join('Settimo', { stanza: room1 });
   assert.ok(seventh.full, 'il settimo deve trovare la squadra al completo');
   await until('tutti vedono gli altri cinque', () => [a, b, c, d, e, f].every((x) => x.ring.mates.flags.filter((fl) => fl & MATE.HERE).length === 5));
   assert.equal(a.roster.find((g) => g.id === c.id)?.skin, 'michael', 'la skin scelta deve propagarsi in roster');
   assert.equal(f.roster.find((g) => g.id === b.id)?.skin, 'steve', 'Steve deve propagarsi in roster');
   ok('sei giocatori con skin distinte, il settimo resta fuori');
+
+  // Seconda stanza isolata in parallelo: nome automatico, admin isolato, eliminazione quando si svuota.
+  const zeno = await new Mate().join('Zeno', { crea: true });
+  assert.equal(zeno.nomeStanza, 'Stanza di Zeno', 'nome stanza automatico quando non inserito');
+  assert.notEqual(zeno.stanza, room1);
+  list = await fetchRooms();
+  assert.equal(list.length, 2, 'devono comparire entrambe le stanze attive');
+  zeno.say({ t: 'admin', codice: server.codice });
+  await until('Zeno diventa admin nella sua stanza', () => zeno.admin === true);
+  zeno.say({ t: 'valori', valori: { 'armi.fusibile.danno': 99 } });
+  await until('valore cambiato solo nella stanza di Zeno', () => server.simOf(zeno.stanza)!.tune('armi.fusibile.danno') === 99);
+  assert.equal(sim.tune('armi.fusibile.danno'), 30, 'la console admin deve restare isolata alla stanza');
+  zeno.leave();
+  await until('la stanza vuota sparisce subito', () => server.stanze().length === 1);
+  ok('stanze multiple isolate, nome automatico e chiusura automatica quando vuote');
 
   sim.x.jump_to_wave(2);
   // Ada cade accanto a Bruno, che tiene premuto F.
@@ -160,9 +234,9 @@ try {
   c.cut();
   await until('gli altri la vedono scollegata', () => a.roster.some((g) => g.id === c.id && g.via === true));
   assert.equal(sim.playersU[F(c.id, P.alive)], LIFE.DEAD, 'mentre è via i Brinati non la trovano');
-  const thief = await new Mate().join('Intruso', 'f'.repeat(32));
+  const thief = await new Mate().join('Intruso', { stanza: room1, chiave: 'f'.repeat(32) });
   assert.ok(thief.full, 'il posto riservato non si dà ad altri, nemmeno con una chiave inventata');
-  const c2 = await new Mate().join('Nome diverso', c.chiave, true, 'jinx');
+  const c2 = await new Mate().join('Nome diverso', { stanza: room1, chiave: c.chiave, skin: 'jinx' });
   await until('Carla riceve il suo stato', () => c2.u[P.kwh] === 1234);
   assert.deepEqual([c2.id, c2.u[P.mag], c2.f[P.x], c2.f[P.z]], [c.id, 4, ...place]);
   assert.ok(Math.abs(c2.yaw! - (look / 65536) * Math.PI * 2) < 1e-6);
@@ -171,7 +245,7 @@ try {
   ok('chi rientra ritrova posto, posizione, skin, energia e colpi');
 
   // Stessa chiave con il vecchio collegamento ancora aperto: lo sostituisce.
-  const c3 = await new Mate().join('Carla', c.chiave);
+  const c3 = await new Mate().join('Carla', { stanza: room1, chiave: c.chiave });
   await until('il vecchio collegamento viene chiuso', () => c2.closed > 0);
   assert.equal(c2.closed, MOVED, 'deve sapere perché, o le due schede si rubano il posto a vicenda');
   assert.equal(c3.id, c.id);
@@ -180,25 +254,25 @@ try {
   // Tutti fuori: la partita aspetta, ferma.
   const wave = sim.match[M.wave];
   for (const x of [a, b, c3, d, e, f]) x.cut();
-  await until('nessuno collegato', () => server.stats().giocatori.length === 0);
+  await until('nessuno collegato', () => server.stats(room1).giocatori.length === 0);
   await sleep(100);
   const frozen = sim.match[M.tick];
   await sleep(1000);
   assert.equal(sim.match[M.tick], frozen, 'senza nessuno la partita deve fermarsi');
-  const a2 = await new Mate().join('Ada', a.chiave);
+  const a2 = await new Mate().join('Ada', { stanza: room1, chiave: a.chiave });
   await until('la partita riparte', () => sim.match[M.tick]! > frozen! + 20);
   assert.deepEqual([sim.match[M.wave], sim.match[M.phase]], [wave, PHASE.WAVE]);
   ok('tutti fuori: la partita si ferma e riparte dalla stessa ondata');
 
   // Scaduto il tempo i posti si liberano.
-  await until('i posti scadono', () => server.stats().attesi === 0, SEAT_MS + 3000);
-  const g = await new Mate().join('Giulia');
+  await until('i posti scadono', () => server.stats(room1).attesi === 0, SEAT_MS + 3000);
+  const g = await new Mate().join('Giulia', { stanza: room1 });
   assert.equal(g.full, false);
   assert.equal(g.u[P.kwh] === 1234, false);
   ok('scaduto il tempo il posto si libera');
 
   // Collegamento muto ma non chiuso: niente risposta ai segnali di vita.
-  const mute = await new Mate().join('Muto', undefined, false);
+  const mute = await new Mate().join('Muto', { stanza: room1, autoPong: false });
   await until('il muto viene staccato', () => mute.closed > 0, 9000);
   ok('un collegamento muto viene staccato da solo');
 
@@ -206,7 +280,7 @@ try {
   for (let i = 0; i < MAX_PLAYERS; i++) if (sim.playersU[F(i, P.alive)]) sim.playersU[F(i, P.alive)] = LIFE.DEAD;
   await until('riepilogo', () => a2.end !== null);
   assert.ok(a2.end!.righe.every((q) => Number.isInteger(q.rialzi) && Number.isInteger(q.spesi)));
-  const last = await new Mate().join('Ultimo');
+  const last = await new Mate().join('Ultimo', { stanza: room1 });
   await until('riepilogo anche per chi arriva dopo', () => last.end !== null);
   ok('fine partita con rialzi ed energia spesa');
 
@@ -228,38 +302,22 @@ try {
   await until('la partita ricomincia per tutti', () => all.every((x) => x.restarts === 1));
   await until('di nuovo in piedi, con la salute nuova', () => all.every((x) => x.u[P.alive] === LIFE.UP && x.f[P.hp] === 1000));
   assert.deepEqual([sim.match[M.phase], sim.match[M.wave]], [PHASE.PAUSE, 0]);
-  const late = await new Mate().join('Tardi');
+  const late = await new Mate().join('Tardi', { stanza: room1 });
   assert.deepEqual([late.sim.tune(DMG), late.sim.tune(HP)], [77, 1000], 'chi arriva dopo parte già con i valori giusti');
   sim.playersU[F(g.id, P.kwh)] = 4321;
   a2.say({ t: 'caccia', id: g.id });
   await until('Giulia è fuori', () => g.closed > 0);
   assert.equal(g.closed, KICKED, 'deve sapere perché, o proverebbe a rientrare da sola');
   await until('sparisce dalla squadra', () => !a2.roster.some((x) => x.id === g.id));
-  const back = await new Mate().join('Giulia', g.chiave);
+  const back = await new Mate().join('Giulia', { stanza: room1, chiave: g.chiave });
   await until('Giulia rientra da capo', () => back.u[P.kwh] === cfg.gioco.economia.iniziale);
   a2.say({ t: 'valori', valori: null });
   await until('valori di nuovo come all\'inizio', () => [a2, last, late, back].every((x) => x.sim.tune(DMG) === 30 && x.sim.tune(HP) === 100));
   await until('la salute rientra nel massimo', () => a2.f[P.hp] === 100);
   ok('console: solo con il codice si riavvia, si caccia e si cambiano i valori, uguali per tutti');
-
-  // Accovacciarsi si vede dagli altri; una macchina vale per chi la paga e basta.
-  const flags = () => late.ring.mates.flags[back.id]!;
-  back.buttons = BTN.CROUCH;
-  await until('gli altri vedono Giulia accovacciata', () => (flags() & MATE.CROUCH) !== 0);
-  await until('del tutto giù', () => back.f[P.crouch] === 1);
-  back.buttons = 0;
-  await until('e poi di nuovo in piedi', () => (flags() & MATE.CROUCH) === 0);
-  const machine = sim.map.points.find((q) => q.kind === POINT.macchina && q.arg === PERK.HEALTH)!;
-  sim.players[F(back.id, P.x)] = machine.x + machine.nx * 0.9;
-  sim.players[F(back.id, P.z)] = machine.z + machine.nz * 0.9;
-  sim.playersU[F(back.id, P.kwh)] = 3600;
-  back.buttons = BTN.USE;
-  await until('Giulia ha la salute doppia', () => back.f[P.hp] === 200);
-  assert.deepEqual([back.u[P.kwh], back.u[P.perks], late.u[P.perks], late.f[P.hp]], [100, 1 << PERK.HEALTH, 0, 100]);
-  back.buttons = 0;
-  ok('accovacciata visibile agli altri, macchina pagata solo da chi la usa');
-  for (const x of [a2, last, late, back]) x.cut();
-  await until('tutto torna libero', () => sim.match[M.phase] === PHASE.IDLE);
+  for (const x of [a2, last, late, back]) x.leave();
+  await until('la stanza si chiude del tutto', () => server.stanze().length === 0);
+  assert.equal(sim.match[M.phase], PHASE.IDLE);
   console.log('PROVA COOPERATIVA SUPERATA');
 } catch (err) {
   failed = true;

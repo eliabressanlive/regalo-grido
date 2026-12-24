@@ -118,23 +118,105 @@ float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return textureLod(tNoise, (i + f + .5) / 256., 0.).r; // il filtro della scheda fa da solo la media dei quattro angoli
 }
-// Ombra morbida dei corpi dietro il pannello: più sono lontani, più è sfocata.
-float shade(vec3 p, vec3 n) {
+float seg2(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float t = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0., 1.);
+  return length(pa - ba * t);
+}
+float smin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0., 1.);
+  return mix(b, a, h) - k * h * (1. - h);
+}
+// Sagoma 2D organica nel piano del Brinato: proporzionata per tipo (0 Brinato, 1 Folata, 2 Zampognaro), gambe animate e braccia piegate.
+float bodySdf(vec2 q, float h, int kind, bool wide, float stride) {
+  float s = h / 1.85;
+  // Leggera asimmetria da congelamento per il Brinato (0) e postura curva per la Folata (1).
+  float hunch = kind == 0 ? 0.045 * s : kind == 1 ? -0.025 * s : 0.0;
+  float legY = h * (kind == 1 ? 0.49 : 0.47);
+  float stepX = stride * 0.13 * s;
+  float stance = (kind == 2 ? 0.14 : kind == 1 ? 0.095 : 0.115) * s;
+  float legR = (kind == 2 ? 0.092 : kind == 1 ? 0.062 : 0.074) * s;
+  // Gambe con ginocchio leggermente spostato per un profilo più naturale.
+  vec2 lKnee = vec2(-stance * 0.9 - stepX * 0.55, legY * 0.52);
+  vec2 rKnee = vec2(stance * 0.9 + stepX * 0.55, legY * 0.52);
+  float d = min(seg2(q, vec2(-stance - stepX, 0.03 * s), lKnee), seg2(q, lKnee, vec2(-stance * 0.55, legY))) - legR;
+  d = min(d, min(seg2(q, vec2(stance + stepX, 0.03 * s), rKnee), seg2(q, rKnee, vec2(stance * 0.55, legY))) - legR);
+  // Busto/cappotto rastremato verso la vita e più ampio sul torace.
+  float shY = h * (kind == 1 ? 0.75 : kind == 2 ? 0.80 : 0.79);
+  float tY = clamp((q.y - legY) / max(shY - legY, 0.1), 0., 1.);
+  float waistW = (kind == 2 ? 0.24 : kind == 1 ? 0.115 : 0.155) * s;
+  float chestW = (kind == 2 ? 0.28 : kind == 1 ? 0.155 : 0.195) * s;
+  float torsoR = mix(waistW, chestW, smoothstep(0.1, 0.9, tY));
+  vec2 tb = vec2(q.x - hunch * tY, q.y - clamp(q.y, legY * 0.95, shY));
+  d = smin(d, length(tb) - torsoR, 0.065 * s);
+  // Spalle spioventi organiche + collo (senza barre rettangolari artificiali).
+  float shX = chestW * 1.12;
+  vec2 shL = vec2(-shX + hunch * 0.6, shY - 0.02 * s);
+  vec2 shR = vec2(shX + hunch, shY + (kind == 0 ? 0.035 * s : -0.02 * s));
+  d = smin(d, seg2(q, shL, shR) - (kind == 2 ? 0.095 : 0.072) * s, 0.075 * s);
+  // Collo e testa leggermente ovale/inclinata.
+  float headR = (kind == 2 ? 0.145 : kind == 1 ? 0.105 : 0.122) * s;
+  float headY = h - headR * 1.05;
+  vec2 headC = vec2(hunch * 1.2 + stride * 0.02 * s, headY);
+  d = smin(d, seg2(q, vec2(hunch * 0.8, shY), headC) - 0.062 * s, 0.045 * s);
+  vec2 hq = (q - headC) * vec2(1.08, 0.92);
+  d = smin(d, length(hq) - headR, 0.04 * s);
+  // Zampognaro: mantello/otre gonfio sul fianco sinistro e cappuccio.
+  if (kind == 2) {
+    d = smin(d, length(q - vec2(-shX * 0.95, h * 0.62)) - 0.16 * s, 0.08 * s);
+  }
+  // Braccia a due segmenti (spalla -> gomito -> mano), curve e naturali.
+  float armR = (kind == 2 ? 0.072 : kind == 1 ? 0.048 : 0.056) * s;
+  if (wide) {
+    float reachX = (kind == 1 ? 0.46 : kind == 2 ? 0.48 : 0.41) * s;
+    float reachY = kind == 2 ? h * 0.95 : h * 0.89;
+    vec2 elL = vec2(-shX - 0.14 * s, shY - 0.03 * s);
+    vec2 elR = vec2(shX + 0.16 * s, shY + 0.01 * s);
+    d = smin(d, min(seg2(q, shL, elL), seg2(q, elL, vec2(-reachX, reachY))) - armR, 0.045 * s);
+    d = smin(d, min(seg2(q, shR, elR), seg2(q, elR, vec2(reachX, reachY))) - armR, 0.045 * s);
+    if (kind == 2) d = min(d, seg2(q, vec2(reachX * 0.72, h * 0.12), vec2(reachX * 0.98, h * 1.14)) - 0.034 * s);
+  } else {
+    float swing = stride * 0.085 * s;
+    vec2 elL = vec2(-shX - 0.08 * s - swing * 0.4, h * 0.63);
+    vec2 elR = vec2(shX + 0.09 * s + swing * 0.4, h * 0.61);
+    vec2 hdL = vec2(-shX - 0.04 * s - swing, h * 0.44);
+    vec2 hdR = vec2(shX + 0.06 * s + swing, h * 0.42);
+    d = smin(d, min(seg2(q, shL, elL), seg2(q, elL, hdL)) - armR, 0.045 * s);
+    d = smin(d, min(seg2(q, shR, elR), seg2(q, elR, hdR)) - armR, 0.045 * s);
+    if (kind == 2) d = min(d, seg2(q, vec2(hdR.x + 0.05 * s, h * 0.06), vec2(shR.x + 0.22 * s, h * 1.08)) - 0.032 * s);
+  }
+  return d;
+}
+// Proiezione prospettica fisica dell'ombra da una sorgente di luce lightPos (raggio lightRad) dietro il vetro p.
+// Scala esatta S = dL / (dL - dB), spostamento laterale/verticale reale e penombra proporzionale a lightRad * dB / dL.
+float castShadow(vec3 p, vec3 n, vec3 lightPos, float lightRad, float frost) {
+  float dL = dot(p.xz - lightPos.xz, n.xz);
+  if (dL < 0.35) return 0.;
+  vec2 tAxis = vec2(-n.z, n.x);
+  float ly = p.y - 4. * step(3.99, p.y);
+  float clearBand = smoothstep(.52, 1.02, ly) * smoothstep(2.68, 2.22, ly);
   float m = 0.;
   for (int i = 0; i < ${sil}; i++) {
     if (i >= uSilN) break;
     vec4 b = uSil[i];
-    vec2 r = p.xz - b.xy;
-    float d = r.x * n.x + r.y * n.z;
-    if (d < .05 || d > 5.) continue;
-    float l = abs(n.x) > .5 ? r.y : r.x, blur = .04 + d * .11;
-    float y = p.y - uSilY[i];
-    float clearBand = smoothstep(.55, 1.05, y) * smoothstep(2.68, 2.25, y);
-    blur = mix(blur, blur * .48, clearBand);
-    float q = length(vec2(l, y - clamp(y, 0., b.z - .5))) - .21;
-    q = min(q, length(vec2(l, y - b.z + .14)) - .12);
-    if (b.w > .5) q = min(q, max(abs(abs(l) - .3) - .06, abs(y - b.z + .1) - .36));
-    m = max(m, (1. - smoothstep(-blur * .4, blur, q)) * (1. - d * d / 25.));
+    float dB = dot(p.xz - b.xy, n.xz);
+    if (dB < 0.04 || dB >= dL - 0.12) continue;
+    float ratio = dB / dL;
+    float scaleInv = 1. - ratio;
+    vec3 q = p + (lightPos - p) * ratio;
+    float u = dot(q.xz - b.xy, tAxis);
+    float y = q.y - uSilY[i];
+    if (abs(u) > 1.55 || y < -0.35 || y > b.z + 0.65) continue;
+    float code = abs(b.w);
+    int bKind = int(floor(code * 0.1));
+    bool wide = mod(floor(code), 2.) > 0.5;
+    float stride = clamp((fract(code) - 0.5) / 0.45, -1., 1.);
+    float sdf = bodySdf(vec2(u, y), b.z, bKind, wide, stride);
+    float glassDiff = mix(0.022 + 0.085 * frost, 0.012 + 0.036 * frost, clearBand) * scaleInv;
+    float penumbra = lightRad * ratio + glassDiff;
+    float fade = smoothstep(dL - 0.12, dL * 0.72, dB) * clamp(scaleInv * 1.35 + 0.35, 0.38, 1.);
+    float sh = (1. - smoothstep(-penumbra * 0.40, penumbra, sdf)) * fade;
+    m = max(m, sh);
   }
   return m;
 }
@@ -213,10 +295,10 @@ void main() {
   else rough = .55;
   #endif
 
-  // Ombre negli angoli della stanza: pareti, pavimento, soffitto.
+  // Ombre negli angoli della stanza: pareti, pavimento, soffitto (più profonde per atmosfera cupa).
   vec4 e = max(vec4(p.x - fB.x, fB.z - p.x, p.z - fB.y, fB.w - p.z), 0.); vec2 fy = max(vec2(p.y - fE.x, fE.y - p.y), 0.);
-  vec4 k4 = (.5 + .5 * vec4(-G.x, G.x, -G.z, G.z)) * exp(-e * 3.2); vec2 k2 = (.5 + .5 * vec2(-G.y, G.y)) * exp(-fy * 3.);
-  float corner = (1. - .42 * max(max(k4.x, k4.y), max(k4.z, k4.w))) * (1. - .42 * max(k2.x, k2.y));
+  vec4 k4 = (.5 + .5 * vec4(-G.x, G.x, -G.z, G.z)) * exp(-e * 3.0); vec2 k2 = (.5 + .5 * vec2(-G.y, G.y)) * exp(-fy * 2.8);
+  float corner = (1. - .52 * max(max(k4.x, k4.y), max(k4.z, k4.w))) * (1. - .50 * max(k2.x, k2.y));
 
   vec3 lampC = fLC.rgb * fL.w;
   #ifndef RITAGLIO
@@ -240,25 +322,29 @@ void main() {
   }
   #endif
 
-  // ---- Luce ----
+  // ---- Luce (più cupa, neon e faretti interni direzionali e contrastati, torcia incisiva) ----
   ao *= corner;
-  vec3 dif = vec3(.013, .021, .036) * (n.y * .35 + .85) + lampC * mix(.105, .045, n.y * .5 + .5), spec = vec3(0.), l, d; float q, nl, w, a = max(rough * rough, .012);
+  float ambScale = mix(1., 1.45, uMood);
+  vec3 dif = vec3(.0075, .0125, .022) * ambScale * (n.y * .35 + .85) + lampC * mix(.062, .026, n.y * .5 + .5) * ambScale, spec = vec3(0.), l, d; float q, nl, w, a = max(rough * rough, .012);
   vec3 f0 = mix(vec3(.04), base, metal);
   #define WRAP(x) max(mix(x, 1., wrap) , 0.)
-  d = tubeAt(p) - p; q = dot(d, d); l = d * inversesqrt(q); w = fL.w / (.9 + q * .15);
-  dif += fLC.rgb * w * WRAP(dot(n, l)) * 1.25; spec += fLC.rgb * w * ggx(n, V, l, max(a, .02)) * 1.6;
+  d = tubeAt(p) - p; q = dot(d, d) + 1e-4; l = d * inversesqrt(q);
+  float neonDown = smoothstep(-.15, .58, l.y);
+  w = fL.w * (.36 + .84 * neonDown) / (.78 + q * .19);
+  dif += fLC.rgb * w * WRAP(dot(n, l)) * 1.22; spec += fLC.rgb * w * ggx(n, V, l, max(a, .02)) * 2.05;
   if (fA.w > 0.) {
-    d = fA.xyz - p; q = dot(d, d) + .02; l = d * inversesqrt(q); w = fA.w / (.4 + q * .42);
-    dif += fAC.rgb * w * (WRAP(dot(n, l)) * .85 + .15); spec += fAC.rgb * w * ggx(n, V, l, max(a, .05));
+    d = fA.xyz - p; q = dot(d, d) + .02; l = d * inversesqrt(q);
+    w = fA.w * 1.38 / (.30 + q * .56);
+    dif += fAC.rgb * w * (WRAP(dot(n, l)) * .92 + .08); spec += fAC.rgb * w * ggx(n, V, l, max(a, .04)) * 1.75;
   }
   d = uTree.xyz - p; q = dot(d, d); l = d * inversesqrt(q);
   float hall = step(uAtrio.x, p.x) * step(p.x, uAtrio.z) * step(uAtrio.y, p.z) * step(p.z, uAtrio.w);
-  w = uTree.w * mix(.08, 1., hall) / (1. + q * .06);
-  if (w > .004) { dif += vec3(1., .5, .26) * w * (WRAP(dot(n, l)) * .7 + .25); spec += vec3(1., .5, .26) * w * ggx(n, V, l, max(a, .08)) * .8; }
-  // Torcia: cono morbido con un cuore più chiaro.
+  w = uTree.w * mix(.06, 1.05, hall) / (1. + q * .065);
+  if (w > .004) { dif += vec3(1., .48, .24) * w * (WRAP(dot(n, l)) * .75 + .2); spec += vec3(1., .48, .24) * w * ggx(n, V, l, max(a, .07)) * .95; }
+  // Torcia: faro frontale direzionale con nucleo caldo-neutro brillante, alone netto e lieve luce periferica.
   d = p - uCam; q = dot(d, d) + .01; w = dot(d, uDir) * inversesqrt(q);
-  w = smoothstep(.8, .985, w) * (.75 + .5 * smoothstep(.95, .998, w)) / (1. + q * .045);
-  if (w > .002) dif += vec3(.86, .93, 1.) * w * WRAP(dot(n, V)) * .95, spec += vec3(.86, .93, 1.) * w * ggx(n, V, V, max(a, .03)) * .7;
+  w = (smoothstep(.72, .88, w) * .12 + smoothstep(.86, .965, w) * .62 + smoothstep(.955, .997, w) * 1.15) / (1. + q * .034);
+  if (w > .002) dif += vec3(.96, .95, .92) * w * WRAP(dot(n, V)) * 1.24, spec += vec3(.96, .95, .92) * w * ggx(n, V, V, max(a, .025)) * 1.22;
   d = uGift.xyz - p; q = dot(d, d);
   dif += vec3(1., .1, .06) * uGift.w * step(abs(d.y), 3.2) * (dot(n, d) * inversesqrt(q + .01) * .4 + .6) / (1. + q * .3);
   if (uFlash.w > 0.) {
@@ -292,15 +378,39 @@ void main() {
     glass = mix(glass, vec3(.24, .035, .04), bPatch * .62);
     vec3 back;
     if (o >= ${'${OUTSIDE}'}) {
-      // Esterno: cielo notturno nevoso, sagome di pini lontani e fiocchi di neve trasversali
-      float skyT = smoothstep(.4, 3.2, s.y);
-      vec3 sky = mix(vec3(.06, .11, .19), vec3(.02, .045, .10), skyT);
+      // Esterno: notte nevosa più cupa + coppia di fari/proiettori bassi del piazzale (a 7,5 m, h = 1,25 m) che proiettano ombre prospettiche imponenti.
+      float skyT = smoothstep(.35, 3.1, s.y);
+      vec3 sky = mix(vec3(.020, .044, .088), vec3(.006, .016, .040), skyT);
       float pine = step(s.y, .85 + .65 * abs(sin(s.x * 1.45 + 1.2)) + .35 * abs(sin(s.x * 3.7)));
       float streak = smoothstep(.93, .99, noise(vec2(s.x * 3.2 - uTime * 1.3, s.y * 4.5 + uTime * .9)));
-      back = mix(sky, vec3(.018, .035, .032), pine * .85) + vec3(.32, .42, .52) * streak * .45;
-      back += COLD * .32 * (.75 + .5 * noise(s * .5 + uTime * .12));
+      vec3 skyBack = mix(sky, vec3(.006, .013, .016), pine * .88) + vec3(.20, .30, .42) * streak * .28;
+      vec2 tAxis = vec2(-G.z, G.x);
+      vec2 wallBase = dot(p.xz, G.xz) * G.xz;
+      float uP = dot(p.xz, tAxis);
+      float k0 = floor((uP - 5.5) / 11.0);
+      float floorY = 4. * step(3.99, p.y);
+      vec3 extLit = vec3(0.);
+      float shMax = 0.;
+      for (int fi = 0; fi < 2; fi++) {
+        float uF = (k0 + float(fi)) * 11.0 + 5.5;
+        float spanW = smoothstep(10.8, 5.5, abs(uP - uF));
+        if (spanW <= 0.001) continue;
+        vec2 fXZ = wallBase - G.xz * 7.5 + uF * tAxis;
+        vec3 fPos = vec3(fXZ.x, floorY + 1.25, fXZ.y);
+        vec3 toF = fPos - p;
+        float fd2 = dot(toF, toF) + 1e-4;
+        vec3 fDir = toF * inversesqrt(fd2);
+        float att = spanW / (1. + fd2 * 0.025);
+        float beam = pow(max(-dot(G, fDir), 0.), 2.2);
+        float wash = att * (0.14 + 0.96 * beam);
+        float halo = pow(max(dot(-V, fDir), 0.), mix(22., 5., frost)) * att * 1.05;
+        float shF = castShadow(p, G, fPos, 0.21, frost);
+        shMax = max(shMax, shF * spanW);
+        extLit += vec3(.24, .39, .58) * (wash * 1.48 + halo) * (1. - 0.97 * shF);
+      }
+      back = skyBack * (1. - 0.84 * shMax) + extLit;
     } else {
-      // Interno: vera parallasse 3D nella stanza adiacente usando tRoom (0 draw call extra!)
+      // Interno: vera parallasse 3D nella stanza adiacente usando tRoom + ombre prospettiche dal controluce di stanza e dal faretto.
       vec4 bl = texelFetch(tRoom, ivec2(0, o), 0), bc = texelFetch(tRoom, ivec2(1, o), 0), ba = texelFetch(tRoom, ivec2(2, o), 0), be = texelFetch(tRoom, ivec2(3, o), 0);
       vec4 bB = texelFetch(tRoom, ivec2(4, o), 0), bE = texelFetch(tRoom, ivec2(5, o), 0);
       vec3 tr = normalize(-V + vec3(0., (smear - .5) * .035, 0.) - G * .04);
@@ -313,25 +423,32 @@ void main() {
       vec3 seen;
       if (tt.y <= min(tt.x, tt.z)) {
         vec3 td = hp - (bl.xyz + vec3(clamp(hp.x - bl.x, -bc.w, bc.w), 0., clamp(hp.z - bl.z, -be.w, be.w)));
-        seen = tr.y > 0. ? gAdj * (.08 + 1.8 * exp(-dot(td.xz, td.xz) / .18)) + vec3(.01, .016, .026) : gAdj * .09 + vec3(.012, .016, .022);
+        seen = tr.y > 0. ? gAdj * (.06 + 1.65 * exp(-dot(td.xz, td.xz) / .16)) + vec3(.006, .010, .018) : gAdj * .07 + vec3(.008, .011, .016);
       } else {
         float hw = tt.x < tt.z ? hp.z : hp.x;
         float mul = min(abs(fract(hw / 1.5 + .5) - .5) * 1.5, abs(hp.y - (hp.y > 4. ? 4. : 0.) - 2.72));
-        seen = (gAdj * .24 + vec3(.016, .026, .040)) * mix(.38, 1., smoothstep(0., .06, mul)) * (.55 + .45 * smoothstep(lo.y, hi.y, hp.y));
+        seen = (gAdj * .22 + vec3(.010, .017, .028)) * mix(.34, 1., smoothstep(0., .06, mul)) * (.5 + .5 * smoothstep(lo.y, hi.y, hp.y));
         vec3 ad = hp - ba.xyz;
-        seen += be.rgb * ba.w * fK.w * .55 / (.6 + dot(ad, ad));
+        seen += be.rgb * ba.w * fK.w * .72 / (.45 + dot(ad, ad));
       }
       d = bl.xyz + vec3(clamp(p.x - bl.x, -bc.w, bc.w), 0., clamp(p.z - bl.z, -be.w, be.w)) - p;
-      vec3 wash = bc.rgb * bl.w * fK.w * .72 / (1. + dot(d, d) * .07);
-      back = mix(seen * 1.15 + wash * .35, wash, frost * .75);
+      vec3 wash = bc.rgb * bl.w * fK.w * .82 / (1. + dot(d, d) * .07);
+      // Il controluce di un ufficio illuminato dal neon proviene dal volume/parete opposta (baricentro ~1,80 m sul piano); il faretto usa la sua quota 3D reale.
+      float floorY = 4. * step(3.99, p.y);
+      vec3 roomBackLight = vec3(bl.x, floorY + 1.80, bl.z);
+      float shNeon = castShadow(p, G, roomBackLight, 0.28, frost);
+      float shAcc = ba.w > 0.05 ? castShadow(p, G, ba.xyz, 0.18, frost) : 0.;
+      vec3 accWash = ba.w > 0.05 ? be.rgb * ba.w * fK.w * .60 / (.48 + dot(ba.xyz - p, ba.xyz - p) * .32) : vec3(0.);
+      vec3 shadowedSeen = seen * (1. - 0.90 * max(shNeon, shAcc * 0.7));
+      vec3 shadowedWash = wash * (1. - 0.96 * shNeon) + accWash * (1. - 0.96 * shAcc);
+      back = mix(shadowedSeen * 1.12 + shadowedWash * .48, shadowedWash, frost * .75);
     }
-    float sh = shade(p, G);
-    float opacity = mix(.28, .86, frost) * (1. - .15 * clearBand);
-    c = mix(back * (1. - .92 * sh), glass * (dif * .65 + back * 1.35 * (1. - .95 * sh)) * mix(.6, 1., corner), opacity);
-    c = mix(c, vec3(.20, .024, .028) * (dif + back * .5 + .04), bPatch * .52);
+    float opacity = mix(.26, .84, frost) * (1. - .15 * clearBand);
+    c = mix(back, glass * (dif * .34 + back * 1.60) * mix(.55, 1., corner), opacity);
+    c = mix(c, vec3(.20, .024, .028) * (dif + back * .5 + .03), bPatch * .52);
     vec3 R = reflect(-V, normalize(G + vec3(0., (smear - .5) * .045, 0.)));
-    float fres = (.05 + .62 * pow(1. - max(dot(G, V), 0.), 4.)) * (1. - frost * .55);
-    c += (fres > .06 ? env(p + G * .02, R, .16 + frost * .45) : lampC * .12 + vec3(.012, .02, .032)) * fres + spec * .06;
+    float fres = (.045 + .54 * pow(1. - max(dot(G, V), 0.), 4.)) * (1. - frost * .55);
+    c += (fres > .06 ? env(p + G * .02, R, .16 + frost * .45) : lampC * .08 + vec3(.007, .012, .022)) * fres + spec * .10;
   } else
   #endif
   {

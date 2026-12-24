@@ -18,8 +18,12 @@
     "altezzaSalto": 0.55,
     "fiatoSalto": 0.12,
     "controlloInAria": 0.25,
-    "velocitaAccovacciato": 0.5,
-    "dispersioneAccovacciato": 0.65
+    "velocitaAccovacciato": 0.55,
+    "tempoAccovacciato": 0.16,
+    "precisioneAccovacciato": 0.68,
+    "velocitaScivolata": 7.8,
+    "durataScivolata": 0.55,
+    "fiatoScivolata": 0.18
   },
   "ondate": {
     "base": 6,
@@ -88,12 +92,12 @@
     "velocitaRallentato": 0.5,
     "badgeSicurezza": 1500,
     "badgeStraordinari": 2000,
-    "badgeManutentore": 1500,
-    "badgeContatori": 1500,
+    "badgeSalute": 2500,
     "rialzoRapido": 0.5,
     "ricaricaRapida": 0.6,
-    "montaggioRapido": 0.5,
-    "pannelloDuro": 2
+    "snocutrice": 5000,
+    "tempoSnocutrice": 3.5,
+    "attesaSnocutrice": 12
   },
   "granate": {
     "iniziali": 2,
@@ -108,16 +112,16 @@
     "dannoGiocatore": 65,
     "tempoLancio": 0.45
   },
-  "macchine": {
-    "costoRicarica": 2500,
-    "costoVelocita": 3000,
-    "costoCadenza": 4000,
-    "costoSalute": 3500,
-    "costoPotenzia": 5000,
-    "ricarica": 0.5,
-    "velocita": 2,
-    "cadenza": 2,
-    "salute": 2,
-    "danno": 2
+  "deathmatch": {
+    "durata": 300,
+    "respawn": 3,
+    "kColpo": 20,
+    "kUccisione": 300,
+    "kTesta": 400,
+    "dannoTorcia": 50,
+    "dannoGranata": 110,
+    "raggioGranata": 4.5,
+    "dannoTrappola": 32,
+    "rallentamentoTrappola": 0.55
   }
 }

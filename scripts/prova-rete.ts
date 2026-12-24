@@ -19,6 +19,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class Bot {
   id = -1;
+  stanza = '';
   sim!: Sim;
   ws!: WebSocket;
   pc: PeerConnection | null = null;
@@ -38,16 +39,16 @@ class Bot {
   readonly rtc: boolean;
   constructor(rtc: boolean) { this.rtc = rtc; }
 
-  async open(): Promise<this> {
+  async open(roomOpts: { crea: true } | { stanza: string }): Promise<this> {
     this.sim = await Sim.load(wasm, cfg);
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
     await new Promise<void>((ok, ko) => {
       this.ws.on('error', ko);
-      this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome: this.rtc ? 'Rtc' : 'Ws', ruolo: 'it', rtc: this.rtc })));
+      this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome: this.rtc ? 'Rtc' : 'Ws', ruolo: 'it', rtc: this.rtc, ...roomOpts })));
       this.ws.on('message', (d, bin) => {
         if (bin) { this.snap(d as Buffer, false); return; }
         const m = JSON.parse(String(d)) as ServerJson;
-        if (m.t === 'benvenuto') { this.id = m.id; this.sim.x.join(m.id); ok(); }
+        if (m.t === 'benvenuto') { this.id = m.id; this.stanza = m.stanza; this.sim.x.join(m.id); ok(); }
         if (m.t === 'sdp') {
           this.pc = new ndc.PeerConnection('bot', { iceServers: [] });
           this.pc.onLocalDescription((sdp, tipo) => this.ws.send(JSON.stringify({ t: 'sdp', sdp, tipo })));
@@ -109,7 +110,9 @@ try {
   const refused = await new Promise((r) => { foreign.on('error', () => r(true)); foreign.on('open', () => r(false)); });
   assert.equal(refused, true, 'una pagina estranea non deve potersi collegare');
 
-  const [a, b, cheat] = await Promise.all([new Bot(true).open(), new Bot(false).open(), new Bot(false).open()]);
+  const a = await new Bot(true).open({ crea: true });
+  const [b, cheat] = await Promise.all([new Bot(false).open({ stanza: a.stanza }), new Bot(false).open({ stanza: a.stanza })]);
+  a.ws.send(JSON.stringify({ t: 'avvia' }));
   for (let i = 0; i < 60 && !a.dc; i++) await sleep(50);
   assert.ok(a.dc, 'WebRTC non si è aperto entro 3 s');
 

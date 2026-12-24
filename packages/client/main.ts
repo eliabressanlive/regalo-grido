@@ -1,12 +1,11 @@
-import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, P, PANELS, PERK, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
+import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, EYE_SLIDE, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MODE, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, USE, USE_RANGE, type Config } from '../sim/sim.ts';
 import { energia } from '../sim/energia.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
-import { Color } from 'three';
-import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, SnapRing, type RosterEntry } from '../proto/proto.ts';
+import { CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import {
-  ACTIONS, AIM_CANCEL_BTNS, buildCodeMap, defaultBindings, keyLabel, mouseCode,
+  ACTIONS, AIM_CANCEL_BTNS, buildCodeMap, CROUCH_CANCEL_BTNS, defaultBindings, keyLabel, mouseCode,
   rebindAction, resolveButtons, sanitizeBindings, shortKeyLabel, wheelAction,
   type ActionId, type Bindings,
 } from './comandi.ts';
@@ -17,7 +16,7 @@ import { Net } from './net.ts';
 import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
-import { BADGE_NAMES, BADGE_WHAT, MACHINE_COLORS, MACHINE_NAMES, MACHINE_WHAT, TRAP_NAMES } from './testi.ts';
+import { BADGE_COLORS, BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
 
 const STEP = 1000 / TICK_HZ;
 /** Nemici e compagni mostrati con 4 tick (66 ms) di ritardo, tra due posizioni note. */
@@ -52,16 +51,22 @@ const sound = new Sound(sim, clips!);
 art = clips = site = brinati = skinsArt = null;
 hands.onCue = (name, vol, rate) => sound.flat(name, vol, rate);
 const hud = new Hud();
+let roomMode: GameMode = 'brinati';
+const isDm = () => isDmMode(roomMode);
+const isTdm = () => roomMode === 'team_deathmatch';
+const TEAM_LABEL_COLORS = ['#ff8e97', '#7ec6ff'] as const;
+const modeLabel = (m: GameMode) => (m === 'team_deathmatch' ? 'Deathmatch a squadre' : m === 'deathmatch' ? 'Deathmatch' : 'Brinati');
 
 // ---- Opzioni ----
 
-interface ClientOpt { sens: number; fov: number; volume: number; aimToggle: boolean; keys: Bindings }
+interface ClientOpt { sens: number; fov: number; volume: number; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
 const rawOpt = (() => { try { return JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as Record<string, unknown>; } catch { return {}; } })();
 const opt: ClientOpt = {
   sens: typeof rawOpt.sens === 'number' ? rawOpt.sens : 1,
   fov: typeof rawOpt.fov === 'number' ? rawOpt.fov : 80,
   volume: typeof rawOpt.volume === 'number' ? rawOpt.volume : 0.8,
   aimToggle: Boolean(rawOpt.aimToggle),
+  crouchToggle: Boolean(rawOpt.crouchToggle),
   keys: sanitizeBindings(rawOpt.keys),
 };
 const saveOpt = () => localStorage.setItem('regalo-grido', JSON.stringify(opt));
@@ -83,17 +88,27 @@ for (const k of ['sens', 'fov', 'volume'] as const) {
 
 let listening: ActionId | null = null;
 let aimToggled = false;
-/** Un tocco per abbassarsi, un altro per rialzarsi. Anche scatto e salto rialzano. */
-let crouched = false;
-const toggleInputs = [$<HTMLInputElement>('mira-toggle'), $<HTMLInputElement>('mira-toggle-lobby')];
-const toggleOuts = [$('mira-toggle-stato'), $('mira-toggle-lobby-stato')];
+let crouchToggled = false;
+const toggleInput = $<HTMLInputElement>('mira-toggle');
+const toggleOut = $('mira-toggle-stato');
+const crouchToggleInput = $<HTMLInputElement>('accovaccia-toggle');
+const crouchToggleOut = $('accovaccia-toggle-stato');
 const syncAimToggleUi = () => {
-  for (const el of toggleInputs) el.checked = opt.aimToggle;
-  for (const out of toggleOuts) out.textContent = opt.aimToggle ? 'Attivo' : 'Tieni premuto';
+  toggleInput.checked = opt.aimToggle;
+  toggleOut.textContent = opt.aimToggle ? 'Attivo' : 'Tieni premuto';
+  crouchToggleInput.checked = opt.crouchToggle;
+  crouchToggleOut.textContent = opt.crouchToggle ? 'Attivo' : 'Tieni premuto';
 };
-for (const el of toggleInputs) el.addEventListener('change', () => {
-  opt.aimToggle = el.checked;
+toggleInput.addEventListener('change', () => {
+  opt.aimToggle = toggleInput.checked;
   aimToggled = false;
+  syncAimToggleUi();
+  renderSummary();
+  saveOpt();
+});
+crouchToggleInput.addEventListener('change', () => {
+  opt.crouchToggle = crouchToggleInput.checked;
+  crouchToggled = false;
   syncAimToggleUi();
   renderSummary();
   saveOpt();
@@ -103,9 +118,10 @@ const renderSummary = () => {
   const k = opt.keys;
   const move = [k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ');
   const rows: [string, string][] = [
-    [`${move}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}, ${shortKeyLabel(k.accovacciati)}`, 'muoviti, scatta, salta, accovacciati (più lento, più preciso)'],
+    [`${move}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
+    [shortKeyLabel(k.accovacciati), opt.crouchToggle ? 'accovacciati (toggle) · in scatto: scivola' : 'accovacciati · in scatto: scivola'],
     [`${shortKeyLabel(k.spara)}, ${shortKeyLabel(k.mira)}`, opt.aimToggle ? 'spara, mira (toggle)' : 'spara, mira'],
-    [shortKeyLabel(k.usa), 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
+    [shortKeyLabel(k.usa), isDm() ? 'compra armi e munizioni alle pareti, attiva trappole, apri il pacco' : 'tieni premuto per riparare o rialzare un collega, premi per comprare, aprire, accendere'],
     [[k.ricarica, k.torcia, k.cambia, k.granata].map(shortKeyLabel).join(', '), 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
     ['Esc, F2, F3', 'pausa, console amministratore, misure'],
   ];
@@ -148,26 +164,13 @@ const applyRebind = (code: string) => {
   renderSummary();
 };
 
-const closeLobbyControls = () => {
-  listening = null;
-  $('comandi-box').append($('pannello-comandi'));
-  $('comandi-modale').hidden = true;
-  if (me < 0) $('ingresso').hidden = false;
-  $('comandi-nota').textContent = 'Clicca un comando per cambiarlo';
-  renderControlsList();
-};
-$('apri-comandi').addEventListener('click', () => {
-  $('comandi-modale-corpo').append($('pannello-comandi'));
-  $('ingresso').hidden = true;
-  $('comandi-modale').hidden = false;
-  renderControlsList();
-});
-$('chiudi-comandi').addEventListener('click', closeLobbyControls);
 $('ripristina-comandi').addEventListener('click', () => {
   listening = null;
   opt.keys = defaultBindings();
   opt.aimToggle = false;
+  opt.crouchToggle = false;
   aimToggled = false;
+  crouchToggled = false;
   codeMap = buildCodeMap(opt.keys);
   $('comandi-nota').textContent = 'Comandi predefiniti ripristinati';
   saveOpt();
@@ -190,7 +193,7 @@ addEventListener('resize', resize);
 resize();
 view.warm(hands);
 
-// ---- Ingresso ----
+// ---- Menu laterale, pannello Brinati e stanza unificata ----
 
 const role = $<HTMLSelectElement>('ruolo');
 for (const r of config.squadra) role.add(new Option(r.nome, r.id));
@@ -198,7 +201,6 @@ const syncRoleColor = () => {
   const c = config.squadra.find((s) => s.id === role.value)?.colore ?? '#ffb454';
   $('campo-ruolo').style.setProperty('--ruolo-colore', c);
 };
-role.addEventListener('change', syncRoleColor);
 let selectedSkin = params.get('skin') && config.skin.some((s) => s.id === params.get('skin')) ? params.get('skin')! : 'sandro';
 const skinGrid = $('skin-grid');
 const renderSkins = () => {
@@ -215,7 +217,7 @@ const renderSkins = () => {
     const sub = document.createElement('small');
     sub.textContent = sk.ruolo;
     b.append(title, sub);
-    b.addEventListener('click', () => { selectedSkin = sk.id; renderSkins(); });
+    b.addEventListener('click', () => { selectedSkin = sk.id; renderSkins(); sendProfileNow(); });
     return b;
   }));
 };
@@ -223,37 +225,68 @@ renderSkins();
 $<HTMLInputElement>('nome').value = params.get('nome') ?? '';
 if (params.has('ruolo') && config.squadra.some((s) => s.id === params.get('ruolo'))) role.value = params.get('ruolo')!;
 syncRoleColor();
-if (visita) {
-  $('intro').textContent = 'Tutte le porte sono aperte e non c\'è nessun nemico: serve a riconoscere le stanze.';
-  for (const id of ['campo-nome', 'campo-ruolo', 'campo-skin', 'link-visita']) $(id).hidden = true;
-  $('entra').textContent = 'Inizia la visita';
-}
 
 /** Rete peggiore del vero, per le prove: ?ritardo=80&jitter=10&perdita=3 (ms, ms, %). */
 const bad = params.has('ritardo') || params.has('perdita')
   ? { ritardo: Number(params.get('ritardo') ?? 0), jitter: Number(params.get('jitter') ?? 0), perdita: Number(params.get('perdita') ?? 0) / 100 } : null;
-/** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto. */
+/** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto nella stessa stanza. */
 const SEAT = 'regalo-grido-posto';
-let seat: { chiave: string; nome: string; ruolo: string; skin?: string } | null = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null');
+interface SavedSeat { chiave: string; stanza: string; nomeStanza: string; modo?: GameMode; nome: string; ruolo: string; skin?: string; squadra?: 0 | 1 }
+let seat: SavedSeat | null = (() => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null') as Partial<SavedSeat> | null;
+    const m: GameMode = s?.modo === 'team_deathmatch' ? 'team_deathmatch' : s?.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+    return s && typeof s.chiave === 'string' && typeof s.stanza === 'string' && typeof s.nome === 'string' && typeof s.ruolo === 'string'
+      ? { chiave: s.chiave, stanza: s.stanza, nomeStanza: s.nomeStanza ?? 'Stanza', modo: m, nome: s.nome, ruolo: s.ruolo, skin: s.skin, squadra: s.squadra === 1 ? 1 : 0 } : null;
+  } catch { return null; }
+})();
 if (seat && !visita) {
   $<HTMLInputElement>('nome').value ||= seat.nome;
   if (!params.has('ruolo') && config.squadra.some((s) => s.id === seat!.ruolo)) role.value = seat.ruolo;
   if (!params.has('skin') && seat.skin && config.skin.some((s) => s.id === seat!.skin)) { selectedSkin = seat.skin; renderSkins(); }
   syncRoleColor();
-  $('entra').textContent = 'Rientra';
 }
+
+type ConnectTarget = { crea: true; nomeStanza: string; modo: GameMode } | { crea: false; id: string; nome: string };
+let panelMode: GameMode | null = null;
+let pendingJoin: RoomInfo | null = null;
+let roomId = '';
+let roomName = '';
+let roomHost = -1;
+let waitingId = -1;
+let inAttesa = false;
+let lastRoster: RosterEntry[] = [];
+let reconnectTimer = 0;
+let profileTimer = 0;
+let pollTimer = 0;
+let roomsCache = '';
+let roomsList: RoomInfo[] = [];
+
+const fmtClock = (secs: number) => {
+  const s = Math.max(0, Math.ceil(secs));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const sourceName = (src: number): string => {
+  if (src >= 1 && src <= config.armi.length) return config.armi[src - 1]!.nome;
+  if (src === 20) return 'Torcia';
+  if (src === 21) return 'Pallina esplosiva';
+  if (src === 22) return TRAP_NAMES[0]!;
+  if (src === 23) return TRAP_NAMES[1]!;
+  return 'Eliminazione';
+};
 
 let net: Net | null = null;
 const admin = new Console(config, (id) => sim.tune(id), (m) => net?.json(m), () => showConsole(false));
-/** Aperta sopra la partita, che non si ferma: chi la usa intanto è fermo. */
+/** Aperta sopra la partita (o la sala d'attesa), che non si ferma: chi la usa intanto è fermo. */
 function showConsole(on: boolean): void {
-  if (visita || (on && me < 0)) return;
+  if (visita || (on && me < 0 && !inAttesa)) return;
   $('console').hidden = !on;
   if (on) {
     document.exitPointerLock();
     $('pausa').hidden = true;
+    admin.mode(roomMode, me >= 0);
     ($('admin-accesso').hidden ? $('admin-chiudi') : $('admin-codice')).focus();
-  } else if ($('fine').hidden) { $('pausa').hidden = false; void lock(); }
+  } else if (me >= 0 && $('fine').hidden && !kc.active) { $('pausa').hidden = false; void lock(); }
 }
 $('apri-console').addEventListener('click', () => showConsole(true));
 let lostAt = 0; // quando è caduto il collegamento, 0 se c'è
@@ -261,13 +294,321 @@ let me = -1;
 let base = 0; // dove comincia il mio giocatore nella memoria del core
 const names: string[] = [];
 const playerSkins: string[] = Array(MAX_PLAYERS).fill('sandro');
+const playerColors: string[] = Array(MAX_PLAYERS).fill('#ffb454');
+const playerTeams: (0 | 1)[] = Array(MAX_PLAYERS).fill(0);
+let myTeam: 0 | 1 = 0;
+let pendingTeam: 0 | 1 = 0;
 const away: boolean[] = [];
 const mateName = (i: number) => names[i] ?? 'Un collega';
+let lastKillerId = -1;
+let lastKillerName = '';
+let lastKillerWeapon = '';
+let lastSummary: Summary | null = null;
+
+function stopPolling(): void {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
+}
+
+function sendProfileNow(teamOverride?: 0 | 1): void {
+  if (profileTimer) { clearTimeout(profileTimer); profileTimer = 0; }
+  if (!inAttesa || !net) return;
+  const typed = $<HTMLInputElement>('nome').value;
+  const sq = isTdm() ? (teamOverride ?? myTeam) : undefined;
+  net.json({ t: 'profilo', nome: typed, ruolo: role.value, skin: selectedSkin, ...(sq !== undefined ? { squadra: sq } : {}) });
+  if (seat) {
+    seat.nome = typed.trim() || lastRoster.find((g) => g.id === waitingId)?.nome || `Collega ${waitingId + 1}`;
+    seat.ruolo = role.value;
+    seat.skin = selectedSkin;
+    if (sq !== undefined) seat.squadra = sq;
+  }
+}
+
+function scheduleProfile(): void {
+  if (!inAttesa || !net) return;
+  if (profileTimer) clearTimeout(profileTimer);
+  profileTimer = window.setTimeout(() => sendProfileNow(), 150);
+}
+
+role.addEventListener('change', () => { syncRoleColor(); sendProfileNow(); });
+$<HTMLInputElement>('nome').addEventListener('input', scheduleProfile);
+$<HTMLInputElement>('nome').addEventListener('change', () => sendProfileNow());
+$<HTMLInputElement>('nome').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && pendingJoin && !net) { e.preventDefault(); joinOngoingMatch(); }
+});
+
+function renderTeamPicker(c0: number, c1: number, chosen: 0 | 1): void {
+  $('tdm-cnt-rossa').textContent = `${c0}/${TEAM_MAX}`;
+  $('tdm-cnt-blu').textContent = `${c1}/${TEAM_MAX}`;
+  const b0 = $<HTMLButtonElement>('tdm-btn-rossa'), b1 = $<HTMLButtonElement>('tdm-btn-blu');
+  b0.classList.toggle('attiva', chosen === 0);
+  b1.classList.toggle('attiva', chosen === 1);
+  b0.disabled = chosen !== 0 && c0 >= TEAM_MAX;
+  b1.disabled = chosen !== 1 && c1 >= TEAM_MAX;
+}
+
+function pickTeamClick(target: 0 | 1): void {
+  if (inAttesa && isTdm()) {
+    sendProfileNow(target);
+  } else if (pendingJoin && pendingJoin.modo === 'team_deathmatch') {
+    const [c0, c1] = pendingJoin.squadre ?? [0, 0];
+    if ((target === 0 ? c0 : c1) >= TEAM_MAX) return;
+    pendingTeam = target;
+    renderTeamPicker(c0, c1, pendingTeam);
+  }
+}
+$('tdm-btn-rossa').addEventListener('click', () => pickTeamClick(0));
+$('tdm-btn-blu').addEventListener('click', () => pickTeamClick(1));
+
+function setModePanel(mode: GameMode | null): void {
+  panelMode = mode;
+  $('pannello-brinati').hidden = mode === null;
+  $('voce-brinati').classList.toggle('attiva', mode === 'brinati');
+  $('voce-brinati').setAttribute('aria-expanded', String(mode === 'brinati'));
+  $('voce-deathmatch').classList.toggle('attiva', mode === 'deathmatch');
+  $('voce-deathmatch').setAttribute('aria-expanded', String(mode === 'deathmatch'));
+  $('voce-tdm').classList.toggle('attiva', mode === 'team_deathmatch');
+  $('voce-tdm').setAttribute('aria-expanded', String(mode === 'team_deathmatch'));
+  if (mode !== null) {
+    $('modo-titolo').textContent = modeLabel(mode);
+    $('modo-kicker').textContent = mode === 'team_deathmatch'
+      ? 'Squadra Rossa vs Blu · 5 min · max 5v5'
+      : mode === 'deathmatch'
+        ? 'Tutti contro tutti · 5 min · 1–6 giocatori'
+        : 'Modalità cooperativa · 1–6 giocatori';
+    $('crea-kicker').textContent = `Modalità ${modeLabel(mode)}`;
+    $('pannello-brinati').setAttribute('aria-label', `Stanze ${modeLabel(mode)}`);
+    $('brinati-messaggio').textContent = '';
+    renderRooms();
+    roomsCache = '';
+    void refreshRooms();
+  } else {
+    closeCreateModal();
+    $('brinati-messaggio').textContent = '';
+  }
+}
+
+function openCreateModal(): void {
+  if (net || me >= 0 || inAttesa || !panelMode) return;
+  $('brinati-messaggio').textContent = '';
+  $('crea-messaggio').textContent = '';
+  $<HTMLInputElement>('nome-stanza').value = '';
+  $('crea-stanza-velo').hidden = false;
+  $('crea-stanza-modale').hidden = false;
+  $<HTMLInputElement>('nome-stanza').focus();
+}
+
+function closeCreateModal(): void {
+  $('crea-stanza-velo').hidden = true;
+  $('crea-stanza-modale').hidden = true;
+  $('crea-messaggio').textContent = '';
+}
+
+function syncSeatBanner(): void {
+  if (!seat) { $('rientro-box').hidden = true; return; }
+  if (roomsCache === '') return; // aspetta il primo elenco dal server prima di giudicare
+  const found = roomsList.find((r) => r.id === seat!.stanza);
+  if (!found) {
+    seat = null;
+    sessionStorage.removeItem(SEAT);
+    $('rientro-box').hidden = true;
+    return;
+  }
+  $('rientro-testo').textContent = `Posto riservato in «${found.nome}» come ${seat.nome}`;
+  $('rientro-box').hidden = false;
+}
+
+function openOngoingRoom(r: RoomInfo): void {
+  pendingJoin = r;
+  stopPolling();
+  closeCreateModal();
+  $('menu-principale').hidden = true;
+  $('pannello-brinati').hidden = true;
+  $('attesa-messaggio').textContent = '';
+  const dm = isDmMode(r.modo), tdm = r.modo === 'team_deathmatch';
+  $('attesa-kicker').textContent = `${r.fase === 'fine' ? 'Fine partita' : 'Partita in corso'} · ${modeLabel(r.modo)}`;
+  $('attesa-nome').textContent = r.nome;
+  $('attesa-conteggio').textContent = `${r.giocatori} / ${r.massimo}`;
+  $('attesa-lista-etichetta').textContent = tdm ? 'Scegli squadra' : dm ? 'Giocatori' : 'Squadra';
+  $('squadra-stato').textContent = r.fase === 'fine' ? 'Riepilogo' : dm ? fmtClock(r.tempo) : r.ondata > 0 ? `Ondata ${r.ondata}` : 'In avvio';
+  $('tdm-scelta').hidden = !tdm;
+  if (tdm) {
+    const [c0, c1] = r.squadre ?? [0, 0];
+    pendingTeam = (c0 <= c1 && c0 < TEAM_MAX) ? 0 : (c1 < TEAM_MAX ? 1 : 0);
+    renderTeamPicker(c0, c1, pendingTeam);
+  }
+  $('attesa-squadra').replaceChildren();
+  $('attesa-nota').textContent = r.fase === 'fine'
+    ? 'La partita è appena terminata. Scegli nome, reparto e personaggio per unirti alla prossima.'
+    : tdm
+      ? 'Scegli la tua squadra (pre-selezionata quella con meno giocatori), nome e personaggio per entrare subito.'
+      : dm
+        ? 'Il Deathmatch è già avviato. Scegli nome, reparto e personaggio per entrare subito da 0 punti.'
+        : 'La partita è già avviata. Scegli nome, reparto e personaggio per entrare subito.';
+  $('avvia-partita').hidden = true;
+  $('entra-partita').hidden = false;
+  $('sala-attesa').hidden = false;
+  $<HTMLInputElement>('nome').focus();
+}
+
+function renderRooms(): void {
+  const mode = panelMode ?? 'brinati';
+  const filtered = roomsList.filter((r) => (r.modo ?? 'brinati') === mode);
+  $('stanze-conteggio').textContent = String(filtered.length);
+  $('stanze-vuote').textContent = mode === 'team_deathmatch'
+    ? 'Nessuna stanza Deathmatch a squadre attiva al momento. Creane una nuova per sfidarvi in squadra.'
+    : mode === 'deathmatch'
+      ? 'Nessuna stanza Deathmatch attiva al momento. Creane una nuova per sfidare gli altri.'
+      : 'Nessuna stanza attiva al momento. Creane una nuova per iniziare.';
+  $('stanze-vuote').hidden = filtered.length > 0;
+  $('stanze-lista').replaceChildren(...filtered.map((r) => {
+    const li = document.createElement('li');
+    li.className = 'stanza-riga';
+    const info = document.createElement('div');
+    info.className = 'stanza-info';
+    const title = document.createElement('strong');
+    title.textContent = r.nome;
+    const meta = document.createElement('small');
+    meta.className = r.fase;
+    const status = r.fase === 'attesa'
+      ? 'In attesa'
+      : r.fase === 'fine'
+        ? 'Fine partita'
+        : isDmMode(r.modo)
+          ? `In corso · ${fmtClock(r.tempo)}`
+          : r.ondata > 0 ? `Ondata ${r.ondata}` : 'In avvio';
+    const teamTag = r.modo === 'team_deathmatch' && r.squadre ? ` · R ${r.squadre[0]}/5 vs B ${r.squadre[1]}/5` : '';
+    meta.textContent = `${r.giocatori}/${r.massimo} giocatori${teamTag} · ${status}`;
+    info.append(title, meta);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-secondario';
+    btn.dataset.stanza = r.id;
+    const full = r.giocatori >= r.massimo;
+    btn.disabled = full;
+    btn.textContent = full ? 'Piena' : 'Unisciti';
+    if (!full) btn.addEventListener('click', () => {
+      if (net || me >= 0 || inAttesa) return;
+      if (r.fase === 'attesa') {
+        sound.start();
+        seat = null;
+        sessionStorage.removeItem(SEAT);
+        $('brinati-messaggio').textContent = 'Ingresso nella stanza…';
+        connect({ crea: false, id: r.id, nome: r.nome }, { nome: $<HTMLInputElement>('nome').value, ruolo: role.value, skin: selectedSkin });
+      } else {
+        openOngoingRoom(r);
+      }
+    });
+    li.append(info, btn);
+    return li;
+  }));
+}
+
+async function refreshRooms(): Promise<void> {
+  if (visita || $('menu-principale').hidden) return;
+  try {
+    const res = await fetch('/stanze', { cache: 'no-store' });
+    if (!res.ok) return;
+    const text = await res.text();
+    if (text !== roomsCache) {
+      roomsCache = text;
+      roomsList = JSON.parse(text) as RoomInfo[];
+      renderRooms();
+    }
+    syncSeatBanner();
+  } catch { /* server temporaneamente non raggiungibile */ }
+}
+
+function showMainMenu(msg = '', openPanel: GameMode | null = null): void {
+  if (visita) return;
+  closeCreateModal();
+  for (const id of ['sala-attesa', 'visita-scheda', 'pausa', 'fine', 'console', 'gioco', 'killcam']) $(id).hidden = true;
+  $('menu-principale').hidden = false;
+  $('attesa-messaggio').textContent = '';
+  setModePanel(openPanel);
+  if (openPanel) {
+    $('brinati-messaggio').textContent = msg;
+    $('menu-messaggio').textContent = '';
+  } else {
+    $('menu-messaggio').textContent = msg;
+    $('brinati-messaggio').textContent = '';
+  }
+  roomsCache = '';
+  stopPolling();
+  void refreshRooms();
+  pollTimer = window.setInterval(() => void refreshRooms(), 2000);
+}
+
+function renderWaitingRoom(): void {
+  const dm = isDm(), tdm = isTdm(), cap = roomCapacity(roomMode);
+  $('attesa-kicker').textContent = `Sala d'attesa · ${modeLabel(roomMode)}`;
+  $('attesa-nome').textContent = roomName;
+  $('attesa-conteggio').textContent = `${lastRoster.length} / ${cap}`;
+  $('attesa-lista-etichetta').textContent = tdm ? 'Squadre (scegli la tua)' : dm ? 'Giocatori' : 'Squadra';
+  $('squadra-stato').textContent = 'In attesa';
+  $('tdm-scelta').hidden = !tdm;
+  const makeRow = (g: RosterEntry) => {
+    const r = config.squadra.find((s) => s.id === g.ruolo);
+    const sk = config.skin.find((s) => s.id === (g.skin ?? 'sandro'));
+    const li = document.createElement('li');
+    li.className = 'attesa-giocatore';
+    const left = document.createElement('div');
+    left.className = 'attesa-giocatore-sx';
+    const dot = document.createElement('span');
+    dot.className = 'attesa-dot';
+    dot.style.setProperty('--colore', tdm ? TEAM_COLORS[g.squadra ?? 0]! : (r?.colore ?? '#ffb454'));
+    const txt = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = `${g.nome}${g.id === waitingId ? ' (tu)' : ''}`;
+    const sub = document.createElement('small');
+    sub.textContent = `${sk?.nome ?? 'Sandro'} · ${r?.nome ?? ''}`;
+    txt.append(name, sub);
+    left.append(dot, txt);
+    li.append(left);
+    if (g.id === roomHost) {
+      const badge = document.createElement('span');
+      badge.className = 'host-pill';
+      badge.textContent = 'Host';
+      li.append(badge);
+    }
+    return li;
+  };
+  if (tdm) {
+    const t0 = lastRoster.filter((g) => (g.squadra ?? 0) === 0);
+    const t1 = lastRoster.filter((g) => g.squadra === 1);
+    renderTeamPicker(t0.length, t1.length, myTeam);
+    const items: HTMLElement[] = [];
+    for (const [idx, list] of [[0, t0], [1, t1]] as const) {
+      const hd = document.createElement('li');
+      hd.className = 'tdm-gruppo-titolo';
+      hd.style.setProperty('--tc', TEAM_COLORS[idx]!);
+      hd.textContent = `${TEAM_NAMES[idx]} · ${list.length}/${TEAM_MAX}`;
+      items.push(hd, ...list.map(makeRow));
+    }
+    $('attesa-squadra').replaceChildren(...items);
+  } else {
+    $('attesa-squadra').replaceChildren(...lastRoster.map(makeRow));
+  }
+  const isHost = waitingId >= 0 && waitingId === roomHost;
+  $('avvia-partita').hidden = !isHost;
+  $('entra-partita').hidden = true;
+  const hostEntry = lastRoster.find((g) => g.id === roomHost);
+  $('attesa-nota').textContent = isHost
+    ? (tdm ? 'Sei l\'host: puoi avviare quando vuoi. Ogni giocatore sceglie liberamente la propria squadra.' : 'Sei l\'host della stanza. Avvia la partita quando siete pronti.')
+    : hostEntry ? `In attesa che ${hostEntry.nome} avvii la partita…` : 'In attesa dell\'avvio della partita…';
+}
 
 function start(id: number, look?: number): void {
   me = id;
   base = me * PLAYER_WORDS;
+  stopKillcam(false);
+  lastSummary = null;
+  lastKillerId = -1;
+  lastKillerName = '';
+  lastKillerWeapon = '';
+  dmBoardKey = '';
+  sim.x.set_mode(isTdm() ? MODE.TEAM_DEATHMATCH : isDm() ? MODE.DEATHMATCH : MODE.BRINATI);
   for (let i = 0; i < MAX_PLAYERS; i++) sim.playersU[i * PLAYER_WORDS + P.alive] = LIFE.DEAD;
+  if (isTdm()) sim.x.set_team(me, myTeam);
   sim.x.join(me);
   // Collegamento nuovo: comandi, snapshot e orologio ripartono da zero.
   seq = lastTick = clockOffset = ring.len = ring.ack = gap = 0;
@@ -275,54 +616,223 @@ function start(id: number, look?: number): void {
   lastHeard = performance.now();
   easeX = easeZ = 0;
   view.refresh();
-  view.wave(0);
-  $('passaggio').replaceChildren();
   fallen.fill(-1);
   sim.view.state.fill(ST.FREE);
+  sim.pview.alive.fill(LIFE.DEAD);
+  sim.pview.crouch.fill(0);
   if (look !== undefined) { yaw = look; pitch = 0; }
   lostAt = 0;
   aimToggled = false;
-  if (!$('comandi-modale').hidden) closeLobbyControls();
+  crouchToggled = false;
+  pendingJoin = null;
+  stopPolling();
+  closeCreateModal();
   hud.show('perso', false);
-  $('ingresso').hidden = true;
+  const dm = isDm(), tdm = isTdm();
+  renderSummary();
+  hud.text('ondata-label', dm ? 'punti' : 'ondata');
+  hud.show('dm-timer', dm && !tdm && !visita);
+  hud.show('tdm-barra', tdm && !visita);
+  hud.show('dm-feed', dm && !visita);
+  hud.show('dm-classifica', dm && !visita);
+  for (const id of ['menu-principale', 'pannello-brinati', 'sala-attesa', 'visita-scheda']) $(id).hidden = true;
   $('gioco').hidden = false;
   if (document.pointerLockElement !== canvas && $('fine').hidden && $('console').hidden) $('pausa').hidden = false;
 }
 
-function connect(): void {
+function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
+  if (visita) { location.href = location.pathname; return; }
+  stopKillcam(false);
+  lastSummary = null;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
+  if (profileTimer) { clearTimeout(profileTimer); profileTimer = 0; }
+  if (net) { net.close(true); net = null; }
+  seat = null;
+  sessionStorage.removeItem(SEAT);
+  document.exitPointerLock();
+  me = -1;
+  base = 0;
+  inAttesa = false;
+  waitingId = -1;
+  roomId = '';
+  roomName = '';
+  roomMode = 'brinati';
+  roomHost = -1;
+  lastRoster = [];
+  pendingJoin = null;
+  lostAt = 0;
+  lastKillerId = -1;
+  lastKillerName = '';
+  lastKillerWeapon = '';
+  dmBoardKey = '';
+  buttons = tapped = 0;
+  aimToggled = false;
+  kick = turnX = turnY = landed = 0;
+  trigger = false;
+  seq = lastTick = clockOffset = ring.len = ring.ack = gap = 0;
+  delay = DELAY_TICKS;
+  easeX = easeZ = 0;
+  prevX = prevY = prevZ = 0;
+  yaw = Math.PI;
+  pitch = 0;
+  names.length = 0;
+  away.length = 0;
+  playerSkins.fill('sandro');
+  playerColors.fill('#ffb454');
+  playerTeams.fill(0);
+  myTeam = pendingTeam = 0;
+  fallen.fill(-1);
+  roomNow = litNow = -1;
+  stormNow = false;
+  gShown = -1;
+  gCookShown = false;
+  bonusKey = '';
+  badgeKey = '';
+  upShown = false;
+  heatHot = heatLock = false;
+  $('badge').replaceChildren();
+  $('nome-arma').classList.remove('potenziata');
+  $('calore').classList.remove('caldo', 'blocco');
+  for (let i = 0; i < MAX_PLAYERS; i++) { sim.x.leave(i); calls[i]!.hidden = true; view.name(i, ''); view.setMateUpgraded(i, false); }
+  sim.x.set_mode(MODE.BRINATI);
+  sim.x.start_match(1);
+  sim.x.leave(0);
+  sim.view.state.fill(ST.FREE);
+  sim.pview.alive.fill(LIFE.DEAD);
+  sim.anim.pshow.fill(0);
+  sim.anim.pweapon.fill(0);
+  sim.anim.pflags.fill(0);
+  view.setGrenades(0, gOut);
+  view.roll = 0;
+  view.camera.fov = opt.fov;
+  view.camera.updateProjectionMatrix();
+  view.refresh();
+  hud.reset();
+  $('pausa-titolo').textContent = 'Clicca per giocare';
+  $('riprendi').textContent = 'Gioca';
+  showMainMenu(msg, openPanel);
+}
+
+function showConnectError(msg: string): void {
+  if (!$('crea-stanza-modale').hidden) $('crea-messaggio').textContent = msg;
+  else if (!$('sala-attesa').hidden && pendingJoin) $('attesa-messaggio').textContent = msg;
+  else showMainMenu(msg, panelMode);
+}
+
+interface ConnectProfile { nome: string; ruolo: string; skin: string; chiave?: string; squadra?: 0 | 1 }
+function connect(target: ConnectTarget, profile: ConnectProfile): void {
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
   const n = net = new Net(`ws://${location.host}`, bad);
-  const nome = seat?.nome || $<HTMLInputElement>('nome').value, ruolo = seat?.ruolo || role.value, skin = seat?.skin || selectedSkin;
   n.onJson = (m) => {
     if (net !== n) return;
     if (m.t === 'benvenuto') {
-      seat = { chiave: m.chiave, nome, ruolo, skin };
-      sessionStorage.setItem(SEAT, JSON.stringify(seat));
-      if (m.yaw === undefined) hud.show('fine', false); // posto nuovo: il riepilogo di prima non c'entra più
-      start(m.id, m.yaw);
-      admin.welcome();
-      if (m.yaw !== undefined) hud.note('Di nuovo con la squadra');
-    } else if (m.t === 'squadra') { roster(m.giocatori); admin.roster(m.giocatori, me); }
-    else if (m.t === 'admin') admin.answer(m.ok);
+      roomId = m.stanza;
+      roomName = m.nomeStanza;
+      roomMode = m.modo === 'team_deathmatch' ? 'team_deathmatch' : m.modo === 'deathmatch' ? 'deathmatch' : 'brinati';
+      roomHost = m.host;
+      myTeam = m.squadra === 1 ? 1 : 0;
+      pendingJoin = null;
+      seat = { chiave: m.chiave, stanza: m.stanza, nomeStanza: m.nomeStanza, modo: roomMode, nome: profile.nome.trim() || `Collega ${m.id + 1}`, ruolo: profile.ruolo, skin: profile.skin, squadra: myTeam };
+      $('brinati-messaggio').textContent = '';
+      $('menu-messaggio').textContent = '';
+      $('attesa-messaggio').textContent = '';
+      if (m.fase === PHASE.IDLE) {
+        inAttesa = true;
+        waitingId = m.id;
+        stopPolling();
+        closeCreateModal();
+        $('menu-principale').hidden = true;
+        $('pannello-brinati').hidden = true;
+        $('sala-attesa').hidden = false;
+        admin.mode(roomMode, false);
+        admin.welcome();
+        renderWaitingRoom();
+        $<HTMLInputElement>('nome').focus();
+      } else {
+        inAttesa = false;
+        waitingId = -1;
+        sessionStorage.setItem(SEAT, JSON.stringify(seat));
+        if (m.yaw === undefined) hud.show('fine', false); // posto nuovo: il riepilogo di prima non c'entra più
+        start(m.id, m.yaw);
+        admin.mode(roomMode, true);
+        admin.welcome();
+        if (m.yaw !== undefined) hud.note(isDm() ? 'Di nuovo in arena' : 'Di nuovo con la squadra');
+      }
+    } else if (m.t === 'squadra') {
+      roomHost = m.host;
+      lastRoster = m.giocatori;
+      const mine = m.giocatori.find((g) => g.id === (me >= 0 ? me : waitingId));
+      if (mine) {
+        if (mine.squadra === 0 || mine.squadra === 1) myTeam = mine.squadra;
+        if (seat) { seat.nome = mine.nome; seat.ruolo = mine.ruolo; seat.skin = mine.skin; if (mine.squadra !== undefined) seat.squadra = mine.squadra; }
+      }
+      roster(m.giocatori);
+      if (me >= 0 || inAttesa) admin.roster(m.giocatori, me >= 0 ? me : waitingId);
+      if (inAttesa) renderWaitingRoom();
+    } else if (m.t === 'admin') admin.answer(m.ok);
     else if (m.t === 'valori') { for (const [id, v] of Object.entries(m.valori)) sim.tune(id, v); admin.values(m.valori); }
-    else if (m.t === 'fine') { document.exitPointerLock(); hud.show('pausa', false); hud.summary(m, me); }
-    else if (m.t === 'via') {
-      view.refresh();
-      hud.show('fine', false);
-      $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
-      if (m.riavvio) hud.note('Un amministratore ha riavviato la partita', 4);
-    }
-    else if (m.t === 'pieno') {
-      $('messaggio').textContent = 'La squadra è al completo: siete già in sei.';
-      if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la squadra è al completo.');
+    else if (m.t === 'fine') {
+      document.exitPointerLock();
+      hud.show('pausa', false);
+      lastSummary = m;
+      if (isDmMode(m.modo) && m.killcam) startKillcam(m.killcam, m);
+      else hud.summary(m, me);
+    } else if (m.t === 'via') {
+      stopKillcam(false);
+      lastSummary = null;
+      lastKillerId = -1;
+      lastKillerName = '';
+      lastKillerWeapon = '';
+      dmBoardKey = '';
+      $('dm-feed').replaceChildren();
+      if (inAttesa) {
+        inAttesa = false;
+        if (seat) {
+          const mine = lastRoster.find((g) => g.id === waitingId);
+          seat.nome = mine?.nome || $<HTMLInputElement>('nome').value.trim() || seat.nome;
+          seat.ruolo = role.value;
+          seat.skin = selectedSkin;
+          if (isTdm()) seat.squadra = myTeam;
+          sessionStorage.setItem(SEAT, JSON.stringify(seat));
+        }
+        $('sala-attesa').hidden = true;
+        start(waitingId);
+        waitingId = -1;
+        admin.mode(roomMode, true);
+        roster(lastRoster);
+        admin.roster(lastRoster, me);
+      } else {
+        easeX = easeZ = 0;
+        view.refresh();
+        hud.show('fine', false);
+        $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
+        if (m.riavvio) hud.note('Un amministratore ha riavviato la partita', 4);
+        else if (m.motivo === 'squadre') hud.note('Entrambe le squadre sono in campo: la partita riparte!', 4);
+      }
+    } else if (m.t === 'pieno') {
       n.onClose = () => {};
       net = null;
+      if (me >= 0) hud.text('perso', 'Il tuo posto è stato preso: la stanza è al completo.');
+      else showConnectError('La stanza (o la squadra scelta) è al completo.');
+    } else if (m.t === 'stanza-mancante') {
+      n.onClose = () => {};
+      net = null;
+      seat = null;
+      sessionStorage.removeItem(SEAT);
+      if (me >= 0 || inAttesa) leaveRoom('La stanza non esiste più.', roomMode);
+      else showConnectError('Questa stanza non esiste più.');
+    } else if (m.t === 'troppe-stanze') {
+      n.onClose = () => {};
+      net = null;
+      showConnectError('Troppe stanze aperte al momento.');
     }
   };
   n.onBinary = (v) => { if (net === n) onBinary(v); };
   n.onClose = (code) => {
     if (net !== n) return;
     net = null;
-    if (me < 0) { $('messaggio').textContent = 'Il server non risponde.'; return; }
+    if (inAttesa) { leaveRoom('Collegamento perso con la sala d\'attesa.', roomMode); return; }
+    if (me < 0) { showConnectError('Il server non risponde.'); return; }
     lostAt ||= performance.now();
     $('console').hidden = true;
     buttons = 0;
@@ -330,45 +840,145 @@ function connect(): void {
     hud.show('perso', true);
     if (code === KICKED) { seat = null; sessionStorage.removeItem(SEAT); }
     if (code === MOVED || code === KICKED) { document.exitPointerLock(); return; }
-    setTimeout(connect, 1000);
+    reconnectTimer = window.setTimeout(() => connect(
+      { crea: false, id: roomId, nome: roomName },
+      { nome: seat?.nome || profile.nome, ruolo: seat?.ruolo || profile.ruolo, skin: seat?.skin || profile.skin, chiave: seat?.chiave },
+    ), 1000);
   };
-  n.hello(nome, ruolo, skin, params.get('trasporto') !== 'ws', seat?.chiave);
+  const roomOpts = target.crea
+    ? { crea: true, nomeStanza: target.nomeStanza, modo: target.modo }
+    : { stanza: target.id, chiave: profile.chiave, ...(profile.squadra !== undefined ? { squadra: profile.squadra } : {}) };
+  n.hello(profile.nome, profile.ruolo, profile.skin, params.get('trasporto') !== 'ws', roomOpts);
 }
 
-$<HTMLFormElement>('ingresso').addEventListener('submit', (e) => {
+function joinOngoingMatch(): void {
+  if (!pendingJoin || net || me >= 0 || inAttesa) return;
+  sound.start();
+  $('attesa-messaggio').textContent = 'Collegamento…';
+  seat = null;
+  sessionStorage.removeItem(SEAT);
+  const sq = pendingJoin.modo === 'team_deathmatch' ? pendingTeam : undefined;
+  connect({ crea: false, id: pendingJoin.id, nome: pendingJoin.nome }, { nome: $<HTMLInputElement>('nome').value, ruolo: role.value, skin: selectedSkin, ...(sq !== undefined ? { squadra: sq } : {}) });
+}
+
+$('voce-brinati').addEventListener('click', () => {
+  if (net || me >= 0 || inAttesa) return;
+  setModePanel(panelMode === 'brinati' ? null : 'brinati');
+});
+$('voce-deathmatch').addEventListener('click', () => {
+  if (net || me >= 0 || inAttesa) return;
+  setModePanel(panelMode === 'deathmatch' ? null : 'deathmatch');
+});
+$('voce-tdm').addEventListener('click', () => {
+  if (net || me >= 0 || inAttesa) return;
+  setModePanel(panelMode === 'team_deathmatch' ? null : 'team_deathmatch');
+});
+$('apri-crea-stanza').addEventListener('click', openCreateModal);
+$('annulla-crea-stanza').addEventListener('click', closeCreateModal);
+$('crea-stanza-velo').addEventListener('click', closeCreateModal);
+$<HTMLFormElement>('crea-stanza-modale').addEventListener('submit', (e) => {
   e.preventDefault();
   sound.start();
-  if (net || me >= 0) return;
-  if (visita) { start(0); hud.show('ondata', false); hud.show('arma', false); return; }
-  $('messaggio').textContent = 'Collegamento…';
-  const typed = $<HTMLInputElement>('nome').value.trim();
-  if (seat && (typed !== seat.nome || role.value !== seat.ruolo || selectedSkin !== (seat.skin ?? 'sandro'))) seat = null; // nome, reparto o personaggio cambiati: si entra come nuovi
-  connect();
+  if (net || me >= 0 || inAttesa) return;
+  $('crea-messaggio').textContent = 'Creazione stanza…';
+  seat = null;
+  sessionStorage.removeItem(SEAT);
+  connect({ crea: true, nomeStanza: $<HTMLInputElement>('nome-stanza').value.trim(), modo: panelMode ?? 'brinati' }, { nome: $<HTMLInputElement>('nome').value, ruolo: role.value, skin: selectedSkin });
+});
+$('rientra-stanza').addEventListener('click', () => {
+  sound.start();
+  if (!seat || net || me >= 0 || inAttesa) return;
+  $('menu-messaggio').textContent = 'Riconnessione…';
+  connect(
+    { crea: false, id: seat.stanza, nome: seat.nomeStanza },
+    { nome: seat.nome, ruolo: seat.ruolo, skin: seat.skin ?? 'sandro', chiave: seat.chiave },
+  );
+});
+$('avvia-partita').addEventListener('click', () => {
+  sound.start();
+  if (!inAttesa || waitingId !== roomHost) return;
+  sendProfileNow();
+  net?.json({ t: 'avvia' });
+});
+$('entra-partita').addEventListener('click', joinOngoingMatch);
+$('esci-attesa').addEventListener('click', () => leaveRoom('', null));
+$('pausa-menu').addEventListener('click', () => leaveRoom('', null));
+$('fine-menu').addEventListener('click', () => leaveRoom('', null));
+$('kc-salta').addEventListener('click', () => stopKillcam(true));
+$('rivedi-killcam').addEventListener('click', () => {
+  if (lastSummary?.killcam) {
+    hud.show('fine', false);
+    startKillcam(lastSummary.killcam, lastSummary);
+  }
+});
+$<HTMLFormElement>('visita-scheda').addEventListener('submit', (e) => {
+  e.preventDefault();
+  sound.start();
+  if (me >= 0) return;
+  start(0);
+  hud.show('ondata', false);
+  hud.show('arma', false);
 });
 $('rigioca').addEventListener('click', () => { net?.json({ t: 'rigioca' }); void lock(); });
 
+if (visita) {
+  $('menu-principale').hidden = true;
+  $('visita-scheda').hidden = false;
+} else {
+  $<HTMLButtonElement>('voce-brinati').disabled = false;
+  $<HTMLButtonElement>('voce-deathmatch').disabled = false;
+  $<HTMLButtonElement>('voce-tdm').disabled = false;
+  showMainMenu('', null);
+}
+
 function roster(list: RosterEntry[]): void {
+  const selfId = me >= 0 ? me : waitingId;
+  const tdm = isTdm();
+  const mineEntry = list.find((g) => g.id === selfId);
+  if (mineEntry && (mineEntry.squadra === 0 || mineEntry.squadra === 1)) myTeam = mineEntry.squadra;
   names.length = 0; // chi è uscito non ha più la sua riga
-  $('squadra').replaceChildren(...list.map((g) => {
+  const present = new Set(list.map((g) => g.id));
+  for (let i = 0; i < MAX_PLAYERS; i++) if (!present.has(i)) view.name(i, '');
+  $('pausa-squadra-box').hidden = visita || list.length === 0;
+  $('pausa-squadra-conteggio').textContent = `${list.length} / ${roomCapacity(roomMode)}`;
+  $('pausa-squadra').replaceChildren(...list.map((g) => {
     const r = config.squadra.find((s) => s.id === g.ruolo);
     const sk = g.skin ?? 'sandro';
     const skDef = config.skin.find((s) => s.id === sk);
+    const tm: 0 | 1 = g.squadra === 1 ? 1 : 0;
+    const col = tdm ? TEAM_COLORS[tm]! : (r?.colore ?? '#ffb454');
     names[g.id] = g.nome;
     playerSkins[g.id] = sk;
-    view.color(g.id, r?.colore ?? '#ffffff');
+    playerColors[g.id] = col;
+    playerTeams[g.id] = tm;
+    sim.x.set_team(g.id, tm);
+    view.color(g.id, col);
     view.skin(g.id, sk);
-    if (g.id === me) {
-      if (r) hands.color(r.colore);
+    view.name(g.id, g.nome, tdm ? TEAM_LABEL_COLORS[tm]! : '#f4f8fc', tdm && tm === myTeam && g.id !== selfId);
+    if (g.id === selfId) {
+      hands.color(col);
       hands.skin(sk);
     }
     const li = document.createElement('li');
-    li.style.setProperty('--colore', r?.colore ?? '#fff');
-    const stato = document.createElement('small');
+    li.className = 'attesa-giocatore';
+    const left = document.createElement('div');
+    left.className = 'attesa-giocatore-sx';
+    const dot = document.createElement('span');
+    dot.className = 'attesa-dot';
+    dot.style.setProperty('--colore', col);
+    const txt = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = `${g.nome}${g.id === selfId ? ' (tu)' : ''}`;
+    const sub = document.createElement('small');
+    sub.textContent = tdm ? `${TEAM_SHORT[tm]} · ${skDef?.nome ?? 'Sandro'}` : `${skDef?.nome ?? 'Sandro'} · ${r?.nome ?? ''}`;
+    txt.append(title, sub);
+    left.append(dot, txt);
+    const stato = document.createElement('span');
+    stato.className = 'stato-giocatore';
     stato.id = `stato-${g.id}`;
     hud.forget(stato.id);
     away[g.id] = g.via === true;
-    const tag = sk !== 'sandro' && skDef ? ` · ${skDef.nome}` : '';
-    li.append(`${g.nome}${tag} · ${r?.nome ?? ''}${g.id === me ? ' (tu)' : ''}`, stato); // testo, mai HTML
+    li.append(left, stato);
     return li;
   }));
 }
@@ -383,17 +993,21 @@ let auto: { buttons: number; spin: number; mira?: boolean } | null = null;
 let rawMouse = 'non provato';
 const press = (b: number) => { buttons |= b; tapped |= b; };
 const onActionDown = (btn: number, repeat: boolean) => {
-  if (btn === BTN.CROUCH) { if (!repeat) crouched = !crouched; return; }
-  if (btn & (BTN.SPRINT | BTN.JUMP)) crouched = false;
   if (opt.aimToggle && btn === BTN.AIM) {
     if (!repeat) aimToggled = !aimToggled;
     return;
   }
+  if (opt.crouchToggle && btn === BTN.CROUCH) {
+    if (!repeat) crouchToggled = !crouchToggled;
+    return;
+  }
   if (opt.aimToggle && (btn & AIM_CANCEL_BTNS)) aimToggled = false;
+  if (opt.crouchToggle && (btn & CROUCH_CANCEL_BTNS)) crouchToggled = false;
   if (!repeat) press(btn);
 };
 const onActionUp = (btn: number) => {
   if (opt.aimToggle && btn === BTN.AIM) return;
+  if (opt.crouchToggle && btn === BTN.CROUCH) return;
   buttons &= ~btn;
 };
 
@@ -427,9 +1041,11 @@ addEventListener('auxclick', (e) => {
 
 addEventListener('keydown', (e) => {
   if (listening) return;
-  if (e.code === 'Escape' && !$('comandi-modale').hidden) { e.preventDefault(); closeLobbyControls(); return; }
   if (e.code === 'F2') { e.preventDefault(); showConsole($('console').hidden === true); return; }
   if (e.code === 'Escape' && !$('console').hidden) { e.preventDefault(); showConsole(false); return; }
+  if (e.code === 'Escape' && kc.active) { e.preventDefault(); stopKillcam(true); return; }
+  if (e.code === 'Escape' && !$('crea-stanza-modale').hidden && !net) { e.preventDefault(); closeCreateModal(); return; }
+  if (e.code === 'Escape' && !visita && !$('pannello-brinati').hidden && $('crea-stanza-modale').hidden && !net) { e.preventDefault(); setModePanel(null); return; }
   if (e.code === 'F3') { e.preventDefault(); $('misure').hidden = !$('misure').hidden; return; }
   const btn = codeMap.get(e.code);
   // In pausa la barra spaziatrice deve ancora premere i pulsanti.
@@ -441,7 +1057,7 @@ addEventListener('keyup', (e) => {
   const btn = codeMap.get(e.code);
   if (btn) onActionUp(btn);
 });
-addEventListener('blur', () => { buttons = 0; aimToggled = false; });
+addEventListener('blur', () => { buttons = 0; aimToggled = false; crouchToggled = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 const locked = () => document.pointerLockElement === canvas;
 addEventListener('mousedown', (e) => {
@@ -456,11 +1072,11 @@ addEventListener('mouseup', (e) => {
 addEventListener('wheel', (e) => {
   if (!locked() || listening || e.deltaY === 0) return;
   const btn = wheelAction(codeMap, e.deltaY);
-  if (btn === BTN.CROUCH) { crouched = !crouched; return; }
-  if (btn & (BTN.SPRINT | BTN.JUMP)) crouched = false;
   if (opt.aimToggle && btn === BTN.AIM) aimToggled = !aimToggled;
+  else if (opt.crouchToggle && btn === BTN.CROUCH) crouchToggled = !crouchToggled;
   else {
     if (opt.aimToggle && (btn & AIM_CANCEL_BTNS)) aimToggled = false;
+    if (opt.crouchToggle && (btn & CROUCH_CANCEL_BTNS)) crouchToggled = false;
     tapped |= btn;
   }
 }, { passive: true });
@@ -486,20 +1102,33 @@ async function lock(): Promise<void> {
 canvas.addEventListener('click', () => void lock());
 $('riprendi').addEventListener('click', () => void lock());
 document.addEventListener('pointerlockchange', () => {
-  if (!locked()) { buttons = 0; aimToggled = false; }
-  if (me >= 0 && $('fine').hidden) $('pausa').hidden = locked() || !$('console').hidden;
-  $('pausa-titolo').textContent = 'In pausa';
-  $('riprendi').textContent = 'Riprendi';
+  if (!locked()) { buttons = 0; aimToggled = false; crouchToggled = false; }
+  if (me >= 0) {
+    if ($('fine').hidden && !kc.active) $('pausa').hidden = locked() || !$('console').hidden;
+    $('pausa-titolo').textContent = 'In pausa';
+    $('riprendi').textContent = 'Riprendi';
+  }
 });
 
 // ---- Predizione ----
 
 const pf = sim.players, pu = sim.playersU;
 const histB = new Uint16Array(HIST), histYaw = new Uint16Array(HIST), histPitch = new Int16Array(HIST), histView = new Uint32Array(HIST);
-/** Nemici visti a ogni comando: ripetendolo si devono urtare quelli, non quelli di adesso. Il posto in più conserva il presente. */
-const seen = Array.from({ length: HIST + 1 }, () => ({ x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), yaw: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES), kind: new Uint32Array(MAX_ENEMIES) }));
-function keepSeen(k: number): void { const s = seen[k]!, v = sim.view; s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.yaw.set(v.yaw); s.state.set(v.state); s.kind.set(v.kind); }
-function showSeen(k: number): void { const s = seen[k]!, v = sim.view; v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.yaw.set(s.yaw); v.state.set(s.state); v.kind.set(s.kind); }
+/** Nemici e giocatori visti a ogni comando: ripetendolo si devono urtare/colpire quelli, non quelli di adesso. Il posto in più conserva il presente. */
+const seen = Array.from({ length: HIST + 1 }, () => ({
+  x: new Float32Array(MAX_ENEMIES), y: new Float32Array(MAX_ENEMIES), z: new Float32Array(MAX_ENEMIES), yaw: new Float32Array(MAX_ENEMIES), state: new Uint32Array(MAX_ENEMIES), kind: new Uint32Array(MAX_ENEMIES),
+  px: new Float32Array(MAX_PLAYERS), py: new Float32Array(MAX_PLAYERS), pz: new Float32Array(MAX_PLAYERS), pyaw: new Float32Array(MAX_PLAYERS), palive: new Uint32Array(MAX_PLAYERS), pcrouch: new Float32Array(MAX_PLAYERS),
+}));
+function keepSeen(k: number): void {
+  const s = seen[k]!, v = sim.view, pv = sim.pview;
+  s.x.set(v.x); s.y.set(v.y); s.z.set(v.z); s.yaw.set(v.yaw); s.state.set(v.state); s.kind.set(v.kind);
+  s.px.set(pv.x); s.py.set(pv.y); s.pz.set(pv.z); s.pyaw.set(pv.yaw); s.palive.set(pv.alive); s.pcrouch.set(pv.crouch);
+}
+function showSeen(k: number): void {
+  const s = seen[k]!, v = sim.view, pv = sim.pview;
+  v.x.set(s.x); v.y.set(s.y); v.z.set(s.z); v.yaw.set(s.yaw); v.state.set(s.state); v.kind.set(s.kind);
+  pv.x.set(s.px); pv.y.set(s.py); pv.z.set(s.pz); pv.yaw.set(s.pyaw); pv.alive.set(s.palive); pv.crouch.set(s.pcrouch);
+}
 const packet = new Uint8Array(INPUT_HEAD + INPUT_REPEAT * CMD_BYTES);
 const packetView = new DataView(packet.buffer);
 const own = new Uint8Array(PLAYER_BYTES);
@@ -514,6 +1143,9 @@ let myStep = 0;
 let trigger = false;
 let landed = 0;                 // molleggio delle ginocchia dopo un salto, da 1 a 0
 
+const eyeOffset = (alive: number, crouch: number, slideT: number) =>
+  alive === LIFE.DOWN ? EYE_DOWN : EYE - (EYE - EYE_CROUCH) * crouch - (slideT > 0 ? (EYE_CROUCH - EYE_SLIDE) * Math.min(1, slideT / 0.22) : 0);
+
 function stepLocal(): void {
   seq++;
   if (auto) { yaw += auto.spin; if (auto.mira) takeAim(); }
@@ -525,9 +1157,9 @@ function stepLocal(): void {
     pf[base + P.cook]! > 0 ||
     pf[base + P.helping]! > 0
   )) aimToggled = false;
+  if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0)) crouchToggled = false;
   const h = seq % HIST;
-  if (pu[base + P.alive] !== LIFE.UP) crouched = false;
-  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled) | (crouched ? BTN.CROUCH : 0);
+  histB[h] = auto ? auto.buttons : resolveButtons(buttons, tapped, opt.aimToggle, aimToggled, opt.crouchToggle, crouchToggled);
   tapped = 0;
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
@@ -537,7 +1169,7 @@ function stepLocal(): void {
   prevY = pf[base + P.y]!;
   prevZ = pf[base + P.z]!;
   const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!, air = pu[base + P.air]!;
-  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!;
+  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!, overheated = pf[base + P.overheated]!, slideBefore = pf[base + P.slideT]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
   if (opt.aimToggle && aimToggled && (
@@ -548,25 +1180,43 @@ function stepLocal(): void {
     pf[base + P.cook]! > 0 ||
     pf[base + P.helping]! > 0
   )) aimToggled = false;
+  if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0 || pu[base + P.air]! > 0)) crouchToggled = false;
+  if (slideBefore <= 0 && pf[base + P.slideT]! > 0) {
+    sound.flat('aria', 0.34, 0.72);
+    sound.flat('passo', 0.35, 0.58);
+  }
   if (pu[base + P.shots]! > shots) onMyShot();
+  const overNow = pf[base + P.overheated]!;
+  if (overheated === 0 && overNow > 0) {
+    sound.flat('surriscalda', 0.85);
+    hud.note('Tagliabete surriscaldata!', 2.2);
+    const sx = pf[base + P.x]! - Math.sin(yaw) * 0.65, sy = pf[base + P.y]! + eyeOffset(pu[base + P.alive]!, pf[base + P.crouch]!, pf[base + P.slideT]!) - 0.15, sz = pf[base + P.z]! - Math.cos(yaw) * 0.65;
+    view.puff(sx, sy, sz, 0.55, 0.8, 0.85, 0.92, 0.5, 0.85);
+    view.burst(sx, sy, sz, 8, 2.4, 0.02, 1.8, 0.7, 0.2, 0.45);
+  } else if (overheated > 0 && overNow === 0) {
+    sound.flat('motore_pronto', 0.55);
+  }
   const cookNow = pf[base + P.cook]!, throwNow = pf[base + P.throwT]!;
   if (cook === 0 && cookNow > 0) sound.flat('spoletta', 0.65);
   else if (cookNow > 0) {
     const step = cookNow < 1.0 ? 0.2 : 0.5;
     if (Math.floor(cookNow / step) !== Math.floor(cook / step)) sound.flat('scatto', cookNow < 1.0 ? 0.35 : 0.2, cookNow < 1.0 ? 1.5 : 1.15);
   } else if (cook > 0.05 && throwNow > throwT) sound.flat('lancio', 0.65);
-  // Grilletto a vuoto: niente nel caricatore e niente di riserva.
+  // Grilletto a vuoto: niente nel caricatore e niente di riserva, oppure motosega surriscaldata.
   const pulled = (histB[h]! & BTN.FIRE) !== 0;
-  if (pulled && !trigger && pu[base + P.mag + pu[base + P.slot]!] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
+  const activeSlot = pu[base + P.slot]!, activeWid = pu[base + P.weapon + activeSlot]!;
+  const activeW = sim.weaponCfg(activeWid, pu[base + P.upgraded + activeSlot]!);
+  if (pulled && !trigger && activeW?.surriscalda && overNow > 0) sound.flat('aria', 0.45, 1.25);
+  else if (pulled && !trigger && activeWid > 0 && pu[base + P.mag + activeSlot] === 0 && reload === 0 && pf[base + P.reload] === 0) sound.flat('vuoto', 0.7);
   trigger = pulled;
   if (swap === 0 && pf[base + P.swap]! > 0) sound.flat('scatto', 0.5, 0.6);
   if (melee === 0 && pf[base + P.melee]! > 0) sound.flat('torcia', 0.7);
   myStep += Math.hypot(pf[base + P.x]! - prevX, pf[base + P.z]! - prevZ);
-  const flying = pu[base + P.air]!;
+  const flying = pu[base + P.air]!, slidingNow = pf[base + P.slideT]! > 0, crouchedNow = pf[base + P.crouch]! > 0.5;
   if (!air && flying && pf[base + P.vy]! > 0) sound.flat('passo', 0.3, 0.7);
   if (air && !flying) { sound.flat('passo', 0.4, 0.6); myStep = 0; if (!calm) landed = 1; }
-  if (flying) myStep = 0;
-  if (myStep > (Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) > 7 ? 2.9 : 1.9)) { myStep = 0; sound.flat('passo', pf[base + P.crouch]! > 0.5 ? 0.1 : 0.22, 0.9 + Math.random() * 0.2); }
+  if (flying || slidingNow) myStep = 0;
+  if (myStep > (crouchedNow ? 1.55 : 1.9)) { myStep = 0; sound.flat('passo', crouchedNow ? 0.11 : 0.22, (crouchedNow ? 0.8 : 0.9) + Math.random() * 0.2); }
   if (!net) return;
 
   const n = Math.min(INPUT_REPEAT, seq);
@@ -594,7 +1244,7 @@ function takeAim(): void {
   auto!.buttons = 0;
   if (who < 0) return;
   yaw = Math.atan2(-(v.x[who]! - x), -(v.z[who]! - z));
-  pitch = Math.atan2(v.y[who]! + 1.15 - y - myEye(), best) - kick;
+  pitch = Math.atan2(v.y[who]! + 1.15 - y - EYE, best) - kick;
   if (seq % 16 === 0) auto!.buttons = BTN.FIRE;
   if (pu[base + P.mag]! < 2) auto!.buttons = BTN.RELOAD;
 }
@@ -605,43 +1255,55 @@ const TRAIL: Record<string, [number, number, number] | undefined> = {
   eliolancia: [1, 0.55, 0.15], fotone: [0.22, 1.0, 0.48], eliostato: [1, 0.9, 0.5], arco: [0.25, 0.88, 1.0], accumulatore: [1, 0.72, 0.25],
 };
 
-/** La scia di un'arma potenziata, quale che sia. */
-const POWERED: [number, number, number] = [1.1, 0.55, 1.5];
-
-/** Altezza degli occhi sui piedi, come `eye` nel core. */
-const myEye = () => (pu[base + P.alive] === LIFE.DOWN ? EYE_DOWN : EYE + (EYE_CROUCH - EYE) * pf[base + P.crouch]!);
-
 /** Nello stesso frame del clic: vampata, rinculo, suono e impatto, senza attendere il server. */
 function onMyShot(): void {
-  const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1]!;
+  const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]! > 0;
+  const w = sim.weaponCfg(wid, up ? 1 : 0)!;
   const x = pf[base + P.x]!, z = pf[base + P.z]!;
-  kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!);
-  const aim = pf[base + P.aim]!, left = pu[base + P.mag + pu[base + P.slot]!]!, vetro = w.id === 'puntale' || w.id === 'mezzogiorno';
-  hands.fired(pu[base + P.weapon + pu[base + P.slot]!]! - 1, aim);
-  sound.flat(w.id, 0.85, 0.97 + Math.random() * 0.06);
+  kick += w.rinculo * (1 - 0.3 * pf[base + P.aim]!) * (1 - 0.28 * pf[base + P.crouch]!);
+  const aim = pf[base + P.aim]!, left = pu[base + P.mag + slot]!, saw = w.id === 'tagliabete', vetro = w.id === 'puntale' || w.id === 'mezzogiorno' || saw;
+  hands.fired(wid - 1, aim, up);
+  const sawRate = saw ? (up ? 0.98 : 0.92) + pf[base + P.heat]! * 0.26 + Math.random() * 0.05 : (up ? 1.08 : 0.97) + Math.random() * 0.06;
+  sound.flat(w.id, saw ? 0.72 : 0.85, sawRate);
+  if (up) sound.flat('sparo_potenziato', saw ? 0.2 : 0.45, 0.96 + Math.random() * 0.09);
   if (!vetro && left <= w.caricatore * 0.25) sound.flat('vuoto', 0.3, 1.3); // il caricatore suona vuoto prima di esserlo
   if (!vetro && w.id !== 'schiaccianoci') sound.flat('bossolo', 0.16, 0.9 + Math.random() * 0.3, 0.38 + Math.random() * 0.12);
-  view.flash(x - Math.sin(yaw) * 0.8, pf[base + P.y]! + myEye(), z - Math.cos(yaw) * 0.8, calm ? 0.5 : 1.3);
+  const eyeY = pf[base + P.y]! + eyeOffset(pu[base + P.alive]!, pf[base + P.crouch]!, pf[base + P.slideT]!);
+  if (!saw) view.flash(x - Math.sin(yaw) * 0.8, eyeY, z - Math.cos(yaw) * 0.8, calm ? 0.5 : up ? 1.7 : 1.3);
   // La scia parte dalla canna che si vede, non dall'occhio.
-  const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch), eyeY = pf[base + P.y]! + myEye();
-  const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75, trail = TRAIL[w.id] && pu[base + P.power + pu[base + P.slot]!] ? POWERED : TRAIL[w.id];
+  const side = 0.11 * (1 - aim), cy = Math.cos(yaw), sy0 = Math.sin(yaw), cp = Math.cos(pitch);
+  const mx = x + cy * side - sy0 * cp * 0.75, my = eyeY - 0.05 - 0.05 * (1 - aim) + Math.sin(pitch) * 0.75, mz = z - sy0 * side - cy * cp * 0.75;
+  const trail = saw ? undefined : up ? ([0.32, 0.92, 1.15] as [number, number, number]) : TRAIL[w.id];
+  if (w.cono > 0 && !saw) {
+    // Fascio conico del Mezzogiorno: più ampio e lungo quando potenziato a Solstizio Zenitale.
+    const rays = up ? 5 : 2, fx = -sy0 * cp, fy = Math.sin(pitch), fz = -cy * cp;
+    for (let j = 0; j < rays; j++) {
+      const a = (j / Math.max(1, rays - 1) - 0.5) * w.cono * 1.4, dist = w.gittata * (0.45 + 0.35 * Math.random());
+      const rx = fx + cy * a, rz = fz - sy0 * a;
+      view.trace(mx, my, mz, mx + rx * dist, my + fy * dist, mz + rz * dist, up ? 0.38 : 1.0, up ? 0.95 : 0.76, up ? 1.15 : 0.28, up ? 0.11 : 0.07);
+    }
+  }
   let best = 0;
   let lastArc: [number, number, number] = [mx, my, mz];
   for (let k = 0; k < sim.shotN[0]!; k++) {
     const o = k * 5, kind = sim.shotsU[o + 3]!, sx = sim.shots[o]!, sy = sim.shots[o + 1]!, sz = sim.shots[o + 2]!;
     best = Math.max(best, kind);
-    if (trail && k < 9) {
-      if (w.id === 'arco' && k > 0) view.trace(lastArc[0], lastArc[1], lastArc[2], sx, sy, sz, 0.25, 0.92, 1.2, 0.12);
-      else view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], w.id === 'puntale' || w.id === 'eliostato' ? 0.18 : w.id === 'fotone' ? 0.11 : 0.06);
+    if (trail && k < 12) {
+      if (w.catena > 0 && k > 0 && (w.id === 'arco' || kind >= 2)) view.trace(lastArc[0], lastArc[1], lastArc[2], sx, sy, sz, up ? 0.78 : 0.25, up ? 0.55 : 0.92, 1.25, up ? 0.16 : 0.12);
+      else view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], w.id === 'puntale' || w.id === 'eliostato' ? 0.18 : up || w.id === 'fotone' ? 0.12 : 0.06);
       lastArc = [sx, sy, sz];
     }
-    if (w.id === 'fotone' && k === 0 && kind > 0) {
-      view.puff(sx, sy, sz, 0.75, 0.25, 1.0, 0.52, 0.65, 0.45);
-      view.burst(sx, sy, sz, 10, 3.8, 0.032, 0.3, 1.6, 0.65, 0.55);
+    if (w.esplosione > 0 && w.razzo === 0 && k === 0 && kind > 0) {
+      const sc = Math.max(0.75, w.esplosione / 2);
+      view.puff(sx, sy, sz, 0.75 * sc, up ? 0.45 : 0.25, up ? 0.92 : 1.0, up ? 1.0 : 0.52, 0.68, 0.5);
+      view.burst(sx, sy, sz, Math.min(22, Math.round(10 * sc)), 3.8 * Math.min(1.5, sc), 0.032, up ? 1.3 : 0.3, up ? 0.85 : 1.6, up ? 1.8 : 0.65, 0.6);
     } else if (kind === 1 && k < 4 && w.cono === 0) view.puff(sx, sy, sz, 0.34, 0.5, 0.56, 0.62, 0.42, 0.8);
-    else if (kind >= 2 && k < 3) view.puff(sx, sy, sz, kind === 3 ? 0.42 : 0.3, 0.72, 0.88, 1, 0.5, 0.45);
-    if (kind === 1) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 5, 2.2, 0.016, 0.7, 0.8, 0.9, 0.5);
-    else if (kind >= 2) view.burst(sx, sy, sz, sim.shotN[0]! > 1 ? 2 : 6, 3, 0.022, 0.75, 0.92, 1, 0.6);
+    else if (kind >= 2 && k < 3) view.puff(sx, sy, sz, kind === 3 ? 0.42 : 0.3, up ? 0.9 : 0.72, up ? 0.85 : 0.88, 1, 0.5, 0.45);
+    if (kind === 1) view.burst(sx, sy, sz, saw ? 6 : sim.shotN[0]! > 1 ? 2 : 5, saw ? 3.4 : 2.2, saw ? 0.02 : 0.016, saw ? (up ? 0.5 : 1.9) : up ? 0.45 : 0.7, saw ? (up ? 1.65 : 1.15) : up ? 0.95 : 0.8, saw ? (up ? 1.9 : 0.35) : 1.0, saw ? 0.38 : 0.5);
+    else if (kind >= 2) {
+      view.burst(sx, sy, sz, saw ? 5 : sim.shotN[0]! > 1 ? 2 : 6, saw ? 3.6 : 3, 0.022, up ? 1.4 : 0.75, up ? 0.85 : 0.92, 1.0, 0.6);
+      if (saw) view.burst(sx, sy, sz, 4, 3.2, 0.018, up ? 0.45 : 1.9, up ? 1.6 : 1.05, up ? 1.9 : 0.32, 0.35);
+    }
   }
   if (best >= 2) hitsSeen++;
   if (best >= 2) { hud.hit(best === 3 ? 'testa' : 'corpo'); sound.flat(best === 3 ? 'testa' : 'corpo', best === 3 ? 0.4 : 0.5); lastHitSfx = performance.now(); }
@@ -693,6 +1355,7 @@ function onBinary(v: DataView): void {
     pf[b + P.y] = ring.pY[at]!;
     pf[b + P.z] = ring.pZ[at]!;
     pu[b + P.floor] = ring.pY[at]! > FLOOR_H - 0.1 ? 1 : 0;
+    pu[b + P.team] = (ring.mates.flags[i]! & MATE.TEAM_B) ? 1 : 0;
   }
   reconcile(ring.ack);
 }
@@ -700,7 +1363,7 @@ function onBinary(v: DataView): void {
 /** Riparte dallo stato del server e ripete i comandi che non ha ancora elaborato. */
 function reconcile(ack: number): void {
   if (seq - ack >= HIST) seq = ack; // scheda sospesa a lungo: si riparte dal server
-  const oldX = pf[base + P.x]!, oldY = pf[base + P.y]!, oldZ = pf[base + P.z]!, hp = pf[base + P.hp]!;
+  const oldX = pf[base + P.x]!, oldY = pf[base + P.y]!, oldZ = pf[base + P.z]!, hp = pf[base + P.hp]!, wasDead = pu[base + P.alive] === LIFE.DEAD;
   sim.playerBytes[me]!.set(own);
   keepSeen(HIST);
   for (let s = ack + 1; s <= seq; s++) {
@@ -710,7 +1373,10 @@ function reconcile(ack: number): void {
     sim.x.step_player(me);
   }
   showSeen(HIST);
-  if (hp <= 0 && pf[base + P.hp]! > 0) { prevX = pf[base + P.x]!; prevY = pf[base + P.y]!; prevZ = pf[base + P.z]!; easeX = easeZ = 0; return; }
+  if ((hp <= 0 || wasDead) && pf[base + P.hp]! > 0 && pu[base + P.alive] === LIFE.UP) {
+    prevX = pf[base + P.x]!; prevY = pf[base + P.y]!; prevZ = pf[base + P.z]!; easeX = easeZ = 0;
+    return;
+  }
   const ex = oldX - pf[base + P.x]!, ez = oldZ - pf[base + P.z]!, err = Math.hypot(ex, ez);
   if (err < 0.001) return;
   corrections++;
@@ -724,12 +1390,38 @@ function reconcile(ack: number): void {
 function onEvent(kind: number, a: number, b: number, x: number, y: number, z: number): void {
   const mine = a === me, vary = 0.92 + Math.random() * 0.16;
   switch (kind) {
-    case EV.SHOT:
-      if (!mine) { sound.at(config.armi[b - 1]!.id, x, y, z, 0.6, vary); view.flash(x, y, z, calm ? 0.2 : 0.6); }
+    case EV.SHOT: {
+      const wid = b & 0x7f, up = (b & 0x80) !== 0;
+      if (!mine && wid > 0) {
+        const sid = config.armi[wid - 1]!.id;
+        sound.at(sid, x, y, z, sid === 'tagliabete' ? 0.52 : 0.6, up ? vary * 1.08 : vary);
+        if (up) sound.at('sparo_potenziato', x, y, z, sid === 'tagliabete' ? 0.2 : 0.4, vary);
+        if (sid !== 'tagliabete') view.flash(x, y, z, calm ? 0.2 : up ? 0.9 : 0.6);
+      }
+      break;
+    }
+    case EV.OVERHEAT:
+      if (!mine) {
+        sound.at('surriscalda', x, y, z, 0.85, vary);
+        view.puff(x, y, z, 0.65, 0.78, 0.84, 0.9, 0.55, 0.9);
+      }
       break;
     case EV.HIT: {
       const e = b >>> 24, killed = (b & 2) !== 0, head = (b & 1) !== 0;
       if (mine) { hud.gain((b >>> 8) & 0xffff); hitsTrue++; }
+      if (isDm()) {
+        if (killed) {
+          if (mine) { hud.hit('uccisione'); sound.flat('uccisione', 0.65, vary); }
+          else sound.at('uccisione', x, y, z, 0.55, vary);
+        } else if (mine) {
+          hud.hit(head ? 'testa' : 'corpo');
+          if (performance.now() - lastHitSfx > 80) {
+            sound.flat(head ? 'testa' : 'corpo', head ? 0.4 : 0.5);
+            lastHitSfx = performance.now();
+          }
+        }
+        break;
+      }
       if (!killed) {
         if (mine) {
           hud.hit(head ? 'testa' : 'corpo');
@@ -755,7 +1447,19 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     }
     case EV.TORN: sound.at('strappo', x, y, z, 1, vary, true); view.burst(x, y, z, 9, 2.6, 0.05, 0.08, 0.14, 0.3, 1.2); break;
     case EV.FIXED: if (b === me) { sound.flat('monta', 0.6, vary); } else sound.at('monta', x, y, z, 0.7, vary); break;
-    case EV.WAVE: sound.flat('ondata', 1); hud.wave(a); view.wave(a); if (!calm) shake = Math.max(shake, 0.55); break;
+    case EV.WAVE: {
+      if (!isDm()) {
+        const variant = (a - 1) % 3;
+        const rate = 0.94 + (((a * 37) % 13) / 100) - Math.min(0.08, (a - 1) * 0.006);
+        sound.flat(`ondata_scare_${variant}`, 0.95, rate);
+        if ($('fine').hidden) hud.waveScare(a);
+        if (!calm) kick += 0.036;
+      } else {
+        sound.flat('ondata', 0.7);
+        hud.note(`Ondata ${a}`);
+      }
+      break;
+    }
     case EV.CLEAR: sound.flat('respiro', 0.6); hud.note('Ondata superata. Riparate, comprate, respirate.', 4); break;
     case EV.DOWN: {
       const clip = `cade_${playerSkins[a] ?? 'sandro'}`;
@@ -768,7 +1472,33 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       view.burst(x, y - 0.4, z, b === 255 ? 40 : 18, b === 255 ? 6 : 3.5, 0.03, 1.6, 1.1, 0.4, 0.9);
       hud.note(b === 255 ? 'La batteria tampone ti ha rimesso in piedi' : b === me ? `Hai rialzato ${mateName(a)}` : mine ? `${mateName(b)} ti ha rialzato` : `${mateName(b)} ha rialzato ${mateName(a)}`, 3);
       break;
-    case EV.DEAD: if ($('fine').hidden) hud.note(mine ? 'Rientri con la prossima ondata' : `${mateName(a)} rientra con la prossima ondata`, 4); break;
+    case EV.DEAD:
+      if (isDm()) {
+        const killer = b & 0xff, src = (b >>> 8) & 0xff, head = ((b >>> 16) & 1) !== 0;
+        const clip = `cade_${playerSkins[a] ?? 'sandro'}`;
+        if (mine) sound.flat(clip, 0.85); else sound.at(clip, x, y, z, 0.9, vary, true);
+        view.burst(x, y, z, calm ? 10 : 22, 4.0, 0.032, 0.95, 0.35, 0.25, 0.95);
+        const wName = sourceName(src);
+        const killerName = killer < MAX_PLAYERS && killer !== a ? mateName(killer) : null;
+        const kCol = isTdm() && killer < MAX_PLAYERS ? TEAM_LABEL_COLORS[playerTeams[killer]!] : undefined;
+        const vCol = isTdm() ? TEAM_LABEL_COLORS[playerTeams[a]!] : undefined;
+        hud.feed(killerName, wName, mateName(a), head, mine || killer === me, kCol, vCol);
+        if (mine) {
+          lastKillerId = killer < MAX_PLAYERS && killer !== a ? killer : -1;
+          lastKillerName = killerName ?? '';
+          lastKillerWeapon = wName;
+        }
+      } else if ($('fine').hidden) {
+        hud.note(mine ? 'Rientri con la prossima ondata' : `${mateName(a)} rientra con la prossima ondata`, 4);
+      }
+      break;
+    case EV.RESPAWN:
+      if (mine) {
+        kick = 0;
+        aimToggled = false;
+        sound.flat('rialza', 0.35, 1.15);
+      }
+      break;
     case EV.WINDUP: {
       const ek = b & 15;
       const clip = ek === 1 ? 'folata_balzo' : ek === 2 ? 'zampogna_colpo' : 'avviso';
@@ -800,27 +1530,21 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
     case EV.GIFT: sound.at('sorpresa', x, y, z, 1, 1, true); break;
     case EV.TAKE: { const w = config.armi[b - 1]!.nome; if (mine) { sound.flat('compra', 0.7); hud.note(w, 2); } else { sound.at('compra', x, y, z, 0.7); hud.note(`${mateName(a)} prende: ${w}`, 2); } break; }
     case EV.BADGE: if (mine) { sound.flat('timbro', 0.8); hud.note(`${BADGE_NAMES[b]}: ${BADGE_WHAT[b]}`, 4); } else sound.at('timbro', x, y, z, 0.8); break;
-    case EV.PERK: {
-      const [r, g, u] = new Color(MACHINE_COLORS[b]).toArray();
-      if (mine) { sound.flat('macchina', 0.8); hud.note(b === PERK.POWER ? `Arma potenziata: ${MACHINE_WHAT[b]}` : `${MACHINE_NAMES[b]}: ${MACHINE_WHAT[b]}`, 4); }
-      else { sound.at('macchina', x, y, z, 0.8); hud.note(`${mateName(a)}: ${MACHINE_NAMES[b]}`, 2); }
-      view.flash(x, y, z, calm ? 0.5 : 1.6);
-      view.burst(x, y, z, calm ? 12 : 34, 3.4, 0.035, r! * 2, g! * 2, u! * 2, 1.1);
-      break;
-    }
     case EV.TRAP: sound.at(a === 2 ? 'tapparella' : 'scarica', x, y, z, 1, 1, true); hud.note(TRAP_NAMES[a]!, 2); break;
     case EV.SKY: sound.at('scricchiolio', x, FLOOR_H + 3.5, z, 1, vary, true); view.burst(x, FLOOR_H * 2 - 0.3, z, 16, 2, 0.05, 0.6, 0.75, 0.82, 1.6); break;
     case EV.THROW: if (!mine) { sound.at('lancio', x, y, z, 0.7, vary); if (a < MAX_PLAYERS) sim.anim.pthrow[a] = 0.55; } break;
     case EV.BOUNCE: sound.at('rimbalzo', x, y, z, 0.65, 0.9 + Math.random() * 0.25); break;
-    case EV.BOOM:
-      sound.at('esplosione', x, y, z, 1, 0.94 + Math.random() * 0.12, true, 42);
-      view.blast(x, y, z, config.gioco.granate.raggio);
+    case EV.BOOM: {
+      const rad = b > 0 ? Math.max(0.8, Math.min(2.0, b / 50)) : 1;
+      sound.at('esplosione', x, y, z, 1, (rad > 1.3 ? 0.82 : 0.94) + Math.random() * 0.12, true, 42 * rad);
+      view.blast(x, y, z, 5 * rad);
       if (!calm) {
         const dist = Math.hypot(x - pf[base + P.x]!, y - pf[base + P.y]!, z - pf[base + P.z]!);
-        if (dist < 10) kick += (1 - dist / 10) * 0.06;
-        if (dist < 14) shake = Math.max(shake, 1 - dist / 14);
+        if (dist < 10 * rad) kick += (1 - dist / (10 * rad)) * 0.06 * rad;
+        if (dist < 14 * rad) shake = Math.max(shake, 1 - dist / (14 * rad));
       }
       break;
+    }
     case EV.DROP_SPAWN:
       sound.at('drop_spawn', x, y, z, 0.9, 1, true);
       view.burst(x, y, z, 16, 2.8, 0.04, 1.8, 1.35, 0.3, 0.9);
@@ -841,6 +1565,27 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       }
       view.flash(x, y + 0.2, z, calm ? 0.8 : 2.2);
       break;
+    case EV.SNOC_START:
+      sound.at('snocutrice_lavora', x, y, z, 1, 1, true, 32);
+      view.flash(x, y, z, calm ? 0.9 : 2.4);
+      view.burst(x, y, z, calm ? 14 : 32, 4.0, 0.032, 0.35, 1.65, 1.9, 0.8);
+      if (mine) hud.note(`SNOCUTRICE: potenziamento di ${config.armi[b - 1]!.nome} in corso…`, 3.5);
+      break;
+    case EV.SNOC_READY: {
+      const upName = sim.weaponsUp[b - 1]!.nome;
+      sound.at('snocutrice_pronta', x, y, z, 1, 1, true, 36);
+      if (mine) sound.flat('snocutrice_pronta', 0.55);
+      view.flash(x, y, z, calm ? 1.0 : 3.0);
+      view.burst(x, y, z, calm ? 16 : 36, 4.4, 0.036, 1.85, 1.45, 0.35, 0.9);
+      if (mine) hud.note(`${upName} pronta! Premi ${useKey()} per ritirarla`, 4.5);
+      break;
+    }
+    case EV.SNOC_TAKE: {
+      const upName = sim.weaponsUp[b - 1]!.nome;
+      if (mine) { sound.flat('snocutrice_ritira', 0.85); hud.note(`Arma potenziata: ${upName}!`, 4); }
+      else { sound.at('snocutrice_ritira', x, y, z, 0.75); hud.note(`${mateName(a)} potenzia: ${upName}`, 2.5); }
+      break;
+    }
   }
 }
 
@@ -888,12 +1633,24 @@ function interpolate(now: number): void {
   for (let i = 0; i < MAX_PLAYERS; i++) {
     let ia = a * MAX_PLAYERS + i, ib = b * MAX_PLAYERS + i;
     if (!ring.pHas[ia]) ia = ib; else if (!ring.pHas[ib]) ib = ia;
-    an.pshow[i] = i === me ? 0 : ring.pHas[ib] === 1 && ring.mates.flags[i]! & MATE.CROUCH ? 3 : ring.pHas[ib]!;
+    const jumpDist = Math.hypot(ring.pX[ib]! - ring.pX[ia]!, ring.pZ[ib]! - ring.pZ[ia]!);
+    if (jumpDist > 4) ia = ib; // evita di scivolare attraverso la mappa al respawn
+    an.pshow[i] = i !== me ? ring.pHas[ib]! : 0;
     an.px[i] = ring.pX[ia]! + (ring.pX[ib]! - ring.pX[ia]!) * f;
     an.py[i] = ring.pY[ia]! + (ring.pY[ib]! - ring.pY[ia]!) * f;
     an.pz[i] = ring.pZ[ia]! + (ring.pZ[ib]! - ring.pZ[ia]!) * f;
     an.pyaw[i] = mixAngle(ring.pYaw[ia]!, ring.pYaw[ib]!, f);
     an.ppitch[i] = ring.pPitch[ib]!;
+    const rawW = ring.mates.weapon[i]! || 1;
+    an.pweapon[i] = rawW & 0x7f;
+    view.setMateUpgraded(i, (rawW & 0x80) !== 0);
+    an.pflags[i] = ring.mates.flags[i]!;
+    sim.pview.x[i] = an.px[i]!;
+    sim.pview.y[i] = an.py[i]!;
+    sim.pview.z[i] = an.pz[i]!;
+    sim.pview.yaw[i] = an.pyaw[i]!;
+    sim.pview.alive[i] = ring.pHas[ib] === 1 ? LIFE.UP : LIFE.DEAD;
+    sim.pview.crouch[i] = (ring.mates.flags[i]! & MATE.CROUCH) ? 1 : 0;
   }
   const gA = a * MAX_GRENADES, gB = b * MAX_GRENADES, nA = ring.gCount[a]!, nB = ring.gCount[b]!;
   for (let k = 0; k < nB; k++) {
@@ -967,26 +1724,27 @@ function musicBox(dt: number, x: number, y: number, z: number): void {
 
 // ---- Interfaccia di gioco ----
 
-const MAC = config.gioco.macchine, MACHINE_COST = [0, MAC.costoRicarica, MAC.costoVelocita, MAC.costoCadenza, MAC.costoSalute, MAC.costoPotenzia];
-const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeManutentore!, SEDE.badgeContatori!];
+const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeSalute!];
 /** Cosa succede premendo F qui e adesso: lo dice il core, che è anche chi lo farà. */
 function useText(): string {
   const [kind, k] = sim.target(me), { map, site, siteF } = sim, point = map.points[k], uk = useKey();
   const powered = point !== undefined && (site[S.lit]! >>> map.rooms[point.room]!.zone & 1) !== 0;
   switch (kind) {
     case USE.RACK: {
-      const id = sim.weaponIds[k]!, w = config.armi[id - 1]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
-      return has < 0 ? `${uk}: ${w.nome}, ${energia(w.costo)}` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni, ${energia(w.costoMunizioni)}` : '';
+      const id = sim.weaponIds[k]!, has = pu[base + P.weapon] === id ? 0 : pu[base + P.weapon + 1] === id ? 1 : -1;
+      const up = has >= 0 ? pu[base + P.upgraded + has]! : 0;
+      const w = sim.weaponCfg(id, up)!;
+      return has < 0 ? `${uk}: ${w.nome}, ${energia(w.costo)}` : pu[base + P.reserve + has]! < w.riserva ? `${uk}: munizioni${up ? ' potenziate' : ''}, ${energia(w.costoMunizioni)}` : '';
     }
     case USE.GATE: {
       const zone = map.gates[k]!.buy - 1, due = site[S.due]!;
       return zone === map.zones.length - 1 ? `${uk}: versa ${energia(Math.min(SEDE.rata!, due))} per liberare la scala, mancano ${energia(due)}` : `${uk}: apri ${map.zones[zone]!.nome}, ${energia(map.zones[zone]!.costo)}`;
     }
     case USE.INVERTER: return site[S.inverter] ? 'Inverter FV attivo' : `${uk}: avvia Inverter FV (sblocca corrente Ala est)`;
-    case USE.MAIN: return site[S.inverter] ? `${uk}: attiva il quadro generale` : 'Quadro generale: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
+    case USE.MAIN: return site[S.inverter] ? `${uk}: attiva il quadro generale` : 'Quadro generale: prima avvia l\'Inverter FV nell\'Ala ovest (sala Prodotto)';
     case USE.SWITCH: {
       const name = map.zones[point!.arg]!.nome, wait = siteF[S.switchT + point!.arg]!;
-      if (point!.arg >= 2 && !site[S.inverter]) return 'Quadro di zona: prima avvia l\'Inverter FV nell\'Ala ovest (sala IT)';
+      if (point!.arg >= 2 && !site[S.inverter]) return 'Quadro di zona: prima avvia l\'Inverter FV nell\'Ala ovest (sala Prodotto)';
       if (!site[S.grid]) return 'Quadro di zona: prima va attivato il generale, al primo piano';
       return wait > 0 ? `${name}: pronto tra ${Math.ceil(wait)} s` : site[S.lit]! >>> point!.arg & 1 ? `${uk}: spegni ${name}` : `${uk}: accendi ${name}`;
     }
@@ -1000,12 +1758,20 @@ function useText(): string {
       return !powered ? `${name}: qui non c'è corrente` : wait > 0 ? `${name}: pronta tra ${Math.ceil(wait)} s` : `${uk}: ${name}, ${energia(SEDE.trappola!)}`;
     }
     case USE.GRENADE: return pu[base + P.grenades]! < config.gioco.granate.massime ? `${uk}: Palline esplosive (${config.gioco.granate.massime}), ${energia(config.gioco.granate.costo)}` : '';
-    case USE.MACHINE: {
-      const m = point!.arg, what = `${energia(MACHINE_COST[m]!)}: ${MACHINE_WHAT[m]}`;
-      if (m !== PERK.POWER) return pu[base + P.perks]! >>> m & 1 ? '' : `${uk}: ${MACHINE_NAMES[m]}, ${what}`;
-      const slot = pu[base + P.slot]!, w = config.armi[pu[base + P.weapon + slot]! - 1]!;
-      if (!pu[base + P.power + slot]) return `${uk}: potenzia ${w.nome}, ${what}`;
-      return pu[base + P.mag + slot]! < w.caricatore || pu[base + P.reserve + slot]! < w.riserva ? `${uk}: riempi ${w.nome}, ${energia(MACHINE_COST[m]!)}` : '';
+    case USE.SNOC: {
+      if (!powered) return 'SNOCUTRICE: qui non c\'è corrente';
+      if (site[S.snocState] === 1) {
+        const wn = config.armi[site[S.snocW]! - 1]?.nome ?? 'arma';
+        return `SNOCUTRICE: elaborazione di ${wn} (${Math.ceil(siteF[S.snocT]!)} s)…`;
+      }
+      const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]!;
+      if (!wid) return 'SNOCUTRICE: impugna un\'arma da potenziare';
+      if (up) return 'SNOCUTRICE: arma già potenziata';
+      return `${uk}: potenzia ${config.armi[wid - 1]!.nome}, ${energia(SEDE.snocutrice!)}`;
+    }
+    case USE.SNOC_TAKE: {
+      const upName = sim.weaponsUp[site[S.snocW]! - 1]!.nome;
+      return site[S.snocBy] === me ? `${uk}: ritira ${upName} (${Math.ceil(siteF[S.snocT]!)} s)` : `${upName}: è di ${mateName(site[S.snocBy]!)}`;
     }
     case USE.GIFT: return `${uk}: apri il pacco, ${energia(SEDE.pacco!)}`;
     case USE.TAKE: {
@@ -1016,43 +1782,106 @@ function useText(): string {
   return '';
 }
 
-let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '', perksShown = 0, powerShown = false;
+let roomNow = -1, litNow = -1, stormNow = false, gShown = -1, gCookShown = false, bonusKey = '', badgeKey = '', upShown = false, heatHot = false, heatLock = false, dmBoardKey = '';
 const gPips = [...$('granate').children] as HTMLElement[];
 function refreshHud(): void {
-  const x = pf[base + P.x]!, z = pf[base + P.z]!;
+  const x = pf[base + P.x]!, z = pf[base + P.z]!, dm = isDm();
   const floor = pu[base + P.floor]!, r = sim.map.rooms.findIndex((k) => k.floor === floor && x >= k.x1 && x <= k.x2 && z >= k.z1 && z <= k.z2);
   if (r >= 0 && (r !== roomNow || sim.site[S.lit] !== litNow)) {
     roomNow = r;
     litNow = sim.site[S.lit]!;
-    hud.text('stanza', `${sim.map.rooms[r]!.nome || 'Corridoio'}${litNow >>> sim.map.rooms[r]!.zone & 1 ? '' : ' · al buio'}`);
+    hud.text('stanza', `${sim.map.rooms[r]!.nome || 'Corridoio'}${dm || (litNow >>> sim.map.rooms[r]!.zone & 1) ? '' : ' · al buio'}`);
   }
   hud.style('fiato', '--fiato', pf[base + P.stamina]!.toFixed(2));
-  const slot = pu[base + P.slot]!, w = config.armi[pu[base + P.weapon + slot]! - 1];
-  if (!w || visita) return;
+  if (visita) return;
+  const slot = pu[base + P.slot]!, wid = pu[base + P.weapon + slot]!, up = pu[base + P.upgraded + slot]!;
+  const w = sim.weaponCfg(wid, up);
   const aim = pf[base + P.aim]!, life = pu[base + P.alive]!, alive = life === LIFE.UP;
-  hud.text('numero', ring.wave ? String(ring.wave) : '–');
+  hud.text('numero', dm ? String(pu[base + P.score]!) : ring.wave ? String(ring.wave) : '–');
   hud.text('kwh', energia(pu[base + P.kwh]!));
-  let badges = '';
-  for (let k = 0; k < 3; k++) { const b = pu[base + P.badges + k]!; if (b) badges = badges ? `${badges} · ${BADGE_NAMES[b]}` : BADGE_NAMES[b]!; }
-  hud.text('badge', badges);
-  view.reading = pu[base + P.badges] === 4 || pu[base + P.badges + 1] === 4 || pu[base + P.badges + 2] === 4;
-  hud.show('batteria', sim.site[S.grid] !== 0);
-  if (sim.site[S.grid]) {
-    let on = 0;
-    for (let k = 0; k < sim.map.zones.length; k++) on += sim.site[S.lit]! >>> k & 1;
-    const storm = sim.site[S.storm]! === 2;
-    hud.text('batteria', `${storm ? 'Tempesta' : 'Batteria'}: ${on} di ${storm ? SEDE.zoneInTempesta : SEDE.zoneAccese} zone`);
-    if (storm !== stormNow) { stormNow = storm; $('batteria').classList.toggle('tempesta', storm); }
+  let hasHealth = false;
+  if (dm) {
+    const rem = ring.timer;
+    if (isTdm()) {
+      hud.text('tdm-timer-val', fmtClock(rem));
+      const tEl = $('tdm-timer-val');
+      tEl.classList.toggle('urgente', rem > 0 && rem <= 15);
+      tEl.classList.toggle('poco', rem > 15 && rem <= 60);
+      const s0 = $('tdm-score-0'), s1 = $('tdm-score-1');
+      s0.querySelector('strong')!.textContent = String(ring.teamScore[0]);
+      s1.querySelector('strong')!.textContent = String(ring.teamScore[1]);
+      const tmMe = pu[base + P.team]! ? 1 : 0;
+      s0.classList.toggle('mia', tmMe === 0);
+      s1.classList.toggle('mia', tmMe === 1);
+    } else {
+      hud.text('dm-timer', fmtClock(rem));
+      const tEl = $('dm-timer');
+      tEl.classList.toggle('urgente', rem > 0 && rem <= 15);
+      tEl.classList.toggle('poco', rem > 15 && rem <= 60);
+    }
+    const board: { id: number; nome: string; pt: number; col: string }[] = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      if (!names[i]) continue;
+      board.push({ id: i, nome: names[i]!, pt: i === me ? pu[base + P.score]! : ring.mates.score[i]!, col: playerColors[i]! });
+    }
+    board.sort((a, b) => (b.pt - a.pt) || (a.id - b.id));
+    const key = board.map((b) => `${b.id}:${b.pt}:${b.nome}`).join('|');
+    if (key !== dmBoardKey) {
+      dmBoardKey = key;
+      $('dm-classifica').replaceChildren(...board.map((b, idx) => {
+        const li = document.createElement('li');
+        if (b.id === me) li.className = 'io';
+        const sx = document.createElement('span');
+        sx.className = 'dm-sx';
+        const pos = document.createElement('span');
+        pos.className = 'dm-pos';
+        pos.textContent = `${idx + 1}.`;
+        const dot = document.createElement('span');
+        dot.className = 'attesa-dot';
+        dot.style.setProperty('--colore', b.col);
+        const nm = document.createElement('span');
+        nm.className = 'dm-nome';
+        nm.textContent = b.nome;
+        sx.append(pos, dot, nm);
+        const pt = document.createElement('span');
+        pt.className = 'dm-pt';
+        pt.textContent = `${b.pt} pt`;
+        li.append(sx, pt);
+        return li;
+      }));
+    }
+    if (badgeKey !== '') { badgeKey = ''; $('badge').replaceChildren(); }
+    hud.show('batteria', false);
+  } else {
+    const b0 = pu[base + P.badges]!, b1 = pu[base + P.badges + 1]!, b2 = pu[base + P.badges + 2]!;
+    const nextBadgeKey = `${b0}:${b1}:${b2}`;
+    if (nextBadgeKey !== badgeKey) {
+      badgeKey = nextBadgeKey;
+      const chips: HTMLElement[] = [];
+      for (const b of [b0, b1, b2]) if (b > 0 && BADGE_NAMES[b]) {
+        const el = document.createElement('span');
+        el.className = 'badge-chip';
+        el.style.setProperty('--bc', BADGE_COLORS[b] ?? '#bfe3c9');
+        el.textContent = BADGE_NAMES[b]!;
+        chips.push(el);
+      }
+      $('badge').replaceChildren(...chips);
+    }
+    hasHealth = b0 === 3 || b1 === 3 || b2 === 3;
+    hud.show('batteria', sim.site[S.grid] !== 0);
+    if (sim.site[S.grid]) {
+      let on = 0;
+      for (let k = 0; k < sim.map.zones.length; k++) on += sim.site[S.lit]! >>> k & 1;
+      const storm = sim.site[S.storm]! === 2;
+      hud.text('batteria', `${storm ? 'Tempesta' : 'Batteria'}: ${on} di ${storm ? SEDE.zoneInTempesta : SEDE.zoneAccese} zone`);
+      if (storm !== stormNow) { stormNow = storm; $('batteria').classList.toggle('tempesta', storm); }
+    }
   }
-  const perks = pu[base + P.perks]!, power = pu[base + P.power + slot]! !== 0;
-  if (perks !== perksShown) {
-    perksShown = perks;
-    $('macchine').replaceChildren(...MACHINE_NAMES.flatMap((name, m) => { if (!(perks >>> m & 1)) return []; const el = document.createElement('span'); el.textContent = name; el.style.setProperty('--luce', MACHINE_COLORS[m]!); return [el]; }));
-  }
-  if (power !== powerShown) { powerShown = power; $('nome-arma').classList.toggle('potenziata', power); }
-  hud.text('nome-arma', power ? `${w.nome} ✦` : w.nome);
-  hud.text('colpi', String(pu[base + P.mag + slot]));
-  hud.text('riserva', `/ ${pu[base + P.reserve + slot]}`);
+  const isUp = Boolean(w && up);
+  if (isUp !== upShown) { upShown = isUp; $('nome-arma').classList.toggle('potenziata', isUp); }
+  hud.text('nome-arma', w ? w.nome : 'Mani libere');
+  hud.text('colpi', w ? String(pu[base + P.mag + slot]) : '–');
+  hud.text('riserva', w ? `/ ${pu[base + P.reserve + slot]}` : '');
   const gN = pu[base + P.grenades]!, gCook = pf[base + P.cook]!;
   if (gN !== gShown || (gCook > 0) !== gCookShown) {
     gShown = gN; gCookShown = gCook > 0;
@@ -1063,18 +1892,33 @@ function refreshHud(): void {
   }
   hud.show('miccia', gCook > 0);
   if (gCook > 0) hud.style('miccia', '--miccia', (gCook / config.gioco.granate.miccia).toFixed(2));
-  const insta = sim.siteF[S.instaT]!, dbl = sim.site[S.doublePts] !== 0;
-  const instaS = insta > 0 ? Math.ceil(insta) : 0, nextBonus = `${instaS}:${insta < 6 ? 1 : 0}:${dbl ? 1 : 0}`;
+  const heat = pf[base + P.heat]!, over = pf[base + P.overheated]!, showHeat = Boolean(w && w.surriscalda > 0 && gCook <= 0);
+  hud.show('calore', showHeat);
+  if (showHeat) {
+    hud.style('calore', '--calore', Math.max(0, Math.min(1, heat)).toFixed(3));
+    hud.text('calore-testo', over > 0 ? `SURRISCALDATA · ${over.toFixed(1)}s` : heat > 0.02 ? `CALORE ${Math.round(heat * 100)}%` : 'MOTORE PRONTO');
+    const hot = over <= 0 && heat > 0.72, lock = over > 0;
+    if (hot !== heatHot) { heatHot = hot; $('calore').classList.toggle('caldo', hot); }
+    if (lock !== heatLock) { heatLock = lock; $('calore').classList.toggle('blocco', lock); }
+  }
+  const insta = sim.siteF[S.instaT]!, dbl = sim.site[S.doublePts] !== 0, slowed = dm && alive && pf[base + P.slow]! > 0.05;
+  const instaS = insta > 0 ? Math.ceil(insta) : 0, nextBonus = `${instaS}:${insta < 6 ? 1 : 0}:${dbl ? 1 : 0}:${slowed ? 1 : 0}`;
   if (nextBonus !== bonusKey) {
     bonusKey = nextBonus;
     const pills: HTMLElement[] = [];
-    if (instaS > 0) {
+    if (slowed) {
+      const el = document.createElement('span');
+      el.className = 'bonus-pill doppi lampeggia';
+      el.textContent = 'SCARICA · RALLENTATO';
+      pills.push(el);
+    }
+    if (!dm && instaS > 0) {
       const el = document.createElement('span');
       el.className = insta < 6 ? 'bonus-pill morte lampeggia' : 'bonus-pill morte';
       el.textContent = `MORTE ISTANTANEA · ${instaS}s`;
       pills.push(el);
     }
-    if (dbl) {
+    if (!dm && dbl) {
       const el = document.createElement('span');
       el.className = 'bonus-pill doppi';
       el.textContent = 'PUNTI ×2 · ondata';
@@ -1082,23 +1926,31 @@ function refreshHud(): void {
     }
     $('bonus').replaceChildren(...pills);
   }
-  hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / (config.gioco.giocatore.vita * (perks >>> PERK.HEALTH & 1 ? MAC.salute : 1))).toFixed(2));
+  const maxHp = config.gioco.giocatore.vita * (hasHealth ? 2 : 1);
+  hud.style('gelo', '--gelo', Math.max(0, 1 - pf[base + P.hp]! / maxHp).toFixed(2));
   const moving = Math.min(1, Math.hypot(pf[base + P.vx]!, pf[base + P.vz]!) / config.gioco.giocatore.camminata);
-  const spread = (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim)) * (1 - (1 - config.gioco.giocatore.dispersioneAccovacciato) * pf[base + P.crouch]!);
+  const cr = pf[base + P.crouch]!;
+  const crouchAcc = 1 - (1 - config.gioco.giocatore.precisioneAccovacciato) * cr;
+  const spread = w ? (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * crouchAcc * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim) * (1 - 0.45 * cr)) : 0.04;
   hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
-  hud.style('centro', '--mirino', life === LIFE.DEAD || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
+  hud.style('centro', '--mirino', life === LIFE.DEAD || !w || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
 
   let text = '';
-  const broken = floor === 0 && sim.map.openings.some((o, i) => {
-    if (o.sky || (sim.site[S.zones]! >>> o.zone & 1) === 0 || sim.panels[i]! >= PANELS) return false;
-    const span = Math.max(0, o.half - 0.35), along = Math.max(-span, Math.min(span, (x - o.x) * o.nz - (z - o.z) * o.nx));
-    return Math.hypot(o.x + o.nx * 0.5 + o.nz * along - x, o.z + o.nz * 0.5 - o.nx * along - z) < USE_RANGE;
-  });
-  const helping = pu[base + P.helping]! - 1, near = alive ? fallenNear(x, z) : -1;
-  let done = pf[base + P.fix]! / (helping >= 0 ? config.gioco.cooperativa.tempoRialzo : config.gioco.economia.tempoPannello);
-  if (helping >= 0) text = `Stai rialzando ${mateName(helping)}`;
-  else if (near >= 0) { text = `Tieni premuto ${useKey()} per rialzare ${mateName(near)}`; done = 0; }
-  else if (alive) text = useText() || (broken ? `Tieni premuto ${useKey()} per riparare` : '');
+  let done = 0;
+  if (dm) {
+    if (alive) text = useText();
+  } else {
+    const broken = floor === 0 && sim.map.openings.some((o, i) => {
+      if (o.sky || (sim.site[S.zones]! >>> o.zone & 1) === 0 || sim.panels[i]! >= PANELS) return false;
+      const span = Math.max(0, o.half - 0.35), along = Math.max(-span, Math.min(span, (x - o.x) * o.nz - (z - o.z) * o.nx));
+      return Math.hypot(o.x + o.nx * 0.5 + o.nz * along - x, o.z + o.nz * 0.5 - o.nx * along - z) < USE_RANGE;
+    });
+    const helping = pu[base + P.helping]! - 1, near = alive ? fallenNear(x, z) : -1;
+    done = pf[base + P.fix]! / (helping >= 0 ? config.gioco.cooperativa.tempoRialzo : config.gioco.economia.tempoPannello);
+    if (helping >= 0) text = `Stai rialzando ${mateName(helping)}`;
+    else if (near >= 0) { text = `Tieni premuto ${useKey()} per rialzare ${mateName(near)}`; done = 0; }
+    else if (alive) text = useText() || (broken ? `Tieni premuto ${useKey()} per riparare` : '');
+  }
   hud.show('azione', text !== '');
   if (text) { hud.text('azione-testo', text); hud.style('azione', '--fatto', Math.min(1, done).toFixed(2)); }
   refreshTeam(life);
@@ -1117,11 +1969,31 @@ let beat = 0;
 const STATUS = Array.from({ length: MAX_PLAYERS }, (_, i) => `stato-${i}`), CALL = Array.from({ length: MAX_PLAYERS }, (_, i) => `soccorso-${i}`); // pronti: niente stringhe nuove a ogni frame
 /** Chi è a terra, io compreso: quanto resta, chi aiuta, dove andare. */
 function refreshTeam(life: number): void {
+  const dm = isDm();
   for (let i = 0; i < MAX_PLAYERS; i++) {
     if (!names[i]) continue;
-    const fl = ring.mates.flags[i]!;
-    hud.text(STATUS[i]!, away[i] ? 'scollegato' : i === me ? (life === LIFE.DOWN ? 'a terra' : life ? '' : 'fuori') : fl & MATE.DOWN ? 'a terra' : fl & MATE.HERE ? '' : 'fuori');
+    if (dm) {
+      const pt = i === me ? pu[base + P.score]! : ring.mates.score[i]!;
+      hud.text(STATUS[i]!, away[i] ? 'scollegato' : `${pt} pt`);
+    } else {
+      const fl = ring.mates.flags[i]!;
+      hud.text(STATUS[i]!, away[i] ? 'scollegato' : i === me ? (life === LIFE.DOWN ? 'a terra' : life ? '' : 'fuori') : fl & MATE.DOWN ? 'a terra' : fl & MATE.HERE ? '' : 'fuori');
+    }
   }
+  if (dm) {
+    hud.show('terra', false);
+    const dead = life === LIFE.DEAD && ring.phase !== PHASE.OVER;
+    hud.show('dm-respawn', dead);
+    if (dead) {
+      const rem = pf[base + P.respawn]!;
+      const total = Math.max(0.5, config.gioco.deathmatch.respawn);
+      hud.text('dm-respawn-titolo', lastKillerName ? `Eliminato da ${lastKillerName}` : 'Eliminato');
+      hud.text('dm-respawn-testo', `${lastKillerWeapon ? `${lastKillerWeapon} · ` : ''}Respawn tra ${Math.max(1, Math.ceil(rem))} s…`);
+      hud.style('dm-respawn', '--respawn', Math.max(0, Math.min(1, rem / total)).toFixed(3));
+    }
+    return;
+  }
+  hud.show('dm-respawn', false);
   hud.show('terra', life === LIFE.DOWN);
   if (life !== LIFE.DOWN) return;
   const c = config.gioco.cooperativa, left = pf[base + P.down]!, help = pf[base + P.help]!, alone = pu[base + P.auto] === 1;
@@ -1158,6 +2030,263 @@ function placeCalls(x: number, z: number): void {
     hud.text(CALL[i]!, `${mateName(i)} ${ring.mates.hp[i]} s, ${Math.abs(pf[b + P.y]! - pf[base + P.y]!) < SAME_FLOOR ? '' : pf[b + P.y]! > pf[base + P.y]! ? 'di sopra, ' : 'di sotto, '}${Math.round(Math.hypot(mx - x, mz - z))} m`);
     calls[i]!.style.transform = `translate(${((sx + 1) / 2) * innerWidth}px, ${((1 - sy) / 2) * innerHeight}px) translate(-50%, -100%)`;
   }
+}
+
+// ---- Filmato Ultima Uccisione (Slow Motion Final Killcam) ----
+
+const kc = {
+  active: false,
+  clip: null as KillcamClip | null,
+  summary: null as Summary | null,
+  simT: 0,
+  evIdx: 0,
+  kick: 0,
+  fakePf: new Float32Array(PLAYER_WORDS),
+  fakePu: new Uint32Array(PLAYER_WORDS),
+  victimPos: [0, 0, 0, 0] as [number, number, number, number],
+  victimSeen: false,
+};
+
+function kcSpeed(simT: number, killT: number): number {
+  const d = simT - killT;
+  if (d < -48) return 0.68;
+  if (d < -12) return 0.25 + ((d + 12) / -36) * 0.43;
+  if (d <= 22) return 0.22;
+  return 0.38;
+}
+
+function startKillcam(clip: KillcamClip, summary: Summary): void {
+  kc.active = true;
+  kc.clip = clip;
+  kc.summary = summary;
+  kc.simT = 0;
+  kc.evIdx = 0;
+  kc.kick = 0;
+  kc.victimSeen = false;
+  kc.fakePf.fill(0);
+  kc.fakePu.fill(0);
+  document.exitPointerLock();
+  for (const id of ['pausa', 'fine', 'console', 'dm-respawn', 'azione', 'terra', 'annuncio', 'direzione']) hud.show(id, false);
+  hud.clearWaveScare();
+  hud.show('gioco', true);
+  $('killcam').hidden = false;
+  const wName = sourceName(clip.source);
+  $('kc-titolo').textContent = `${clip.killerName}  →  ${clip.victimName}`;
+  $('kc-dettaglio').textContent = `${wName}${clip.head ? ' · COLPO ALLA TESTA' : ''}`;
+  $('kc-velocita').textContent = '0.68×';
+  $('killcam').style.setProperty('--kc-p', '0');
+  hands.skin(clip.killerSkin);
+  hands.color(clip.killerColor);
+  for (let i = 0; i < MAX_PLAYERS; i++) view.name(i, '');
+  for (const c of clip.cast) {
+    view.skin(c.id, c.skin);
+    view.color(c.id, c.colore);
+    view.name(c.id, c.nome);
+  }
+}
+
+function stopKillcam(showSummary: boolean): void {
+  if (!kc.active) return;
+  const summary = kc.summary;
+  kc.active = false;
+  kc.clip = null;
+  kc.summary = null;
+  $('killcam').hidden = true;
+  hud.show('ottica', false);
+  view.camera.fov = opt.fov;
+  view.camera.updateProjectionMatrix();
+  // Ripristina skin, colori e nomi del roster corrente.
+  if (lastRoster.length > 0) roster(lastRoster);
+  if (me >= 0) {
+    hands.skin(playerSkins[me] ?? selectedSkin);
+    hands.color(playerColors[me] ?? '#ffb454');
+    hud.show('gioco', true);
+  }
+  if (showSummary && summary) hud.summary(summary, me);
+}
+
+const kcGOut = new Float32Array(MAX_GRENADES * 8);
+function stepKillcam(dt: number): void {
+  const clip = kc.clip;
+  if (!clip || clip.frames.length === 0) { stopKillcam(true); return; }
+  const speed = kcSpeed(kc.simT, clip.killT);
+  const simDt = dt * speed;
+  kc.simT += simDt * TICK_HZ;
+  kc.kick *= Math.exp(-simDt * 9);
+
+  // Trova i due frame attorno a `kc.simT`.
+  const fs = clip.frames;
+  let bi = 0;
+  while (bi < fs.length - 1 && fs[bi]!.t < kc.simT) bi++;
+  const ai = Math.max(0, bi - 1);
+  const fa = fs[ai]!, fb = fs[bi]!;
+  const span = fb.t - fa.t;
+  const f = span > 0 ? Math.max(0, Math.min(1, (kc.simT - fa.t) / span)) : 0;
+
+  const mapP = (arr: number[]) => {
+    const m = new Map<number, number>();
+    for (let o = 0; o < arr.length; o += 9) m.set(arr[o]!, o);
+    return m;
+  };
+  const mA = mapP(fa.p), mB = mapP(fb.p);
+  const an = sim.anim;
+  an.pshow.fill(0);
+
+  let kx = sim.map.tree[0], ky = 0, kz = sim.map.tree[1], kyaw = 0, kpitch = 0, kflags = 0, kwid = 1, kvx = 0, kvz = 0;
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const oa = mA.get(i), ob = mB.get(i);
+    if (oa === undefined && ob === undefined) continue;
+    const pa = oa !== undefined ? fa.p : fb.p, ia = oa ?? ob!;
+    const pb = ob !== undefined ? fb.p : fa.p, ib = ob ?? oa!;
+    const jump = Math.hypot(pb[ib + 1]! - pa[ia + 1]!, pb[ib + 3]! - pa[ia + 3]!) > 4;
+    const tMix = jump ? 1 : f;
+    const x = pa[ia + 1]! + (pb[ib + 1]! - pa[ia + 1]!) * tMix;
+    const y = pa[ia + 2]! + (pb[ib + 2]! - pa[ia + 2]!) * tMix;
+    const z = pa[ia + 3]! + (pb[ib + 3]! - pa[ia + 3]!) * tMix;
+    const yawP = mixAngle(pa[ia + 4]!, pb[ib + 4]!, tMix);
+    const pitchP = pa[ia + 5]! + (pb[ib + 5]! - pa[ia + 5]!) * tMix;
+    const fl = pb[ib + 6]!;
+    const wid = pb[ib + 7]! || 1;
+    const alive = pb[ib + 8]!;
+
+    if (i === clip.killer) {
+      kx = x; ky = y; kz = z; kyaw = yawP; kpitch = pitchP; kflags = fl; kwid = wid;
+      const dtSpan = Math.max(1, span) / TICK_HZ;
+      kvx = jump ? 0 : (pb[ib + 1]! - pa[ia + 1]!) / dtSpan;
+      kvz = jump ? 0 : (pb[ib + 3]! - pa[ia + 3]!) / dtSpan;
+      an.pshow[i] = 0;
+      continue;
+    }
+    if (i === clip.victim && alive === LIFE.UP && kc.simT <= clip.killT) {
+      kc.victimPos = [x, y, z, yawP];
+      kc.victimSeen = true;
+    }
+    if (i === clip.victim && kc.simT >= clip.killT && kc.victimSeen) {
+      // Dopo il colpo finale la vittima resta accasciata a terra al punto della morte per tutto lo slow motion.
+      an.pshow[i] = 2;
+      an.px[i] = kc.victimPos[0];
+      an.py[i] = kc.victimPos[1];
+      an.pz[i] = kc.victimPos[2];
+      an.pyaw[i] = kc.victimPos[3];
+      an.ppitch[i] = 0.25;
+      an.pweapon[i] = wid;
+      an.pflags[i] = MATE.DOWN;
+    } else if (alive === LIFE.UP) {
+      an.pshow[i] = 1;
+      an.px[i] = x; an.py[i] = y; an.pz[i] = z;
+      an.pyaw[i] = yawP; an.ppitch[i] = pitchP;
+      an.pweapon[i] = wid; an.pflags[i] = fl;
+    }
+  }
+
+  // Granate/razzi in volo durante il filmato.
+  const gA = fa.g ?? [], gB = fb.g ?? [];
+  let gn = 0;
+  for (let o = 0; o < gB.length && gn < MAX_GRENADES; o += 6) {
+    const gid = gB[o]!, gkind = gB[o + 1]!;
+    let gx = gB[o + 2]!, gy = gB[o + 3]!, gz = gB[o + 4]!, gf = gB[o + 5]!;
+    let dx = 0, dy = 0, dz = -1;
+    for (let j = 0; j < gA.length; j += 6) {
+      if (gA[j] === gid && gA[j + 1] === gkind) {
+        dx = gx - gA[j + 2]!; dy = gy - gA[j + 3]!; dz = gz - gA[j + 4]!;
+        gx = gA[j + 2]! + dx * f; gy = gA[j + 3]! + dy * f; gz = gA[j + 4]! + dz * f;
+        gf = gA[j + 5]! + (gf - gA[j + 5]!) * f;
+        break;
+      }
+    }
+    const at = gn * 8;
+    kcGOut[at] = gx; kcGOut[at + 1] = gy; kcGOut[at + 2] = gz; kcGOut[at + 3] = gf;
+    kcGOut[at + 4] = gkind; kcGOut[at + 5] = dx; kcGOut[at + 6] = dy; kcGOut[at + 7] = dz;
+    gn++;
+  }
+  view.setGrenades(gn, kcGOut);
+
+  // Riproduci eventi audio/visivi sincronizzati allo slow motion.
+  const rateScale = Math.max(0.45, Math.min(1, speed * 1.45));
+  while (kc.evIdx < clip.events.length && clip.events[kc.evIdx]!.t <= kc.simT) {
+    const ev = clip.events[kc.evIdx++]!;
+    const byKiller = ev.a === clip.killer;
+    if (ev.k === EV.SHOT) {
+      const wid = ev.b & 0x7f;
+      const w = config.armi[wid - 1];
+      if (w) {
+        if (byKiller) {
+          const aimV = (kflags & MATE.AIM) ? 1 : 0;
+          kc.kick += w.rinculo * (1 - 0.3 * aimV) * 0.85;
+          hands.fired(wid - 1, aimV);
+          sound.flat(w.id, 0.8, rateScale);
+        } else {
+          sound.at(w.id, ev.x, ev.y, ev.z, 0.55, rateScale);
+        }
+        view.flash(ev.x, ev.y, ev.z, calm ? 0.5 : 1.3);
+        const trail = TRAIL[w.id];
+        if (ev.shots && trail) {
+          const aimV = byKiller && (kflags & MATE.AIM) ? 1 : 0;
+          const side = 0.11 * (1 - aimV), cy = Math.cos(kyaw), sy0 = Math.sin(kyaw), cp = Math.cos(kpitch);
+          const mx = byKiller ? kx + cy * side - sy0 * cp * 0.75 : ev.x;
+          const my = byKiller ? ky + eyeOffset(LIFE.UP, kc.fakePf[P.crouch]!, kc.fakePf[P.slideT]!) - 0.05 - 0.05 * (1 - aimV) + Math.sin(kpitch) * 0.75 : ev.y;
+          const mz = byKiller ? kz - sy0 * side - cy * cp * 0.75 : ev.z;
+          const life = (w.id === 'puntale' || w.id === 'eliostato' ? 0.22 : 0.1) / Math.max(0.25, speed);
+          let lastArc: [number, number, number] = [mx, my, mz];
+          for (let k = 0; k < ev.shots.length; k += 4) {
+            const sx = ev.shots[k]!, sy = ev.shots[k + 1]!, sz = ev.shots[k + 2]!, sk = ev.shots[k + 3]!;
+            if (w.id === 'arco' && k > 0) view.trace(lastArc[0], lastArc[1], lastArc[2], sx, sy, sz, 0.25, 0.92, 1.2, life);
+            else view.trace(mx, my, mz, sx, sy, sz, trail[0], trail[1], trail[2], life);
+            lastArc = [sx, sy, sz];
+            if (sk >= 2) view.burst(sx, sy, sz, 5, 3, 0.024, 1.0, 0.55, 0.35, 0.7);
+            else if (sk === 1) view.burst(sx, sy, sz, 3, 2, 0.018, 0.7, 0.8, 0.9, 0.5);
+          }
+        }
+      }
+    } else if (ev.k === EV.HIT && byKiller) {
+      const killed = (ev.b & 2) !== 0, head = (ev.b & 1) !== 0;
+      hud.hit(killed ? 'uccisione' : head ? 'testa' : 'corpo');
+      sound.flat(killed ? 'uccisione' : head ? 'testa' : 'corpo', killed ? 0.75 : 0.45, rateScale);
+    } else if (ev.k === EV.DEAD) {
+      const sk = clip.cast.find((c) => c.id === ev.a)?.skin ?? 'sandro';
+      sound.at(`cade_${sk}`, ev.x, ev.y, ev.z, 0.85, rateScale, true);
+      view.burst(ev.x, ev.y, ev.z, calm ? 12 : 26, 4.2, 0.034, 1.0, 0.42, 0.28, 1.2);
+    } else if (ev.k === EV.BOOM) {
+      sound.at('esplosione', ev.x, ev.y, ev.z, 0.95, rateScale, true, 42);
+      view.blast(ev.x, ev.y, ev.z, ev.b > 0 ? ev.b / 10 : 5);
+    } else if (ev.k === EV.MELEE) {
+      sound.flat('torcia', 0.65, rateScale);
+    } else if (ev.k === EV.TRAP) {
+      sound.at(ev.a === 2 ? 'tapparella' : 'scarica', ev.x, ev.y, ev.z, 0.85, rateScale, true);
+    }
+  }
+
+  // Aggiorna le mani del killer in prima persona.
+  const aimVal = (kflags & MATE.AIM) ? 1 : 0;
+  const kCrouch = (kflags & MATE.CROUCH) ? 1 : 0;
+  const kSlide = kCrouch && (kflags & MATE.RUN) ? 1 : 0;
+  kc.fakePf[P.aim] = kc.fakePf[P.aim]! + (aimVal - kc.fakePf[P.aim]!) * Math.min(1, dt * 10);
+  kc.fakePf[P.crouch] = kc.fakePf[P.crouch]! + (kCrouch - kc.fakePf[P.crouch]!) * Math.min(1, dt * 12);
+  kc.fakePf[P.slideT] = kSlide ? 0.3 : 0;
+  kc.fakePf[P.vx] = kvx;
+  kc.fakePf[P.vz] = kvz;
+  kc.fakePu[P.alive] = LIFE.UP;
+  kc.fakePu[P.running] = (!kCrouch && (kflags & MATE.RUN)) ? 1 : 0;
+  kc.fakePu[P.slot] = 0;
+  kc.fakePu[P.weapon] = kwid;
+  const kw = config.armi[kwid - 1];
+  if (kw) {
+    kc.fakePu[P.mag] = Math.max(1, kw.caricatore);
+    hands.update(simDt, kc.fakePf, kc.fakePu, 0, kw, config.gioco.giocatore.tempoTorcia, 0, 0, view.light, view.camera.matrixWorld);
+  }
+  const scopeOn = kw?.id === 'eliostato' && kc.fakePf[P.aim]! > 0.72;
+  hud.show('ottica', scopeOn);
+  const fov = opt.fov - (kw?.id === 'eliostato' ? 44 : 14) * kc.fakePf[P.aim]! + hands.punch * 0.55;
+  if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
+  view.roll = hands.roll;
+  sim.x.animate(simDt, kx, ky, kz);
+  const kEye = eyeOffset(LIFE.UP, kc.fakePf[P.crouch]!, kc.fakePf[P.slideT]!);
+  view.draw(kx, ky + kEye, kz, ky, kyaw, kpitch + kc.kick, simDt, !scopeOn ? hands : null);
+  sound.listen(kx, ky, kz, kyaw);
+  hud.tick(dt);
+  $('kc-velocita').textContent = `${speed.toFixed(2)}×`;
+  $('killcam').style.setProperty('--kc-p', Math.max(0, Math.min(1, kc.simT / Math.max(1, clip.endT))).toFixed(3));
+  if (kc.simT >= clip.endT + 14) stopKillcam(true);
 }
 
 // ---- Ciclo principale ----
@@ -1204,14 +2333,16 @@ function adapt(dt: number, js: number): void {
 
 /** Scossone di un'esplosione vicina, da 0 a 1: solo a schermo, la mira non cambia. */
 let shake = 0;
-let eye = EYE, low = 0; // `low`: quanto si è già abbassata la vista
+let eye = EYE;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const t0 = performance.now(), dt = Math.max(0, now - last), s = Math.min(0.1, dt / 1000);
   last = now;
   // Nessuno ha chiuso il collegamento, ma non arriva più niente: si riprova da capo.
   if (me >= 0 && net && !lostAt && now - lastHeard > 4000 && !document.hidden) net.abandon();
-  if (me >= 0 && (lastTick > 0 || !net)) { // prima del primo snapshot non si sa dove si è
+  if (kc.active) {
+    stepKillcam(s);
+  } else if (me >= 0 && (lastTick > 0 || !net)) { // prima del primo snapshot non si sa dove si è
     if (net) interpolate(now);
     acc = Math.min(acc + dt, STEP * 5);
     if (lostAt) acc = 0; // senza server non si va avanti
@@ -1222,34 +2353,45 @@ function frame(now: number): void {
     kick *= Math.exp(-s * 9);
     let x = prevX + (pf[base + P.x]! - prevX) * f + easeX, z = prevZ + (pf[base + P.z]! - prevZ) * f + easeZ, look = yaw;
     let feet = prevY + (pf[base + P.y]! - prevY) * f;
+    let lookPitch = pitch + kick;
     const life = pu[base + P.alive]!;
-    let mine = life !== LIFE.DEAD, wantEye = life === LIFE.DOWN ? EYE_DOWN : EYE;
+    const slideT = pf[base + P.slideT]!;
+    let mine = life !== LIFE.DEAD, wantEye = eyeOffset(life, pf[base + P.crouch]!, slideT);
     if (!mine) {
-      // Caduto: si guarda dagli occhi di un compagno, o da terra.
-      const mate = sim.anim.pshow.findIndex((k) => k > 0);
-      if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; feet = sim.anim.py[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
+      if (isDm()) {
+        wantEye = 0.55;
+        if (lastKillerId >= 0 && sim.anim.pshow[lastKillerId]! > 0) {
+          const dx = sim.anim.px[lastKillerId]! - x, dy = (sim.anim.py[lastKillerId]! + 1.2) - (feet + eye), dz = sim.anim.pz[lastKillerId]! - z;
+          look = Math.atan2(-dx, -dz);
+          lookPitch = Math.atan2(dy, Math.max(0.2, Math.hypot(dx, dz)));
+        }
+      } else {
+        // Caduto: si guarda dagli occhi di un compagno, o da terra.
+        const mate = sim.anim.pshow.findIndex((k) => k > 0);
+        if (mate >= 0) { x = sim.anim.px[mate]!; z = sim.anim.pz[mate]!; feet = sim.anim.py[mate]!; look = sim.anim.pyaw[mate]!; sim.anim.pshow[mate] = 0; } else wantEye = 0.4;
+      }
     }
-    eye += (wantEye - eye) * Math.min(1, s * 7);
-    low += ((mine ? pf[base + P.crouch]! : 0) - low) * Math.min(1, s * 25);
+    eye += (wantEye - eye) * Math.min(1, s * (mine && life === LIFE.UP ? 16 : 7));
     landed *= Math.exp(-s * 11);
     if (visita) mine = false;
     sim.x.animate(s, x, feet, z);
-    const w = config.armi[pu[base + P.weapon + pu[base + P.slot]!]! - 1];
-    if (mine && w) hands.update(s, pf, pu, base, pu[base + P.perks]! >>> PERK.RATE & 1 ? { ricarica: w.ricarica, caricatore: w.caricatore, cadenza: w.cadenza / MAC.cadenza } : w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
+    const slot = pu[base + P.slot]!, w = sim.weaponCfg(pu[base + P.weapon + slot]!, pu[base + P.upgraded + slot]!);
+    if (mine) hands.update(s, pf, pu, base, w, config.gioco.giocatore.tempoTorcia, turnX, turnY, view.light, view.camera.matrixWorld);
+    const slideVis = mine && !calm && slideT > 0 ? Math.min(1, slideT / 0.22) : 0;
     shake = Math.max(0, shake - s * 1.9);
     const jolt = shake * shake, wob = (k: number) => Math.sin(now * 0.001 * k) * Math.sin(now * 0.0017 * k + k);
-    view.roll = (mine ? hands.roll : 0) + jolt * wob(41) * 0.07;
+    view.roll = (mine ? hands.roll : 0) + slideVis * 0.055 + jolt * wob(41) * 0.07;
     turnX = turnY = 0;
     const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;
     hud.show('ottica', scopeOn);
-    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0);
+    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : w?.id === 'tagliabete' ? 5 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0) + slideVis * 4.5 * (1 - (mine ? pf[base + P.aim]! : 0));
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
-    view.draw(x, feet + eye - low * (EYE - EYE_CROUCH) - landed * 0.07, z, feet, look + jolt * wob(37) * 0.05, pitch + kick + jolt * wob(53) * 0.06, s, mine && !scopeOn ? hands : null);
+    view.draw(x, feet + eye - landed * 0.07, z, feet, look + jolt * wob(37) * 0.05, lookPitch + jolt * wob(53) * 0.06, s, mine && !scopeOn ? hands : null);
     sound.listen(x, feet, z, look);
-    groans(s);
+    if (!isDm()) groans(s);
     musicBox(s, x, feet, z);
     refreshHud();
-    if (!visita) placeCalls(x, z);
+    if (!visita && !isDm()) placeCalls(x, z);
     hud.tick(s);
     if (net && now > nextPing) { nextPing = now + 500; ping.setFloat64(1, performance.now(), true); net.send(pingBytes); }
   } else {
@@ -1302,21 +2444,20 @@ Object.assign(window, {
       };
     },
     stato: () => ({
-      id: me, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!],
-      fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
+      id: me, stanza: roomId, modo: roomMode, squadra: pu[base + P.team], puntiSquadre: [ring.teamScore[0], ring.teamScore[1]], attesa: inAttesa, host: roomHost, seq, x: pf[base + P.x], y: pf[base + P.y], z: pf[base + P.z], piano: pu[base + P.floor], inAria: pu[base + P.air], accovacciato: pf[base + P.crouch], scivolata: pf[base + P.slideT], occhio: eye, zone: sim.site[S.zones], accese: sim.site[S.lit], hp: pf[base + P.hp], kwh: pu[base + P.kwh], punti: pu[base + P.score], respawn: pf[base + P.respawn], rallentato: pf[base + P.slow], colpi: pu[base + P.mag], arma: pu[base + P.weapon + pu[base + P.slot]!], armi: [pu[base + P.weapon], pu[base + P.weapon + 1]],
+      fase: Object.keys(PHASE)[ring.phase], ondata: ring.wave, tempo: ring.timer, killcam: kc.active, nemici: live(), nemiciMax: maxLive, trasporto: net?.kind, notaRtc: net?.rtcNote, rtt, got, missed, byte: bytes,
       vita: pu[base + P.alive], terra: pf[base + P.down], aiuto: pf[base + P.help], rialzo: pf[base + P.fix], visti: hitsSeen, confermati: hitsTrue, inRitardo: late, perso: lostAt > 0 || (net !== null && lastTick === 0), ritardoTick: delay,
       correzioni: corrections, peggiore: worstCorrection, puntatore: rawMouse, compagni: [...sim.anim.pshow].filter(Boolean).length, risoluzione: scale,
       frame: { n: frames, p50: overall(allFrames, 0.5), p95: overall(allFrames, 0.95), p99: overall(allFrames, 0.99), max: longest, js50: overall(allJs, 0.5), js95: overall(allJs, 0.95), js99: overall(allJs, 0.99) },
       lenti: Array.from({ length: Math.min(slowN, 32) }, (_, k) => [...slow.subarray(k * 3, k * 3 + 3)]),
       disegno: maxCalls, triangoli: maxTris, stanze: view.roomsDrawn,
+      silN: sim.anim.silN[0], sil: Array.from({ length: sim.anim.silN[0]! }, (_, i) => [...sim.anim.sil.subarray(i * 4, i * 4 + 4), sim.anim.silY[i]!]),
     }),
     mira: () => { auto = { buttons: 0, spin: 0, mira: true }; },
     /** Come se cadesse la rete: chiude e lascia fare alla riconnessione. */
     stacca: () => net?.abandon(),
     guida: (b: number, spin = 0) => { auto = b < 0 ? null : { buttons: b, spin }; },
     guarda: (y: number, p = 0) => { yaw = y; pitch = p; },
-    /** Mostra un evento come se venisse dal server: serve alle foto. */
-    evento: onEvent,
     vai: (x: number, z: number, floor = 0) => { pf[base + P.x] = prevX = x; pf[base + P.z] = prevZ = z; pu[base + P.floor] = floor; pu[base + P.air] = 0; pf[base + P.vy] = 0; pf[base + P.y] = prevY = sim.x.ground(x, z, floor); },
     stanza: (id: string) => { const r = sim.map.rooms.find((k) => k.id === id)!; return [(r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2, r.floor]; },
     azzera: () => { maxCalls = maxTris = 0; allFrames.fill(0); allJs.fill(0); longest = slowN = hitsSeen = hitsTrue = late = frames = corrections = worstCorrection = got = missed = maxLive = maxCalls = maxTris = bytes = 0; },

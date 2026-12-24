@@ -9,35 +9,100 @@ export const CMD_BYTES = 10;
 export const INPUT_HEAD = 6;
 export const EVENT_BYTES = 12;
 export const PLAYER_BYTES = PLAYER_WORDS * 4;
-const OTHER_BYTES = 15;
+const OTHER_BYTES = 17;
 const ENEMY_BYTES = 10;
 const GRENADE_BYTES = 8;
-const SITE_BYTES = 72;
-export const SNAP_MAX = 16 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES;
+const SITE_BYTES = 80;
+export const SNAP_MAX = 20 + PLAYER_BYTES + SITE_BYTES + 1 + MAX_PLAYERS * OTHER_BYTES + 33 + 1 + MAX_ENEMIES * ENEMY_BYTES + 1 + MAX_GRENADES * GRENADE_BYTES;
 
 // Posizioni in 1/512 di metro (2 mm), da -20 a 108 m: copre la sede e la tormenta intorno.
 const q = (v: number) => Math.max(0, Math.min(65535, Math.round((v + 20) * 512)));
 const uq = (v: number) => v / 512 - 20;
 const angle8 = (a: number) => Math.round((a / (Math.PI * 2)) * 256) & 255;
 
+export type GameMode = 'brinati' | 'deathmatch' | 'team_deathmatch';
+export const isDmMode = (m: GameMode): boolean => m === 'deathmatch' || m === 'team_deathmatch';
+export const roomCapacity = (m: GameMode): number => (m === 'team_deathmatch' ? 10 : 6);
 /** `via`: ha perso la rete, il posto resta suo per un po'. */
-export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean }
+export interface RosterEntry { id: number; nome: string; ruolo: string; skin?: string; via?: boolean; squadra?: 0 | 1 }
+/** Riepilogo di una stanza attiva, mostrato nel menu principale. */
+export interface RoomInfo {
+  id: string;
+  nome: string;
+  modo: GameMode;
+  giocatori: number;
+  massimo: number;
+  fase: 'attesa' | 'partita' | 'fine';
+  ondata: number;
+  /** Secondi rimasti in Deathmatch / Deathmatch a squadre (0 negli altri casi). */
+  tempo: number;
+  /** Numero di giocatori in Squadra Rossa e Squadra Blu (solo `team_deathmatch`). */
+  squadre?: [number, number];
+}
 /** Chiusura del WebSocket: il posto è passato a un'altra scheda con la stessa chiave, non bisogna riprovare. */
 export const MOVED = 4001;
 /** Chiusura del WebSocket: cacciato da un amministratore. */
 export const KICKED = 4002;
-/** Condizione di un compagno nello snapshot. */
-export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32, CROUCH: 64 } as const;
-export interface Summary { ondata: number; righe: { id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number; pannelli: number; rialzi: number; spesi: number }[] }
+/** Condizione di un compagno nello snapshot. `CROUCH | RUN` indica scivolata. */
+export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32, TEAM_B: 64, CROUCH: 128 } as const;
+
+export interface KillcamEvent {
+  t: number;
+  k: number;
+  a: number;
+  b: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Punti d'impatto [x, y, z, kind, ...] per le scie dei colpi in slow motion. */
+  shots?: number[];
+}
+export interface KillcamFrame {
+  t: number;
+  /** Giocatori presenti: [id, x, y, z, yaw, pitch, flags, weapon, alive] × N. */
+  p: number[];
+  /** Granate/razzi in volo: [id, kind, x, y, z, fuse] × M. */
+  g?: number[];
+}
+export interface KillcamClip {
+  killer: number;
+  victim: number;
+  killerName: string;
+  victimName: string;
+  killerSkin: string;
+  killerColor: string;
+  source: number;
+  head: boolean;
+  killT: number;
+  endT: number;
+  cast: { id: number; nome: string; skin: string; colore: string }[];
+  frames: KillcamFrame[];
+  events: KillcamEvent[];
+}
+
+export interface Summary {
+  modo: GameMode;
+  ondata: number;
+  vincitore?: number;
+  squadraVincitrice?: 0 | 1;
+  squadre?: [number, number];
+  killcam?: KillcamClip;
+  righe: {
+    id: number; nome: string; uccisioni: number; teste: number; colpi: number; centri: number;
+    pannelli: number; rialzi: number; spesi: number; morti?: number; punti?: number; squadra?: 0 | 1;
+  }[];
+}
 
 export type ServerJson =
-  /** `chiave` fa ritrovare il proprio posto; `yaw` c'è solo per chi rientra. */
-  | { t: 'benvenuto'; id: number; chiave: string; yaw?: number }
-  | { t: 'squadra'; giocatori: RosterEntry[] }
+  /** `chiave` fa ritrovare il proprio posto; `yaw` c'è solo per chi rientra; `fase` è 0 in sala d'attesa. */
+  | { t: 'benvenuto'; id: number; chiave: string; yaw?: number; stanza: string; nomeStanza: string; modo: GameMode; host: number; fase: number; squadra?: 0 | 1 }
+  | { t: 'squadra'; giocatori: RosterEntry[]; host: number }
   | { t: 'pieno' }
+  | { t: 'stanza-mancante' }
+  | { t: 'troppe-stanze' }
   | ({ t: 'fine' } & Summary)
-  /** Comincia una partita; `riavvio`: l'ha voluto un amministratore. */
-  | { t: 'via'; riavvio?: boolean }
+  /** Comincia una partita; `riavvio`: l'ha voluto un amministratore; `motivo`: prima volta con entrambe le squadre in campo. */
+  | { t: 'via'; riavvio?: boolean; motivo?: 'squadre' }
   | { t: 'admin'; ok: boolean }
   /** Tutti i valori modificabili, con quello che vale adesso: vedi sim/valori.ts. */
   | { t: 'valori'; valori: Record<string, number> }
@@ -45,7 +110,10 @@ export type ServerJson =
   | { t: 'ice'; c: string; mid: string };
 
 export type ClientJson =
-  | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string }
+  | { t: 'ciao'; nome: string; ruolo: string; skin?: string; rtc: boolean; chiave?: string; stanza?: string; crea?: boolean; nomeStanza?: string; modo?: GameMode; squadra?: 0 | 1 }
+  | { t: 'profilo'; nome: string; ruolo: string; skin?: string; squadra?: 0 | 1 }
+  | { t: 'avvia' }
+  | { t: 'esci' }
   | { t: 'rigioca' }
   | { t: 'admin'; codice: string }
   /** Questi tre valgono solo per chi ha dato il codice giusto. */
@@ -59,7 +127,8 @@ export type ClientJson =
 
 /** Campi della sede che stanno in un byte, con quante unità per secondo (0: valore intero). */
 const SITE8 = [
-  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.inverter, S.doublePts].map((w) => [w, 0] as const), [S.giftT, 20] as const, [S.instaT, 4] as const,
+  ...[S.zones, S.lit, S.grid, S.storm, S.giftState, S.giftBy, S.giftW, S.inverter, S.doublePts, S.snocState, S.snocBy, S.snocW, S.snocSlot].map((w) => [w, 0] as const),
+  [S.giftT, 20] as const, [S.instaT, 4] as const, [S.snocT, 16] as const,
   ...[0, 1, 2].flatMap((k) => [[S.trapT + k, 4], [S.trapWait + k, 2]] as const), ...[0, 1, 2, 3, 4, 5, 6].map((k) => [S.switchT + k, 4] as const),
 ];
 
@@ -123,8 +192,10 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
   v.setUint8(10, Math.min(255, m[M.wave]!));
   v.setUint16(11, Math.min(65535, Math.max(0, sim.matchF[M.timer]! * 100)), true);
   v.setUint16(13, Math.min(65535, m[M.toSpawn]! + m[M.alive]!), true);
-  bytes.set(sim.playerBytes[me]!, 15);
-  let o = writeSite(v, 15 + PLAYER_BYTES, sim);
+  v.setUint16(15, Math.min(65535, m[M.teamScore]!), true);
+  v.setUint16(17, Math.min(65535, m[M.teamScore + 1]!), true);
+  bytes.set(sim.playerBytes[me]!, 19);
+  let o = writeSite(v, 19 + PLAYER_BYTES, sim);
   const others = o++;
   let n = 0;
   for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -136,12 +207,15 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     v.setUint16(o + 5, u[b + P.yaw]!, true);
     v.setInt8(o + 7, (u[b + P.pitch]! | 0) >> 8);
     const life = u[b + P.alive]!;
-    v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | (u[b + P.running]! ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
-      | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0) | (f[b + P.crouch]! > 0.5 ? MATE.CROUCH : 0));
-    v.setUint8(o + 9, u[b + P.weapon + slot]!);
+    const sliding = f[b + P.slideT]! > 0;
+    const crouched = sliding || f[b + P.crouch]! > 0.35;
+    v.setUint8(o + 8, (life ? MATE.HERE : 0) | (f[b + P.aim]! > 0.5 ? MATE.AIM : 0) | ((u[b + P.running]! || sliding) ? MATE.RUN : 0) | (f[b + P.reload]! > 0 ? MATE.RELOAD : 0)
+      | (life === LIFE.DOWN ? MATE.DOWN : 0) | (u[b + P.helping]! ? MATE.HELPING : 0) | (u[b + P.team]! ? MATE.TEAM_B : 0) | (crouched ? MATE.CROUCH : 0));
+    v.setUint8(o + 9, (u[b + P.weapon + slot]! & 0x7f) | (u[b + P.upgraded + slot]! ? 0x80 : 0));
     v.setUint8(o + 10, Math.min(255, Math.ceil(life === LIFE.DOWN ? f[b + P.down]! : f[b + P.hp]!))); // a terra: secondi rimasti
     v.setUint16(o + 11, Math.min(65535, u[b + P.kwh]!), true);
     v.setUint16(o + 13, q(f[b + P.y]!), true);
+    v.setUint16(o + 15, Math.min(65535, u[b + P.score]!), true);
     o += OTHER_BYTES;
     n++;
   }
@@ -210,13 +284,14 @@ export class SnapRing {
   readonly gY = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
   readonly gZ = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
   readonly gFuse = new Float32Array(SnapRing.SIZE * MAX_GRENADES);
-  readonly mates = { flags: new Uint8Array(MAX_PLAYERS), hp: new Uint8Array(MAX_PLAYERS), kwh: new Uint16Array(MAX_PLAYERS), weapon: new Uint8Array(MAX_PLAYERS) };
+  readonly mates = { flags: new Uint8Array(MAX_PLAYERS), hp: new Uint8Array(MAX_PLAYERS), kwh: new Uint16Array(MAX_PLAYERS), weapon: new Uint8Array(MAX_PLAYERS), score: new Uint16Array(MAX_PLAYERS) };
   len = 0;
   ack = 0;
   phase = 0;
   wave = 0;
   timer = 0;
   left = 0;
+  teamScore: [number, number] = [0, 0];
 
   /** Legge uno snapshot; copia il proprio stato in `own`, sede e pannelli nel core. */
   read(v: DataView, own: Uint8Array, sim: Sim): void {
@@ -227,8 +302,10 @@ export class SnapRing {
     this.wave = v.getUint8(10);
     this.timer = v.getUint16(11, true) / 100;
     this.left = v.getUint16(13, true);
-    for (let k = 0; k < PLAYER_BYTES; k++) own[k] = v.getUint8(15 + k);
-    let o = readSite(v, 15 + PLAYER_BYTES, sim);
+    this.teamScore[0] = v.getUint16(15, true);
+    this.teamScore[1] = v.getUint16(17, true);
+    for (let k = 0; k < PLAYER_BYTES; k++) own[k] = v.getUint8(19 + k);
+    let o = readSite(v, 19 + PLAYER_BYTES, sim);
     this.pHas.fill(0, s * MAX_PLAYERS, (s + 1) * MAX_PLAYERS);
     this.mates.flags.fill(0);
     for (let n = v.getUint8(o++); n > 0; n--, o += OTHER_BYTES) {
@@ -243,6 +320,7 @@ export class SnapRing {
       this.mates.hp[i] = v.getUint8(o + 10);
       this.mates.kwh[i] = v.getUint16(o + 11, true);
       this.pY[at] = uq(v.getUint16(o + 13, true));
+      this.mates.score[i] = v.getUint16(o + 15, true);
     }
     const np = v.getUint8(o++);
     for (let k = 0; k < np; k++) sim.panels[k] = v.getUint8(o++);

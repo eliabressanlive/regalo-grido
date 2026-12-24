@@ -1,6 +1,8 @@
 // Quanto lavora la scheda grafica in ogni stanza, a 1080p. Da eseguire da solo.
 // Uso: node scripts/gpu.ts [T12,T17,…]
 import { startServer } from '../packages/server/server.ts';
+import { loadConfig } from '../packages/server/config.ts';
+import { buildMap } from '../packages/sim/mappa.ts';
 import { CHROME, Page, sleep } from './browser.ts';
 
 const only = process.argv[2]?.split(','), PORT = 18_700;
@@ -21,7 +23,7 @@ const ok = await page.js(`(() => {
 if (!ok) console.log('questo browser non misura la scheda grafica');
 await page.js('prova.guarda(0.6, 0)'); await sleep(2500); // la scheda sale di frequenza solo dopo un po'
 const rows: { stanza: string; ms: number; triangoli: number }[] = [];
-for (const r of server.sim.map.rooms) {
+for (const r of buildMap(loadConfig().mappa).rooms) {
   if (!ok || r.over >= 0 || (only && !only.includes(r.id))) continue;
   const cx = (r.x1 + r.x2) / 2, cz = (r.z1 + r.z2) / 2;
   for (const [x, z] of [[r.x1 + 0.9, r.z2 - 0.9], [r.x2 - 0.9, r.z1 + 0.9]] as const) {
