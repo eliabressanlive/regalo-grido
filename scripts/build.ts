@@ -3,9 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { build } from 'esbuild';
 import { buildMap } from '../packages/sim/mappa.ts';
 import { forge, FORMS, glove } from './forme.ts';
+import { buildClient } from './pagina.ts';
 import { buildRooms } from './stanze.ts';
 
 process.chdir(join(import.meta.dirname, '..'));
@@ -18,10 +18,7 @@ execFileSync(process.execPath, [
   'node_modules/binaryen/bin/wasm-opt', '-O3', '--strip-debug', '--strip-producers',
   'crates/sim/target/wasm32-unknown-unknown/release/sim.wasm', '-o', 'dist/sim.wasm',
 ], { stdio: 'inherit' });
-await build({
-  entryPoints: ['packages/client/main.ts'], outfile: 'dist/client.js',
-  bundle: true, minify: true, format: 'esm', target: 'es2023', legalComments: 'eof',
-});
+await buildClient();
 copyFileSync('packages/client/index.html', 'dist/index.html');
 for (const f of ['superfici.webp', 'effetti.webp', 'suoni.bin', 'brinati.bin', 'brinati.webp', 'skin.bin', 'skin.webp', 'stanze-0.webp', 'stanze-1.webp', 'oggetti.webp', 'ritagli.webp', 'menu-testata.webp', 'menu-brina.webp', 'menu-fine.webp']) copyFileSync(`assets/${f}`, `dist/${f}`);
 

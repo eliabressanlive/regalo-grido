@@ -6,7 +6,8 @@ import { CHROME, LAN_IP, Page, sleep } from './browser.ts';
 
 const PORT = 18_130;
 assert.ok(CHROME && LAN_IP, 'servono Chrome e un IP locale');
-const server = await startServer({ port: PORT, udpPort: PORT + 1 });
+// Apre fino a cinque stanze dallo stesso PC: oltre il limite di chi gioca.
+const server = await startServer({ port: PORT, udpPort: PORT + 1, perIndirizzo: 12 });
 const page = new Page(), arena = new Page(), alone = new Page();
 page.musica = arena.musica = alone.musica = true;
 /** Rete aziendale chiusa: YouTube non si raggiunge, il riquadro sparisce e si gioca lo stesso. */

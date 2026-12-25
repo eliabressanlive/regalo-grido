@@ -1,0 +1,13 @@
+# Si parte da niente e si aggiunge solo ciò che serve al server: piantina, foto e video della sede non devono lasciare il PC.
+*
+!package.json
+!package-lock.json
+!config/*.json
+!packages/server
+!packages/sim
+!packages/proto
+!dist/index.html
+!dist/client.js
+!dist/sim.wasm
+!dist/*.bin
+!dist/*.webp

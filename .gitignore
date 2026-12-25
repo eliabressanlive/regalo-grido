@@ -3,3 +3,6 @@ target/
 dist/
 # La piantina è un documento aziendale: resta sul PC, fuori dal repository.
 WhatsApp Image*
+map_references/PXL_20261223_123408313.mp4
+.gitignore
+map_references/PXL_20261223_123452153.mp4

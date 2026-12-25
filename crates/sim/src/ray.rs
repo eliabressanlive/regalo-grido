@@ -22,6 +22,22 @@ pub fn map(m: &Map, o: [f32; 3], d: [f32; 3], max: f32) -> f32 {
     best
 }
 
+/// C'è un muro entro `max`? Come `map`, ma si ferma al primo: costa molto meno se la vista è chiusa.
+pub fn blocked(m: &Map, o: [f32; 3], d: [f32; 3], max: f32) -> bool {
+    let inv = [1.0 / d[0], 1.0 / d[1], 1.0 / d[2]];
+    m.boxes[..m.n_boxes as usize].iter().any(|b| {
+        let (ax, bx) = ((b.x1 - o[0]) * inv[0], (b.x2 - o[0]) * inv[0]);
+        let (az, bz) = ((b.z1 - o[2]) * inv[2], (b.z2 - o[2]) * inv[2]);
+        let near = ax.min(bx).max(az.min(bz)).max(0.0);
+        let far = ax.max(bx).min(az.max(bz)).min(max);
+        if near > far || b.flags & BULLET == 0 {
+            return false;
+        }
+        let (ay, by) = ((b.y1 - o[1]) * inv[1], (b.y2 - o[1]) * inv[1]);
+        near.max(ay.min(by)) < far.min(ay.max(by))
+    })
+}
+
 /// Passaggio libero tra due punti per un corpo di raggio `r`, guardando solo la pianta.
 pub fn clear(m: &Map, ax: f32, az: f32, bx: f32, bz: f32, y: f32, r: f32) -> bool {
     let (dx, dz) = (bx - ax, bz - az);

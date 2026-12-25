@@ -1090,6 +1090,30 @@ pub extern "C" fn sight(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32) ->
     let l = (dx * dx + dy * dy + dz * dz).sqrt().max(0.01);
     (ray::map(&world().map, [ax, ay + EYE, az], [dx / l, dy / l, dz / l], l) >= l) as u32
 }
+/// In `could_see`: quanto si guarda di lato, in metri, e quanto avanti, in secondi di corsa. Copre il ritardo della rete.
+const LEAN: f32 = 1.8;
+const LEAD: f32 = 0.25;
+/// Due avversari potrebbero vedersi, adesso o spostandosi di un passo? Il server manda le posizioni solo se è così.
+#[unsafe(no_mangle)]
+pub extern "C" fn could_see(a: usize, b: usize) -> u32 {
+    let w = world();
+    let (p, q) = (&w.players[a.min(MAX_PLAYERS - 1)], &w.players[b.min(MAX_PLAYERS - 1)]);
+    let clear = |ax: f32, az: f32, bx: f32, by: f32, bz: f32| {
+        let (dx, dy, dz) = (bx - ax, by - p.y - EYE, bz - az);
+        let l = (dx * dx + dy * dy + dz * dz).sqrt().max(0.01);
+        !ray::blocked(&w.map, [ax, p.y + EYE, az], [dx / l, dy / l, dz / l], l)
+    };
+    if clear(p.x, p.z, q.x, q.y + 1.2, q.z) || clear(p.x + p.vx * LEAD, p.z + p.vz * LEAD, q.x + q.vx * LEAD, q.y + 1.6, q.z + q.vz * LEAD) {
+        return 1;
+    }
+    // Di lato, alla testa: un passo di uno, dell'altro o di tutti e due.
+    let (dx, dz) = (q.x - p.x, q.z - p.z);
+    let l = (dx * dx + dz * dz).sqrt().max(0.01);
+    let (sx, sz) = (-dz / l * LEAN, dx / l * LEAN);
+    [-1.0, 0.0, 1.0].iter().any(|i| {
+        [-1.0, 0.0, 1.0].iter().any(|j| clear(p.x + sx * i, p.z + sz * i, q.x + sx * j, q.y + 1.6, q.z + sz * j))
+    }) as u32
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn state_hash() -> u32 {
     let mut h = 0x811c_9dc5u32;

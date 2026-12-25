@@ -5,6 +5,9 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GameMode } from '../packages/proto/proto.ts';
 
+/** I server aperti da qui danno la pagina con i comandi delle prove. */
+process.env.PROVE = '1';
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const find = (...paths: string[]) => paths.find((p) => existsSync(p));
 const pf = process.env.ProgramFiles ?? '', pf86 = process.env['ProgramFiles(x86)'] ?? '';

@@ -1,0 +1,36 @@
+# Configurazione per Fly.io. Come si pubblica: README, «Su Fly.io».
+# Il nome è unico in tutto Fly.io: se è già preso, cambialo qui. Diventa l'indirizzo: https://<nome>.fly.dev
+app = "regalo-grido"
+# Francoforte, la più vicina all'Italia tra quelle aperte alle app nuove.
+primary_region = "fra"
+
+[env]
+# Chi gioca dallo stesso ufficio ha un solo indirizzo su Internet: se i giocatori sono colleghi in sede, metti 12.
+STANZE_PER_INDIRIZZO = "3"
+
+[http_service]
+internal_port = 8080
+force_https = true
+# Le partite stanno in memoria: la macchina non si deve mai fermare da sola.
+auto_stop_machines = "off"
+auto_start_machines = true
+
+[[http_service.checks]]
+method = "GET"
+path = "/stanze"
+grace_period = "15s"
+interval = "30s"
+timeout = "5s"
+
+# WebRTC. Serve un IPv4 dedicato, e la porta dev'essere la stessa fuori e dentro.
+[[services]]
+internal_port = 8081
+protocol = "udp"
+
+[[services.ports]]
+port = 8081
+
+# Non «shared»: ha garantiti solo 5 ms di calcolo ogni 80 per CPU, e una partita ne chiede di più.
+[[vm]]
+size = "performance-1x"
+memory = "2gb"

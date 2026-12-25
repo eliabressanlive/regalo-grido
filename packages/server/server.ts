@@ -1,7 +1,8 @@
 // Server autoritativo: esegue lo stesso WASM del client e non si fida di ciò che riceve.
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createServer, type IncomingMessage } from 'node:http';
+import { isIP } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { join as path } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -9,8 +10,9 @@ import ndc, { type DataChannel, type PeerConnection } from 'node-datachannel';
 import { EV, EVENT_WORDS, GRENADE_WORDS, M, MAX_GRENADES, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, Sim, STATS, TAU, TEAM_COLORS, TEAM_MAX, TICK_HZ, TORCH } from '../sim/sim.ts';
 import { Bot } from '../sim/bot.ts';
 import { gruppi } from '../sim/valori.ts';
-import { asMode, CMD_BYTES, INPUT_HEAD, isDmMode, KICKED, MATE, MODE_ID, MOVED, MSG, roomCapacity, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type GameMode, type KillcamClip, type KillcamEvent, type KillcamFrame, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
+import { asMode, CHEAT, CMD_BYTES, EXPIRED, INPUT_HEAD, isDmMode, KICKED, MATE, MODE_ID, MOVED, MSG, roomCapacity, SNAP_MAX, writeEvents, writeSnap, type ClientJson, type GameMode, type KillcamClip, type KillcamEvent, type KillcamFrame, type RoomInfo, type RosterEntry, type ServerJson } from '../proto/proto.ts';
 import { loadConfig, ROOT } from './config.ts';
+import { Controllo, Visibili } from './controllo.ts';
 
 const STEP_MS = 1000 / TICK_HZ;
 const SNAP_EVERY = 2;
@@ -18,6 +20,8 @@ const SNAP_EVERY = 2;
 const QUEUE = 128;
 /** Comandi concessi in più del tempo trascorso, per i ritardi di rete: chi ne manda troppi non va più veloce. */
 const BURST = 12;
+/** Tra avversari se ne recuperano al massimo mezzo secondo: di più, e staccare la rete apposta farebbe riapparire altrove. */
+const CATCH_UP = 30;
 const MAX_MSG_PER_S = 400;
 /** Chi perde la rete ritrova posto e stato entro questo tempo. */
 const SEAT_MS = 60_000;
@@ -25,12 +29,21 @@ const SEAT_MS = 60_000;
 const SILENCE_MS = 6000;
 /** Limite di sicurezza sulle stanze contemporanee per proteggere la memoria di chi ospita. */
 const MAX_ROOMS = 12;
+/** Stanze aperte insieme dallo stesso indirizzo: una persona sola non deve occuparle tutte. */
+const ROOMS_PER_ADDRESS = 3;
+/** Una stanza in attesa o a partita finita si chiude se per tanto così non entra, non esce e non cambia nessuno. */
+const STALE_MS = 10 * 60_000;
+/** Chi viene allontanato dal controllo automatico non rientra nella stessa stanza per tanto così. */
+const BAN_MS = 10 * 60_000;
 
 /** Posto tenuto a chi ha perso la rete, con il suo stato di quel momento. */
 interface Seat { chiave: string; nome: string; ruolo: string; skin: string; squadra: 0 | 1; until: number; partita: number; bytes: Uint8Array; stats: Uint32Array }
 
 interface Client {
   id: number;
+  /** Indirizzo da cui è collegato. */
+  da: string;
+  controllo: Controllo;
   chiave: string;
   /** Ordine di ingresso nella stanza: serve a passare il ruolo di host al giocatore successivo. */
   joinedAt: number;
@@ -63,10 +76,33 @@ interface Client {
 /** Senza lettere e cifre che si confondono a voce o a mano. */
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-/** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, due armi, nessun danno; `aperta`: tutta la sede, con tre zone accese. */
-export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number; aperta?: boolean; arma?: string }; posto?: number; modo?: GameMode }
+/** Testo scritto da chi gioca. Dalla rete può arrivare qualunque cosa: se non è una stringa, è vuoto. */
+const testo = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\p{C}/gu, '').trim().slice(0, max) : '');
 
-export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_MS, modo }: ServerOptions) {
+/**
+ * Da dove arriva un collegamento. Con un proxy sullo stesso PC arriverebbero tutti da 127.0.0.1: lì vale l'ultimo indirizzo
+ * dell'elenco, quello scritto dal proxy. Gli altri li può inventare chi gioca. In IPv6 una casa ha un blocco /64 intero: conta quello.
+ * Su Fly.io il proxy non è sullo stesso PC e l'ultimo dell'elenco è l'app stessa: lì vale `Fly-Client-IP`, che scrive lui.
+ */
+export function indirizzo(req: Pick<IncomingMessage, 'headers'> & { socket: { remoteAddress?: string | undefined } }, fly = !!process.env.FLY_APP_NAME): string {
+  const plain = (a: string) => a.trim().replace(/^::ffff:(?=\d+\.)/i, '');
+  const direct = plain(req.socket.remoteAddress ?? '');
+  const given = fly ? plain(String(req.headers['fly-client-ip'] ?? '')) : direct === '::1' || direct.startsWith('127.') ? plain(String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!) : '';
+  const ip = isIP(given) ? given : direct;
+  if (isIP(ip) !== 6) return ip;
+  const [head, tail] = ip.split('::').map((h) => h.split(':').filter(Boolean)) as [string[], string[]?];
+  const all = tail ? [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return all.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':');
+}
+
+/** `bot` e `prova` servono solo alle misure: giocatori automatici, ondata fissa, due armi, nessun danno; `aperta`: tutta la sede, con tre zone accese. */
+export interface ServerOptions { port: number; udpPort: number; bot?: number; prova?: { ondata: number; aperta?: boolean; arma?: string }; posto?: number; modo?: GameMode; ferma?: number; perIndirizzo?: number | undefined;
+  /** Indirizzo su cui ascoltare in UDP, se non va bene uno qualunque. */
+  udpAscolto?: string | undefined;
+  /** IPv4 pubblico, se il server ne conosce solo uno interno (cloud, NAT). La porta UDP dev'essere la stessa fuori e dentro. */
+  udpPubblico?: string | undefined }
+
+export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_MS, modo, ferma = STALE_MS, perIndirizzo = ROOMS_PER_ADDRESS, udpAscolto, udpPubblico }: ServerOptions) {
   const cfg = loadConfig();
   const { squadra, skin: skinList } = cfg;
   const ruoli = new Set(squadra.map((r) => r.id));
@@ -75,7 +111,8 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
 
   const files = new Map<string, [string, Buffer]>([
     ['/', ['text/html; charset=utf-8', readFileSync(path(ROOT, 'dist', 'index.html'))]],
-    ['/client.js', ['text/javascript; charset=utf-8', readFileSync(path(ROOT, 'dist', 'client.js'))]],
+    // Con PROVE il gioco ha i comandi delle prove automatiche: mira da sola, rete finta. Mai per giocare.
+    ['/client.js', ['text/javascript; charset=utf-8', readFileSync(path(ROOT, 'dist', process.env.PROVE ? 'client-prove.js' : 'client.js'))]],
     ['/sim.wasm', ['application/wasm', wasm]],
     ['/config.json', ['application/json', Buffer.from(JSON.stringify(cfg))]],
   ]);
@@ -84,19 +121,25 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
   for (const f of ['superfici', 'effetti', 'brinati', 'skin', 'stanze-0', 'stanze-1', 'oggetti', 'ritagli', 'menu-testata', 'menu-brina', 'menu-fine']) files.set(`/${f}.webp`, ['image/webp', readFileSync(path(ROOT, 'dist', `${f}.webp`))]);
   for (const f of ['armi.bin', 'suoni.bin', 'brinati.bin', 'skin.bin', 'stanze.bin']) files.set(`/${f}`, ['application/octet-stream', readFileSync(path(ROOT, 'dist', f))]);
   for (const f of packed) files.get(f)![1] = gzipSync(files.get(f)![1], { level: 6 });
+  // L'impronta del contenuto: chi ha già il file uguale non lo riscarica, dopo un aggiornamento prende subito quello nuovo.
+  const etags = new Map([...files].map(([url, [, body]]) => [url, `"${createHash('sha256').update(body).digest('base64url').slice(0, 22)}"`]));
 
   // Il codice degli amministratori nasce qui e si legge solo nel terminale di chi ospita.
   const codice = Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+  const isCodice = (v: unknown): boolean => typeof v === 'string' && v.toUpperCase().replace(/[^A-Z0-9]/g, '') === codice;
 
   const sendJson = (ws: WebSocket, m: ServerJson) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
 
   let nextRoomId = 0;
-  let pendingRooms = 0;
+  /** Stanze in preparazione: da che indirizzo le hanno chieste. */
+  const pending: string[] = [];
   let joinSeq = 0;
   let rtcSeq = 0;
 
   interface Room {
     id: string;
+    /** Indirizzo di chi l'ha aperta. */
+    da: string;
     nome: string;
     modo: GameMode;
     maxPlayers: number;
@@ -106,6 +149,8 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     seats: (Seat | null)[];
     hostId: number;
     partita: number;
+    /** Indirizzi allontanati dal controllo, e fino a quando. */
+    banned: Map<string, number>;
     announced: boolean;
     autoStart: boolean;
     keepEmpty: boolean;
@@ -120,7 +165,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     enter: (id: number) => void;
     drop: (c: Client, code?: number) => void;
     leave: (c: Client) => void;
-    kick: (c: Client) => void;
+    kick: (c: Client, code?: number) => void;
     vacate: (id: number, keepRoom?: boolean) => void;
     restore: (id: number, seat: Seat) => void;
     tune: (wanted: Record<string, unknown> | null) => void;
@@ -168,14 +213,18 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     }
   }
 
+  /** Dietro un NAT l'indirizzo che il server vede di sé non è raggiungibile: a chi gioca si dà quello pubblico. */
+  const raggiungibile = (s: string) => (udpPubblico ? s.replace(/(candidate:(?:\S+ ){4})\S+/g, `$1${udpPubblico}`) : s);
+
   function openRtc(room: Room, c: Client): void {
     // Una sola porta UDP per tutti: nel firewall si apre quella e basta.
     const pc = new ndc.PeerConnection(`r${room.id}-g${c.id}-${++rtcSeq}`, {
       iceServers: [], enableIceUdpMux: true, portRangeBegin: udpPort, portRangeEnd: udpPort,
+      ...(udpAscolto ? { bindAddress: udpAscolto } : {}),
     });
     c.pc = pc;
-    pc.onLocalDescription((sdp, tipo) => sendJson(c.ws, { t: 'sdp', sdp, tipo }));
-    pc.onLocalCandidate((cand, mid) => sendJson(c.ws, { t: 'ice', c: cand, mid }));
+    pc.onLocalDescription((sdp, tipo) => sendJson(c.ws, { t: 'sdp', sdp: raggiungibile(sdp), tipo }));
+    pc.onLocalCandidate((cand, mid) => sendJson(c.ws, { t: 'ice', c: raggiungibile(cand), mid }));
     const dc = pc.createDataChannel('gioco', { unordered: true, maxRetransmits: 0 });
     dc.onOpen(() => { if (c.pc === pc) c.dc = dc; });
     dc.onClosed(() => { if (c.dc === dc) c.dc = null; });
@@ -190,7 +239,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     try { pc?.close(); } catch { /* già chiuso */ }
   }
 
-  async function createRoom(nome: string, opts: { modo?: GameMode; autoStart?: boolean; keepEmpty?: boolean; id?: string; roomBot?: number; roomProva?: ServerOptions['prova'] } = {}): Promise<Room> {
+  async function createRoom(nome: string, opts: { modo?: GameMode; autoStart?: boolean; keepEmpty?: boolean; id?: string; da?: string; roomBot?: number; roomProva?: ServerOptions['prova'] } = {}): Promise<Room> {
     const id = opts.id ?? String(++nextRoomId);
     const modo = opts.modo ?? 'brinati';
     const maxPlayers = roomCapacity(modo);
@@ -214,6 +263,9 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
     const keepEmpty = opts.keepEmpty ?? false;
     /** In Deathmatch a squadre: true appena la partita ha avuto almeno un giocatore per squadra. */
     let tdmHadBoth = false;
+    const visibili = new Visibili(sim);
+    /** L'ultima volta che si è giocato, o che qualcuno è entrato, uscito o cambiato. */
+    let lastUse = performance.now();
 
     const present = (i: number) => clients[i] !== null || bots[i] !== null;
     const teamOf = (i: number): 0 | 1 => clients[i]?.squadra ?? seats[i]?.squadra ?? ((i & 1) as 0 | 1);
@@ -315,6 +367,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
 
     const room: Room = {
       id,
+      da: opts.da ?? '',
       nome,
       modo,
       maxPlayers,
@@ -324,6 +377,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       seats,
       hostId: -1,
       partita: 0,
+      banned: new Map(),
       announced: false,
       autoStart,
       keepEmpty,
@@ -354,6 +408,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         room.hostId = next ? next.id : -1;
       },
       roster(): void {
+        lastUse = performance.now();
         const giocatori: RosterEntry[] = [];
         for (let i = 0; i < maxPlayers; i++) {
           const c = clients[i];
@@ -424,10 +479,10 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         room.pickHost();
         if (rooms.has(id)) room.roster();
       },
-      kick(c: Client): void {
+      kick(c: Client, code = KICKED): void {
         if (clients[c.id] !== c) return;
         closeRtc(c);
-        c.ws.close(KICKED);
+        c.ws.close(code);
         clients[c.id] = null;
         room.vacate(c.id);
         room.pickHost();
@@ -493,6 +548,13 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         for (const c of only ? [only] : clients) if (c) sendJson(c.ws, payload);
       },
       watch(now: number): void {
+        const phase = sim.match[M.phase];
+        if (phase !== PHASE.IDLE && phase !== PHASE.OVER) lastUse = now;
+        else if (!keepEmpty && now - lastUse > ferma) {
+          for (const c of clients) if (c) { clients[c.id] = null; closeRtc(c); c.ws.close(EXPIRED); }
+          rooms.delete(id);
+          return;
+        }
         for (const c of clients) if (c) {
           c.msgs = 0;
           if (now - c.heard > SILENCE_MS) room.drop(c);
@@ -512,15 +574,33 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         for (const c of clients) {
           if (!c) continue;
           // Un comando per tick, anche se il tick è vuoto: quelli in ritardo restano dovuti, o la coda non si smaltirebbe più.
-          c.budget = Math.min(c.budget + 1, QUEUE);
+          // Il credito in più, dato quando è il server a fermarsi, scade in pochi secondi.
+          c.budget = dmLike && c.budget > CATCH_UP ? c.budget - 0.25 : Math.min(c.budget + 1, dmLike ? CATCH_UP : QUEUE);
+          // Finito il credito, i più vecchi si buttano: restando in coda sarebbero ritardo per sempre.
+          if (dmLike && c.budget <= 1 && c.len > 3) { c.head = (c.head + c.len - 3) % QUEUE; c.len = 3; }
           let todo = c.len > 3 ? 2 : 1; // recupera piano se la coda si allunga
           while (todo-- > 0 && c.len > 0 && c.budget >= 1) {
             sim.command(c.id, c.buttons[c.head]!, c.yaws[c.head]!, c.pitches[c.head]!, c.views[c.head]!);
-            c.ack = c.seqs[c.head]!;
+            const seq = c.ack = c.seqs[c.head]!, yaw = c.yaws[c.head]!, pitch = c.pitches[c.head]!, own = c.id * PLAYER_WORDS, shots = sim.playersU[own + P.shots]!, evs = sim.eventN[0]!;
             c.head = (c.head + 1) % QUEUE;
             c.len--;
             c.budget--;
             sim.x.step_player(c.id);
+            if (dmRec) {
+              let rinculo = 0, hit = false;
+              if (sim.playersU[own + P.shots]! > shots) {
+                const slot = sim.playersU[own + P.slot]!, w = sim.weaponCfg(sim.playersU[own + P.weapon + slot]!, sim.playersU[own + P.upgraded + slot]! ? 1 : 0);
+                rinculo = (w?.rinculo ?? 0) * (1 - 0.3 * sim.players[own + P.aim]!) * (1 - 0.28 * sim.players[own + P.crouch]!); // come `onMyShot` nel client
+                for (let k = evs; k < sim.eventN[0]!; k++) if (sim.events[k * EVENT_WORDS] === EV.HIT && sim.events[k * EVENT_WORDS + 1] === c.id) hit = true;
+              }
+              const bara = c.controllo.next(seq, yaw, pitch, rinculo, hit);
+              if (bara) {
+                console.warn(`Controllo: ${c.nome} allontanato da «${nome}» (${bara === 'rinculo' ? 'spara senza rinculo' : 'la mira salta da sola sugli avversari'}).`);
+                room.banned.set(c.da, performance.now() + BAN_MS);
+                room.kick(c, CHEAT);
+                break;
+              }
+            }
             if (dmRec && sim.shotN[0]! > 0) {
               const sn = Math.min(9, sim.shotN[0]!), pts: number[] = [];
               for (let k = 0; k < sn; k++) {
@@ -554,6 +634,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
               }
               kcEvents.push(item);
             }
+            if (ek === EV.RESPAWN) sim.eventsF.fill(0, w + 3, w + 6); // dove rinasce lo sa solo lui, dallo snapshot
             if (ek === EV.DEAD) {
               const killer = eb & 0xff, source = (eb >>> 8) & 0xff, head = ((eb >>> 16) & 1) !== 0;
               if (killer < MAX_PLAYERS && killer !== ea) {
@@ -581,8 +662,13 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const events = writeEvents(sim);
         sim.eventN[0] = 0;
         if (events) for (const c of clients) if (c && c.ws.readyState === c.ws.OPEN) c.ws.send(events);
-        if (sim.match[M.tick]! % SNAP_EVERY === 0) {
-          for (const c of clients) if (c) sendFast(c, c.out.subarray(0, writeSnap(c.outView, c.out, sim, c.id, c.ack, present)));
+        const now = sim.match[M.tick]!, pvp = dmLike && sim.match[M.phase] === PHASE.WAVE;
+        if (pvp) visibili.update(now, present);
+        if (now % SNAP_EVERY === 0) {
+          for (const c of clients) if (c) {
+            const hidden = pvp ? (i: number) => (modo !== 'team_deathmatch' || teamOf(i) !== c.squadra) && visibili.hidden(c.id, i, now) : undefined;
+            sendFast(c, c.out.subarray(0, writeSnap(c.outView, c.out, sim, c.id, c.ack, present, hidden)));
+          }
         }
         const t2 = performance.now();
         return { botMs: spentByBots, simMs: t1 - t0 - spentByBots, netMs: t2 - t1 };
@@ -611,21 +697,24 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(listRooms()));
       return;
     }
-    if (url === '/stato') {
+    // Dice dove sono i giocatori: solo per chi ha il codice, agli altri sembra che non esista.
+    if (url === '/stato' && isCodice(req.headers.authorization?.replace(/^Bearer /i, ''))) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(stats()));
       return;
     }
     const file = req.method === 'GET' ? files.get(url) : undefined;
     if (!file) { res.writeHead(404).end(); return; }
-    res.writeHead(200, {
-      'content-type': file[0],
-      'content-length': file[1].length,
+    const etag = etags.get(url)!;
+    // `includes`: un proxy può aggiungere il prefisso W/ o mandare un elenco.
+    const same = req.headers['if-none-match']?.includes(etag) ?? false;
+    res.writeHead(same ? 304 : 200, {
+      ...(same ? {} : { 'content-type': file[0], 'content-length': file[1].length, ...(packed.has(url) ? { 'content-encoding': 'gzip' } : {}) }),
       'cache-control': 'no-cache',
-      ...(packed.has(url) ? { 'content-encoding': 'gzip' } : {}),
+      etag,
       'x-content-type-options': 'nosniff',
       'content-security-policy':
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'",
-    }).end(file[1]);
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'",
+    }).end(same ? undefined : file[1]);
   });
 
   // Solo la nostra pagina può aprire il canale: un sito qualunque aperto nel browser no.
@@ -636,14 +725,15 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
   };
   const wss = new WebSocketServer({ server: http, maxPayload: 16 * 1024, verifyClient: ({ req }: { req: IncomingMessage }) => sameOrigin(req) });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    const da = indirizzo(req);
     let me: Client | null = null;
     let myRoom: Room | null = null;
     let joining = false;
     const hello = setTimeout(() => { if (!me && !joining) ws.close(); }, 10_000);
     ws.on('error', () => ws.terminate());
     ws.on('pong', () => { if (me) me.heard = performance.now(); });
-    ws.on('message', async (data, isBinary) => {
+    const onMessage = async (data: unknown, isBinary: boolean): Promise<void> => {
       if (me && myRoom && myRoom.clients[me.id] !== me) return; // posto già passato ad altri
       const buf = data as Buffer;
       if (isBinary) { if (me) onBinary(me, buf); return; }
@@ -656,19 +746,21 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         joining = true;
         let room: Room | undefined;
         let created = false;
-        const rawNome = String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16);
+        const rawNome = testo(m.nome, 16);
         try {
           if (m.crea === true) {
-            if (rooms.size + pendingRooms >= MAX_ROOMS) { sendJson(ws, { t: 'troppe-stanze' }); ws.close(); return; }
-            pendingRooms++;
+            const tue = [...rooms.values()].filter((r) => r.da === da).length + pending.filter((p) => p === da).length;
+            if (tue >= perIndirizzo) { sendJson(ws, { t: 'troppe-stanze', tue }); ws.close(); return; }
+            if (rooms.size + pending.length >= MAX_ROOMS) { sendJson(ws, { t: 'troppe-stanze' }); ws.close(); return; }
+            pending.push(da);
             const roomNum = ++nextRoomId;
-            const cleanRoom = String(m.nomeStanza ?? '').replace(/\p{C}/gu, '').trim().slice(0, 24);
+            const cleanRoom = testo(m.nomeStanza, 24);
             const roomName = cleanRoom || (rawNome ? `Stanza di ${rawNome}` : `Stanza ${roomNum}`);
             try {
-              room = await createRoom(roomName, { id: String(roomNum), modo: asMode(m.modo) });
+              room = await createRoom(roomName, { id: String(roomNum), modo: asMode(m.modo), da });
               created = true;
             } finally {
-              pendingRooms--;
+              pending.splice(pending.indexOf(da), 1);
             }
             if (ws.readyState !== ws.OPEN) return;
           } else if (typeof m.stanza === 'string' && m.stanza.length > 0) {
@@ -680,6 +772,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         if (ws.readyState !== ws.OPEN) return;
         if (!room) { sendJson(ws, { t: 'stanza-mancante' }); ws.close(); return; }
         if (created) rooms.set(room.id, room);
+        if ((room.banned.get(da) ?? 0) > performance.now()) { ws.close(CHEAT); return; }
 
         const mia = typeof m.chiave === 'string' && m.chiave.length === 32 ? m.chiave : '';
         // Il vecchio collegamento può sembrare ancora vivo: chi ha la chiave lo sostituisce.
@@ -700,7 +793,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
         const out = new Uint8Array(SNAP_MAX);
         myRoom = room;
         const joined: Client = {
-          id, nome, ruolo, skin, squadra: team, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'),
+          id, da, controllo: new Controllo(), nome, ruolo, skin, squadra: team, ws, pc: null, dc: null, chiave: seat?.chiave ?? randomBytes(16).toString('hex'),
           joinedAt: ++joinSeq, heard: performance.now(),
           seqs: new Uint32Array(QUEUE), buttons: new Uint16Array(QUEUE), yaws: new Uint16Array(QUEUE), pitches: new Int16Array(QUEUE), views: new Uint32Array(QUEUE),
           head: 0, len: 0, admin: false, lastQueued: 0, ack: 0, budget: BURST, msgs: 0, out, outView: new DataView(out.buffer),
@@ -723,7 +816,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       } else if (me?.pc && m.t === 'ice' && typeof m.c === 'string' && typeof m.mid === 'string') {
         try { me.pc.addRemoteCandidate(m.c, m.mid); } catch { /* candidato inutilizzabile: ne arrivano altri */ }
       } else if (me && myRoom && m.t === 'profilo' && myRoom.sim.match[M.phase] === PHASE.IDLE) {
-        const nextName = String(m.nome ?? '').replace(/\p{C}/gu, '').trim().slice(0, 16) || `Collega ${me.id + 1}`;
+        const nextName = testo(m.nome, 16) || `Collega ${me.id + 1}`;
         const nextRole = ruoli.has(m.ruolo) ? m.ruolo : me.ruolo;
         const nextSkin = m.skin && skinIds.has(m.skin) ? m.skin : me.skin;
         let nextTeam = me.squadra;
@@ -750,7 +843,7 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       } else if (me && m.t === 'senza-rtc') {
         closeRtc(me);
       } else if (me && m.t === 'admin') {
-        me.admin = String(m.codice).toUpperCase().replace(/[^A-Z0-9]/g, '') === codice;
+        me.admin = isCodice(m.codice);
         sendJson(ws, { t: 'admin', ok: me.admin });
       } else if (me?.admin && myRoom && m.t === 'riavvia' && myRoom.sim.match[M.phase] !== PHASE.IDLE) {
         myRoom.begin(true);
@@ -760,6 +853,10 @@ export async function startServer({ port, udpPort, bot = 0, prova, posto = SEAT_
       } else if (me?.admin && myRoom && m.t === 'valori' && (m.valori === null || typeof m.valori === 'object')) {
         myRoom.tune(m.valori);
       }
+    };
+    // Un errore nel gestire un messaggio chiude solo chi l'ha mandato: senza questo si spegnerebbe il server, per tutti.
+    ws.on('message', (data, isBinary) => {
+      onMessage(data, isBinary).catch((e) => { console.error('Messaggio non gestito, collegamento chiuso:', e); ws.terminate(); });
     });
     ws.on('close', () => {
       clearTimeout(hello);

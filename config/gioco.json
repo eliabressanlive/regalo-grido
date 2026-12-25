@@ -58,10 +58,10 @@
   },
   "economia": {
     "iniziale": 400,
-    "colpo": 8,
+    "colpo": 5,
     "uccisione": 50,
-    "precisione": 90,
-    "pannello": 8,
+    "precisione": 80,
+    "pannello": 10,
     "pannelloMassimo": 80,
     "tempoPannello": 0.7
   },

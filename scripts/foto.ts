@@ -266,7 +266,6 @@ try {
     await sleep(300);
     await shot('azione');
     const prompt = await page.js('document.querySelector("#azione").hidden ? null : document.querySelector("#azione-testo").textContent');
-    console.log('suggerimento alla rastrelliera:', prompt);
     if (!prompt) process.exitCode = 1;
     // Si aspetta la sconfitta senza difendersi.
     for (let i = 0; i < 150 && (await page.js('prova.stato().hp')) === 100; i++) await sleep(300);

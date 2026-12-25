@@ -138,6 +138,7 @@ interface Exports {
   walkable(x: number, z: number, floor: number): number;
   /** Quote dei piedi, non degli occhi. */
   sight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
+  could_see(a: number, b: number): number;
   open_everything(): void;
   sync_site(gates: number, gift: number): void;
   open_zones(zones: number, lit: number): void;

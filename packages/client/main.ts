@@ -1,7 +1,7 @@
 import { BTN, DROP, EV, EYE, EYE_CROUCH, EYE_DOWN, EYE_SLIDE, LIFE, MAX_ENEMIES, MAX_GRENADES, MAX_PLAYERS, MAX_WEAPON_DROPS, P, PANELS, PHASE, PLAYER_WORDS, REFUSED, replayHash, S, SAME_FLOOR, Sim, ST, TAU, TEAM_COLORS, TEAM_MAX, TEAM_NAMES, TEAM_SHORT, TICK_HZ, TORCH, USE, USE_RANGE, WD, WEAPON_DROP_WORDS, type Config } from '../sim/sim.ts';
 import { energia } from '../sim/energia.ts';
 import { FLOOR_H } from '../sim/mappa.ts';
-import { asMode, CMD_BYTES, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MODE_ID, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
+import { asMode, CHEAT, CMD_BYTES, EXPIRED, INPUT_HEAD, INPUT_REPEAT, isDmMode, KICKED, MATE, MODE_ID, MOVED, MSG, PLAYER_BYTES, readEvents, roomCapacity, SnapRing, type GameMode, type KillcamClip, type RoomInfo, type RosterEntry, type Summary } from '../proto/proto.ts';
 import { Hands } from './arma.ts';
 import { Sound } from './audio.ts';
 import {
@@ -20,6 +20,9 @@ import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
 import { BADGE_COLORS, BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
+
+/** Lo decide scripts/pagina.ts: vero solo in client-prove.js, quello delle prove automatiche. */
+declare const PROVE: boolean;
 
 const STEP = 1000 / TICK_HZ;
 /** Nemici e compagni mostrati con 4 tick (66 ms) di ritardo, tra due posizioni note. */
@@ -379,7 +382,7 @@ if (params.has('ruolo') && config.squadra.some((s) => s.id === params.get('ruolo
 syncRoleColor();
 
 /** Rete peggiore del vero, per le prove: ?ritardo=80&jitter=10&perdita=3 (ms, ms, %). */
-const bad = params.has('ritardo') || params.has('perdita')
+const bad = PROVE && (params.has('ritardo') || params.has('perdita'))
   ? { ritardo: Number(params.get('ritardo') ?? 0), jitter: Number(params.get('jitter') ?? 0), perdita: Number(params.get('perdita') ?? 0) / 100 } : null;
 /** Resta nella scheda: ricaricando la pagina si ritrova il proprio posto nella stessa stanza. */
 const SEAT = 'regalo-grido-posto';
@@ -588,7 +591,7 @@ function openOngoingRoom(r: RoomInfo): void {
   $('attesa-nota').textContent = r.fase === 'fine'
     ? 'La partita è appena terminata. Scegli nome, reparto e personaggio per unirti alla prossima.'
     : tdm
-      ? 'Scegli la tua squadra (pre-selezionata quella con meno giocatori), nome e personaggio per entrare subito.'
+      ? 'Scegli la tua squadra'
       : dm
         ? r.modo === 'gun_game'
           ? 'Il Gioco delle armi è già avviato. Scegli nome, reparto e personaggio per entrare subito dalla prima arma.'
@@ -695,7 +698,7 @@ function renderWaitingRoom(): void {
   $('attesa-kicker').textContent = `Sala d'attesa · ${modeLabel(roomMode)}`;
   $('attesa-nome').textContent = roomName;
   $('attesa-conteggio').textContent = `${lastRoster.length} / ${cap}`;
-  $('attesa-lista-etichetta').textContent = tdm ? 'Squadre (scegli la tua)' : dm ? 'Giocatori' : 'Squadra';
+  $('attesa-lista-etichetta').textContent = tdm ? 'Squadra' : dm ? 'Giocatori' : 'Squadra';
   $('squadra-stato').textContent = 'In attesa';
   $('tdm-scelta').hidden = !tdm;
   const makeRow = (g: RosterEntry) => {
@@ -745,8 +748,8 @@ function renderWaitingRoom(): void {
   $('entra-partita').hidden = true;
   const hostEntry = lastRoster.find((g) => g.id === roomHost);
   $('attesa-nota').textContent = isHost
-    ? (tdm ? 'Sei l\'host: puoi avviare quando vuoi. Ogni giocatore sceglie liberamente la propria squadra.' : 'Sei l\'host della stanza. Avvia la partita quando siete pronti.')
-    : hostEntry ? `In attesa che ${hostEntry.nome} avvii la partita…` : 'In attesa dell\'avvio della partita…';
+    ? (tdm ? '' : '')
+    : hostEntry ? `In attesa di ${hostEntry.nome}…` : 'In attesa dell\'avvio della partita…';
 }
 
 function start(id: number, look?: number): void {
@@ -889,7 +892,7 @@ function showConnectError(msg: string): void {
 interface ConnectProfile { nome: string; ruolo: string; skin: string; chiave?: string; squadra?: 0 | 1 }
 function connect(target: ConnectTarget, profile: ConnectProfile): void {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
-  const n = net = new Net(`ws://${location.host}`, bad);
+  const n = net = new Net(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`, bad);
   n.onJson = (m) => {
     if (net !== n) return;
     if (m.t === 'benvenuto') {
@@ -998,19 +1001,21 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
     } else if (m.t === 'troppe-stanze') {
       n.onClose = () => {};
       net = null;
-      showConnectError('Troppe stanze aperte al momento.');
+      showConnectError(m.tue ? `Dalla tua rete ci sono già ${m.tue} stanze aperte: entra in una di quelle o aspetta che si chiuda.` : 'Troppe stanze aperte al momento.');
     }
   };
   n.onBinary = (v) => { if (net === n) onBinary(v); };
   n.onClose = (code) => {
     if (net !== n) return;
     net = null;
+    if (code === EXPIRED) { leaveRoom('La stanza era ferma da troppo tempo ed è stata chiusa.', roomMode); return; }
+    if (code === CHEAT) { leaveRoom('Allontanato dalla stanza: il gioco ha rilevato comandi non regolari. Potrai rientrarci tra 10 minuti.', roomMode); return; }
     if (inAttesa) { leaveRoom('Collegamento perso con la sala d\'attesa.', roomMode); return; }
     if (me < 0) { showConnectError('Il server non risponde.'); return; }
     lostAt ||= performance.now();
     $('console').hidden = true;
     buttons = 0;
-    hud.text('perso', code === MOVED ? 'Stai giocando in un\'altra scheda: questa si ferma qui.' : code === KICKED ? 'Un amministratore ti ha tolto dalla partita. Per rientrare ricarica la pagina.' : 'Collegamento perso. Provo a rientrare…');
+    hud.text('perso', code === MOVED ? 'Stai giocando in un\'altra scheda: questa si ferma.' : code === KICKED ? 'Un amministratore ti ha tolto dalla partita. Per rientrare ricarica la pagina.' : 'Collegamento perso. Provo a rientrare…');
     hud.show('perso', true);
     if (code === KICKED) { seat = null; sessionStorage.removeItem(SEAT); }
     if (code === MOVED || code === KICKED) { music.stop(); document.exitPointerLock(); return; }
@@ -1366,7 +1371,7 @@ const eyeOffset = (alive: number, crouch: number, slideT: number) =>
 
 function stepLocal(): void {
   seq++;
-  if (auto) { yaw += auto.spin; if (auto.mira) takeAim(); }
+  if (PROVE && auto) { yaw += auto.spin; if (auto.mira) takeAim(); }
   if (opt.aimToggle && aimToggled && (
     pu[base + P.alive] !== LIFE.UP ||
     pf[base + P.reload]! > 0 ||
@@ -1377,7 +1382,7 @@ function stepLocal(): void {
   )) aimToggled = false;
   if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0)) crouchToggled = false;
   const h = seq % HIST;
-  histB[h] = auto ? auto.buttons : resolveButtons(buttons | padButtons, tapped, opt.aimToggle, aimToggled, opt.crouchToggle, crouchToggled);
+  histB[h] = PROVE && auto ? auto.buttons : resolveButtons(buttons | padButtons, tapped, opt.aimToggle, aimToggled, opt.crouchToggle, crouchToggled);
   tapped = 0;
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
@@ -2840,10 +2845,10 @@ function panel(): string {
 if (visita) hud.show('fiato', false);
 requestAnimationFrame(frame);
 
-// ---- Appigli per le prove automatiche ----
+// ---- Appigli per le prove automatiche: nel gioco vero non ci sono (vedi scripts/pagina.ts) ----
 
 const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
-Object.assign(window, {
+if (PROVE) Object.assign(window, {
   prova: {
     ambiente: () => {
       const gl = view.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');

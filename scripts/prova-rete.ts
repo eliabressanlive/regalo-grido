@@ -1,4 +1,5 @@
 // Prova di rete senza browser: due client veri, uno su WebRTC e uno su WebSocket, più uno che bara.
+import { createSocket, type Socket } from 'node:dgram';
 import { constants, setPriority } from 'node:os';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,16 +33,19 @@ class Bot {
   biggest = 0;
   snaps = 0;
   viaRtc = 0;
+  /** Indirizzi che il server propone per il WebRTC. */
+  proposti = new Set<string>();
   checked = 0;
   mismatches = 0;
   seen = new Set<number>();
   last = { x: 0, z: 0 };
   readonly rtc: boolean;
-  constructor(rtc: boolean) { this.rtc = rtc; }
+  readonly port: number;
+  constructor(rtc: boolean, port = PORT) { this.rtc = rtc; this.port = port; }
 
   async open(roomOpts: { crea: true } | { stanza: string }): Promise<this> {
     this.sim = await Sim.load(wasm, cfg);
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
+    this.ws = new WebSocket(`ws://127.0.0.1:${this.port}`);
     await new Promise<void>((ok, ko) => {
       this.ws.on('error', ko);
       this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'ciao', nome: this.rtc ? 'Rtc' : 'Ws', ruolo: 'it', rtc: this.rtc, ...roomOpts })));
@@ -49,6 +53,7 @@ class Bot {
         if (bin) { this.snap(d as Buffer, false); return; }
         const m = JSON.parse(String(d)) as ServerJson;
         if (m.t === 'benvenuto') { this.id = m.id; this.stanza = m.stanza; this.sim.x.join(m.id); ok(); }
+        if (m.t === 'sdp' || m.t === 'ice') for (const [, ip] of (m.t === 'sdp' ? m.sdp : m.c).matchAll(/candidate:(?:\S+ ){4}(\S+)/g)) this.proposti.add(ip!);
         if (m.t === 'sdp') {
           this.pc = new ndc.PeerConnection('bot', { iceServers: [] });
           this.pc.onLocalDescription((sdp, tipo) => this.ws.send(JSON.stringify({ t: 'sdp', sdp, tipo })));
@@ -103,6 +108,43 @@ class Bot {
   close(): void { this.pc?.close(); this.ws.close(); }
 }
 
+/** Come su Fly.io: il server ascolta su un indirizzo interno e da fuori si arriva solo a quello pubblico, che inoltra sulla stessa porta. */
+async function dietroNat(): Promise<void> {
+  const porta = PORT + 3, interno = '127.0.0.1', pubblico = '127.0.0.2';
+  const fuori = createSocket('udp4'), dentro = new Map<number, Socket>();
+  let inoltrati = 0;
+  fuori.on('message', (b, da) => {
+    let s = dentro.get(da.port);
+    if (!s) {
+      s = createSocket('udp4').on('message', (r) => fuori.send(r, da.port, da.address)).on('error', () => {});
+      dentro.set(da.port, s);
+    }
+    inoltrati++;
+    s.send(b, porta, interno);
+  });
+  await new Promise<void>((ok) => fuori.bind(porta, pubblico, ok));
+  const nat = await startServer({ port: PORT + 2, udpPort: porta, udpAscolto: interno, udpPubblico: pubblico });
+  const x = new Bot(true, PORT + 2);
+  try {
+    await x.open({ crea: true });
+    x.ws.send(JSON.stringify({ t: 'avvia' }));
+    for (let i = 0; i < 100 && !x.dc; i++) await sleep(50);
+    assert.deepEqual([...x.proposti], [pubblico], 'dietro un NAT si propone solo l\'indirizzo pubblico');
+    assert.ok(x.dc, 'dietro un NAT il WebRTC non si è aperto entro 5 s');
+    const prima = inoltrati;
+    for (let k = 0; k < 60; k++) { x.command(BTN.FWD, 0); await sleep(1000 / TICK_HZ); }
+    await sleep(300);
+    console.log('dietro un NAT:', { proposti: [...x.proposti], viaRtc: x.viaRtc, inoltrati: inoltrati - prima, diversi: x.mismatches });
+    assert.ok(x.viaRtc > 20 && inoltrati - prima > 40, 'dietro un NAT si gioca attraverso l\'indirizzo pubblico');
+    assert.equal(x.mismatches, 0);
+  } finally {
+    x.close();
+    nat.close();
+    fuori.close();
+    for (const s of dentro.values()) s.close();
+  }
+}
+
 const server = await startServer({ port: PORT, udpPort: UDP });
 let failed = false;
 try {
@@ -112,6 +154,32 @@ try {
 
   const a = await new Bot(true).open({ crea: true });
   const [b, cheat] = await Promise.all([new Bot(false).open({ stanza: a.stanza }), new Bot(false).open({ stanza: a.stanza })]);
+
+  // Campi del tipo sbagliato, da chi è già dentro e da chi entra adesso: un oggetto così non si può nemmeno trasformare in testo.
+  const strano = { toString: 1, valueOf: 1 };
+  for (const m of [{ t: 'profilo', nome: strano, ruolo: strano, skin: strano }, { t: 'admin', codice: strano }]) b.ws.send(JSON.stringify(m));
+  for (const m of [{ nome: strano, crea: true, nomeStanza: strano, modo: strano }, { nome: strano, stanza: strano, chiave: strano }]) {
+    const x = new WebSocket(`ws://127.0.0.1:${PORT}`);
+    await new Promise((r) => x.on('open', r));
+    x.send(JSON.stringify({ t: 'ciao', ruolo: strano, skin: strano, rtc: false, ...m }));
+    const answer = JSON.parse(String(await new Promise((r) => x.once('message', r)))) as ServerJson;
+    assert.equal(answer.t, 'crea' in m ? 'valori' : 'stanza-mancante', 'un campo del tipo sbagliato vale come vuoto');
+    x.close();
+  }
+  assert.equal(server.stanze().find((r) => r.id === a.stanza)?.giocatori, 3, 'un messaggio malformato non deve far cadere nessuno');
+
+  // Chi ha già un file non lo riscarica, e lo stato del server lo legge solo chi ha il codice.
+  const get = (path: string, headers = {}) => fetch(`http://127.0.0.1:${PORT}${path}`, { headers });
+  for (const path of ['/', '/client.js', '/stanze.bin', '/stanze-0.webp']) {
+    const first = await get(path), etag = first.headers.get('etag') ?? '';
+    assert.ok(first.status === 200 && etag && (await first.arrayBuffer()).byteLength > 0, `${path}: manca l'impronta`);
+    for (const known of [etag, `W/${etag}`]) assert.equal((await get(path, { 'if-none-match': known })).status, 304, `${path}: già scaricato, non va rimandato`);
+    assert.equal((await get(path, { 'if-none-match': '"vecchio"' })).status, 200, `${path}: cambiato, va rimandato`);
+  }
+  assert.equal((await get('/stato')).status, 404, 'senza codice lo stato non si legge');
+  assert.equal((await get('/stato', { authorization: 'Bearer AAAAAAAA' })).status, 404, 'con un codice sbagliato lo stato non si legge');
+  assert.equal((await get('/stato', { authorization: `Bearer ${server.codice}` })).status, 200, 'con il codice lo stato si legge');
+
   a.ws.send(JSON.stringify({ t: 'avvia' }));
   for (let i = 0; i < 60 && !a.dc; i++) await sleep(50);
   assert.ok(a.dc, 'WebRTC non si è aperto entro 3 s');
@@ -169,6 +237,7 @@ try {
   assert.equal(a.mismatches + b.mismatches, 0, 'un blocco del server non deve far perdere comandi');
   assert.ok(Math.max(...queued) <= 3, 'dopo un blocco la coda deve smaltirsi');
   for (const x of [a, b, cheat]) x.close();
+  await dietroNat();
   console.log('PROVA DI RETE SUPERATA');
 } catch (e) {
   failed = true;

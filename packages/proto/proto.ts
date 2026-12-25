@@ -49,6 +49,10 @@ export interface RoomInfo {
 export const MOVED = 4001;
 /** Chiusura del WebSocket: cacciato da un amministratore. */
 export const KICKED = 4002;
+/** Chiusura del WebSocket: la stanza era ferma da troppo tempo e non esiste più. */
+export const EXPIRED = 4003;
+/** Chiusura del WebSocket: allontanato dal controllo automatico, e per un po' non rientra in questa stanza. */
+export const CHEAT = 4004;
 /** Condizione di un compagno nello snapshot. `CROUCH | RUN` indica scivolata. */
 export const MATE = { HERE: 1, AIM: 2, RUN: 4, RELOAD: 8, DOWN: 16, HELPING: 32, TEAM_B: 64, CROUCH: 128 } as const;
 
@@ -106,7 +110,8 @@ export type ServerJson =
   | { t: 'squadra'; giocatori: RosterEntry[]; host: number }
   | { t: 'pieno' }
   | { t: 'stanza-mancante' }
-  | { t: 'troppe-stanze' }
+  /** `tue`: il limite raggiunto è quello di stanze aperte dallo stesso indirizzo, e quante sono. */
+  | { t: 'troppe-stanze'; tue?: number }
   | ({ t: 'fine' } & Summary)
   /** Comincia una partita; `riavvio`: l'ha voluto un amministratore; `motivo`: prima volta con entrambe le squadre in campo. */
   | { t: 'via'; riavvio?: boolean; motivo?: 'squadre' }
@@ -189,8 +194,8 @@ function readSite(v: DataView, o: number, sim: Sim): number {
   return o;
 }
 
-/** Scrive lo snapshot per un giocatore. Restituisce i byte usati. */
-export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, ack: number, present: (i: number) => boolean): number {
+/** Scrive lo snapshot per un giocatore. Restituisce i byte usati. `hidden`: di chi si mandano solo squadra e punti, come se fosse fuori. */
+export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, ack: number, present: (i: number) => boolean, hidden?: (i: number) => boolean): number {
   const m = sim.match;
   v.setUint8(0, MSG.SNAP);
   v.setUint32(1, m[M.tick]!, true);
@@ -209,6 +214,14 @@ export function writeSnap(v: DataView, bytes: Uint8Array, sim: Sim, me: number, 
     if (i === me || !present(i)) continue;
     const b = i * PLAYER_WORDS, f = sim.players, u = sim.playersU, slot = u[b + P.slot]!;
     v.setUint8(o, i);
+    if (hidden?.(i)) {
+      bytes.fill(0, o + 1, o + OTHER_BYTES);
+      v.setUint8(o + 8, u[b + P.team]! ? MATE.TEAM_B : 0);
+      v.setUint16(o + 15, Math.min(65535, u[b + P.score]!), true);
+      o += OTHER_BYTES;
+      n++;
+      continue;
+    }
     v.setUint16(o + 1, q(f[b + P.x]!), true);
     v.setUint16(o + 3, q(f[b + P.z]!), true);
     v.setUint16(o + 5, u[b + P.yaw]!, true);
