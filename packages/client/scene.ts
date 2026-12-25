@@ -1086,7 +1086,7 @@ export class View {
     let open = false;
     for (let i = 0; i < map.rooms.length; i++) {
       const on = this.#seen[i] === 1, solid = this.#rooms[i], leaf = this.#cuts[i];
-      if (on && map.rooms[i]!.tall) open = true;
+      if (on && map.rooms[i]!.tall && !map.rooms[i]!.pareti) open = true; // una stanza chiusa ha il suo tetto
       if (solid) solid.visible = on;
       if (leaf) leaf.visible = on;
       if (!on || !solid) continue; // i vuoti stanno tutti nel tetto

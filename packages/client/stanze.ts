@@ -109,8 +109,9 @@ void main() {
   fK = vec4(kind.xy, kind.w, uPow[int(kind.w + .5) > ${rooms - 1} ? room : int(kind.w + .5)]);
   #ifndef RITAGLIO
   vR = vec3(0.);
-  if (kind.y > 7.5) { // sotto un solaio arriva solo la luce della stanza; sotto il tetto quella di tutte le stanze aperte, più debole da lontano e verso il colmo
-    if (fE.z < .5) vR = fLC.rgb * fL.w * .5;
+  if (kind.y > 7.5 && kind.y < 9.5) { // sotto un solaio, o sotto il tetto di una stanza chiusa, arriva solo la luce della stanza; altrove quella di tutte le stanze aperte, più debole da lontano e verso il colmo
+    float up = vP.y - fL.y;
+    if (fE.z < .5) vR = fLC.rgb * fL.w * (vP.y < 4. ? .5 : 1. / (1. + up * up * .07));
     else for (int i = 0; i < ${rooms - 1}; i++) {
       vec4 e = texelFetch(tRoom, ivec2(5, i), 0); if (e.z < .5) continue;
       vec4 b = texelFetch(tRoom, ivec2(4, i), 0), l = texelFetch(tRoom, ivec2(0, i), 0); vec2 d = max(max(b.xy - vP.xz, vP.xz - b.zw), 0.); float h = vP.y - l.y;
@@ -245,8 +246,10 @@ vec3 tubeAt(vec3 p) { return fL.xyz + vec3(clamp(p.x - fL.x, -fLC.w, fLC.w), 0.,
 // Le campane pendono a passo regolare, come le mette scripts/struttura.ts: distanza in pianta dalla più vicina.
 vec2 bellGap(vec2 at, vec4 b) { vec2 c = (b.zw - b.xy) / max(floor((b.zw - b.xy) / 4.3 + .5), 1.); return (fract((at - b.xy) / c) - .5) * c; }
 // La stanza vista di riflesso: vetrate con le lastre e la fascia satinata alle pareti, campane in alto.
+// Quota delle campane di una stanza alta. Le stanze chiuse portano anche un segno di come sono le pareti: 100 intonaco, 200 legno.
+float bells(float z) { return mod(abs(z), 100.); }
 vec3 env(vec3 p, vec3 r, float rough) {
-  vec3 lo = vec3(fB.x, fE.x, fB.y), hi = vec3(fB.z, abs(fE.z) > .5 ? max(abs(fE.z) + .2, p.y + .1) : fE.y, fB.w), s = vec3(r.x < 0. ? -1. : 1., r.y < 0. ? -1. : 1., r.z < 0. ? -1. : 1.);
+  vec3 lo = vec3(fB.x, fE.x, fB.y), hi = vec3(fB.z, abs(fE.z) > .5 ? max(bells(fE.z) + .2, p.y + .1) : fE.y, fB.w), s = vec3(r.x < 0. ? -1. : 1., r.y < 0. ? -1. : 1., r.z < 0. ? -1. : 1.);
   vec3 t = (mix(lo, hi, step(0., s)) - p) / (s * max(abs(r), 1e-3));
   float m = max(min(t.x, min(t.y, t.z)), 0.); vec3 h = p + r * m, c, g = fLC.rgb * fL.w;
   vec3 mean = g * .13 + vec3(.012, .02, .032);
@@ -255,7 +258,8 @@ vec3 env(vec3 p, vec3 r, float rough) {
     c = r.y > 0. ? g * (.045 + 4.6 * exp(-q / (.035 + rough * 1.2)) / (1. + rough * 7.)) + vec3(.008, .010, .012) : g * .06;
   } else {
     float w = t.x < t.z ? h.z : h.x, y = h.y - fE.x, k = min(abs(fract(w / 1.02) - .5) * 1.02, abs(y - 3.));
-    c = (g * .2 + vec3(.02, .032, .044)) * mix(.4, 1., smoothstep(0., .04 + rough * .5, k)) * (.55 + .3 * smoothstep(0., 3., y) + .45 * smoothstep(.8 + rough, .55, abs(y - 1.35)));
+    c = fE.z < -50. ? (g * .2 + vec3(.014, .02, .026)) * (.55 + .5 * smoothstep(0., 3., y)) * (fE.z < -150. ? vec3(1., .7, .46) : vec3(1.))
+      : (g * .2 + vec3(.02, .032, .044)) * mix(.4, 1., smoothstep(0., .04 + rough * .5, k)) * (.55 + .3 * smoothstep(0., 3., y) + .45 * smoothstep(.8 + rough, .55, abs(y - 1.35)));
     vec3 d = h - fA.xyz; c += fAC.rgb * fA.w * .5 / (.5 + dot(d, d));
   }
   return mix(c, mean, clamp(rough * rough * 1.3, 0., 1.));
@@ -281,12 +285,25 @@ void main() {
     vec4 c = texture(tObj, vec3(vU, fK.x));
     base *= c.rgb * c.rgb; rough = max(c.a, .12); metal = smoothstep(.34, .2, c.a) * .7;
   } else if (L < ${SUPS} && kind != 1) {
-    vec4 c = texture(tSup, vec3(vU, fK.x)); vec2 r = texture(tRel, vec3(vU, fK.x)).rg;
+    vec4 c; vec2 r, ux = dFdx(vU), uy = dFdy(vU); vec3 board = vec3(1.), lean = vec3(0.);
+    if (kind == 10) { // tavole in piedi larghe 14,5 cm: ognuna con la sua vena, la sua tinta, un nodo ogni tanto e le giunte dove capita. Tra l'una e l'altra una fuga smussata
+      vec3 along = abs(G.x) > .5 ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
+      float x = dot(p, along) / .145, bay = floor(x), y = p.y / 2.7 + hash(vec2(bay, 3.)), piece = floor(y), w = fwidth(x) * .145, clear = clamp(1.6 - w / .04, 0., 1.);
+      float edge = (.5 - abs(fract(x) - .5)) * .145, joint = (.5 - abs(fract(y) - .5)) * 2.7;
+      vec2 knot = vec2(fract(x) * .145, fract(y) * 2.7) - vec2(.03 + .085 * hash(vec2(bay, piece + 23.)), .4 + 1.9 * hash(vec2(piece + 31., bay)));
+      board = (.76 + .46 * hash(vec2(bay, piece + 11.))) * mix(vec3(1.06, .97, .86), vec3(.97, 1., 1.03), hash(vec2(piece, bay + 5.)));
+      board *= 1. - .55 * step(.55, hash(vec2(bay + 7., piece))) * smoothstep(.018, .004, length(knot * vec2(1., .55)));
+      board *= 1. - .76 * clear * max(1. - smoothstep(.0018, .0085 + w, edge), .8 - .8 * smoothstep(.0008, .003 + w, joint)) - .1 * (1. - clear);
+      board *= mix(1., .55, (1. - smoothstep(0., .6, ly)) * (.3 + .7 * noise(vec2(bay * 1.7, ly * 3.)))); // il piede ha preso acqua
+      lean = along * (fract(x) < .5 ? -.6 : .6) * smoothstep(.0095 + w, .004, edge) * clear;
+      vec2 at = vU + vec2(hash(vec2(bay, piece + 2.)), hash(vec2(piece + 17., bay))) * 3.;
+      c = textureGrad(tSup, vec3(at, fK.x), ux, uy); r = textureGrad(tRel, vec3(at, fK.x), ux, uy).rg;
+    } else { c = texture(tSup, vec3(vU, fK.x)); r = texture(tRel, vec3(vU, fK.x)).rg; }
     vec3 t = c.rgb * c.rgb; bool lucido = L == 25 && kind == 7 && p.y < 3.9; // al piano terra il cemento è lucidato a specchio
     if (kind == 0 || kind > 7) { // della vernice restano i graffi, non le tinte; la neve non ha venature
       t = min(t * uGain[L], vec3(3.));
       float y = dot(t, vec3(.3, .55, .15));
-      t = mix(vec3(y), t, L == 21 ? .2 : L == 25 ? .22 : L == 17 || L == 6 ? .3 : kind > 7 ? .4 : .75); t = mix(vec3(1.), t, L == 21 || L == 6 ? .5 : L == 25 ? .6 : L == 17 ? .3 : 1.);
+      t = mix(vec3(y), t, L == 21 ? .2 : L == 25 ? .22 : L == 17 || L == 6 ? .3 : kind == 8 || kind == 9 ? .4 : .75); t = mix(vec3(1.), t, L == 21 || L == 6 ? .5 : L == 25 ? .6 : L == 17 ? .3 : 1.);
     } else if (kind == 7) { // trame troppo marcate: si riportano verso la loro media
       vec3 m = 1. / uGain[L]; float y = dot(m, vec3(.3, .55, .15));
       t = mix(m, t, L == 1 ? .42 : L == 6 ? .6 : L == 9 ? .7 : 1.); if (L == 6) t = mix(vec3(dot(t, vec3(.3, .55, .15))), t, .35);
@@ -301,17 +318,17 @@ void main() {
       float damp = (1. - smoothstep(0., .58, ly)) * (.35 + .45 * noise(vec2(p.x + p.z, ly * 2.2) * 3.1));
       t *= wallVar * mix(vec3(1.), vec3(.58, .54, .50), damp);
     }
-    base *= t;
+    base *= t * board;
     if (kind == 8) { // tra un travetto e l'altro: tavole, e listelli chiari sfalsati da un campo al successivo
       vec2 q = extra > .5 ? p.zx : p.xz; float bay = floor(q.x / ${RAFTER}), s = q.y / .58 + .5 * mod(bay, 2.) + .2 * hash(vec2(bay, 7.)), f = abs(fract(s) - .5) * .58, w = fwidth(q.y) * .7 + .003;
       base = mix(base * (.72 + .5 * hash(vec2(bay, floor(s)))) * (1. - .45 * smoothstep(.08 + w, .03, f)), vec3(.34, .205, .115) * (.55 + .45 * t), smoothstep(.034 + w, .034 - w, f));
     }
     rough = c.a;
-    vec3 dx = dFdx(p), dy = dFdy(p); vec2 ux = dFdx(vU), uy = dFdy(vU);
+    vec3 dx = dFdx(p), dy = dFdy(p);
     vec3 px = cross(dy, n), py = cross(n, dx), tx = px * ux.x + py * uy.x, ty = px * ux.y + py * uy.y;
     vec2 m = (r * 2. - 1.) * (L == 0 || L == 1 || L == 15 || L == 18 ? .7 : 1.1);
-    n = normalize(n + (tx * m.x + ty * m.y) * inversesqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)));
-    if (L == 12) { metal = .75; rough = .3 + rough * .35; } else if (L == 22) { metal = .9; rough = .2 + rough * .45; } else if (L == 23) metal = .25;
+    n = normalize(n + lean + (tx * m.x + ty * m.y) * inversesqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)));
+    if (kind == 10) rough = .74 + .2 * rough; else if (L == 12) { metal = .75; rough = .3 + rough * .35; } else if (L == 22) { metal = .9; rough = .2 + rough * .45; } else if (L == 23) metal = .25;
     else if (kind == 8) rough = .95; else if (L == 25) rough = lucido ? .1 + rough * .38 : kind == 7 ? rough : .8; else if (L == 21) rough = .3 + rough * .45; else if (L == 13) { rough = .08 + rough * .3; thin = 1.; } else if (L == 17) { rough = .8; thin = .5; }
     else if (L == 15 || L == 18 || L == 19 || L < 2) { rough = .95; sheen = L == 18 ? 1. : .35; } else if (L == 24) rough = .25 + rough * .5;
   } else if (L == 41) rough = .1;
@@ -324,7 +341,7 @@ void main() {
   vec4 e = max(vec4(p.x - fB.x, fB.z - p.x, p.z - fB.y, fB.w - p.z), 0.); vec2 fy = max(vec2(p.y - fE.x, fE.y - p.y), 0.);
   vec4 k4 = (.5 + .5 * vec4(-G.x, G.x, -G.z, G.z)) * exp(-e * 3.0); vec2 k2 = (.5 + .5 * vec2(-G.y, G.y)) * exp(-fy * 2.8);
   #ifndef RITAGLIO
-  bool roof = kind > 7;
+  bool roof = kind == 8 || kind == 9;
   #else
   const bool roof = false;
   #endif
@@ -446,7 +463,7 @@ void main() {
       vec4 bl = texelFetch(tRoom, ivec2(0, o), 0), bc = texelFetch(tRoom, ivec2(1, o), 0), ba = texelFetch(tRoom, ivec2(2, o), 0), be = texelFetch(tRoom, ivec2(3, o), 0);
       vec4 bB = texelFetch(tRoom, ivec2(4, o), 0), bE = texelFetch(tRoom, ivec2(5, o), 0);
       vec3 tr = normalize(-V + vec3(0., (smear - .5) * .01, 0.) - G * .04);
-      vec3 lo = vec3(bB.x, bE.x, bB.y), hi = vec3(bB.z, abs(bE.z) > .5 ? max(abs(bE.z) + .2, p.y + .1) : bE.y, bB.w);
+      vec3 lo = vec3(bB.x, bE.x, bB.y), hi = vec3(bB.z, abs(bE.z) > .5 ? max(bells(bE.z) + .2, p.y + .1) : bE.y, bB.w);
       vec3 sg = vec3(tr.x < 0. ? -1. : 1., tr.y < 0. ? -1. : 1., tr.z < 0. ? -1. : 1.);
       vec3 from = p - G * .08, tt = max((mix(lo, hi, step(0., sg)) - from) / (sg * max(abs(tr), 1e-3)), .05), gAdj = bc.rgb * bl.w * fK.w;
       float side = min(tt.x, tt.z);

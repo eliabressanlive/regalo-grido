@@ -1,7 +1,6 @@
 // Il capannone: tetto di legno a tre navate, muri intonacati con le finestre ad arco, vetrate aperte in alto, colonne e lampade a campana.
-import { DOOR_H, FLOOR_H, GLASS_H, POINT, RAFTER, roofY, SILL_H, type Box, type GameMap } from '../packages/sim/mappa.ts';
-import { GREY, STEEL } from './arredi.ts';
-import { bar, cyl, K, lathe, pick, quads, range, rnd, Stage, type P3, type Quad } from './pezzi.ts';
+import { DOOR_H, FLOOR_H, GLASS_H, POINT, RAFTER, roofY, SILL_H, type Box, type GameMap, type Pareti, type Room } from '../packages/sim/mappa.ts';
+import { bar, cyl, K, lathe, pick, quads, range, rnd, seeded, Stage, type P3, type Quad } from './pezzi.ts';
 
 export type Rect = [number, number, number, number];
 /** Ciò che serve a chi disegna le pareti. */
@@ -12,7 +11,7 @@ export interface Site {
   sides(v: boolean, c: number, s: number, y: number, f: (s: Stage, room: number, back: number, loc: (w: number) => number) => void, out?: boolean): void;
 }
 
-export const INTONACO = '#c2bfb9', FASCIA = '#85837f', ALLUMINIO = '#aeb5b8', FERRO = '#2a3137';
+export const INTONACO = '#c2bfb9', FASCIA = '#85837f', ALLUMINIO = '#aeb5b8', FERRO = '#2a3137', /** tavole delle pareti di legno, e ciò che le incornicia */ LARICE = '#b5875a', MORDENTE = '#6e4a30';
 const TRAVE = '#33271f', TAVOLE = '#5b4537', COLMO = '#6d513d', BIANCO = '#e4e2dd', BLU = '#1f6fb0', ZINCO = '#8f989d';
 /** Altezza della fascia scura alla base dei muri. */
 const BAND = 1.2;
@@ -25,15 +24,17 @@ const floorOf = (y: number) => (y > FLOOR_H - 0.3 ? 1 : 0);
 /** Rettangolo in piedi che guarda verso +z, da un x all'altro. */
 const rect = (p: number, q: number, y1: number, y2: number, z: number): Quad => { const [a, b] = p < q ? [p, q] : [q, p]; return [[a, y1, z], [b, y1, z], [b, y2, z], [a, y2, z]]; };
 const lineOf = (b: Box): { v: boolean; c: number; a: number; z: number } => { const v = b.x2 - b.x1 < b.z2 - b.z1; return v ? { v, c: (b.x1 + b.x2) / 2, a: b.z1, z: b.z2 } : { v, c: (b.z1 + b.z2) / 2, a: b.x1, z: b.x2 }; };
-/** Sopra questa quota ciò che sta in una stanza si vede anche dalle altre, oltre le vetrate. */
-export const openFrom = (map: GameMap, i: number): number => { const r = map.rooms[i]; return !r?.tall ? Infinity : r.over >= 0 ? -Infinity : r.y + GLASS_H; };
+/** Sopra questa quota ciò che sta in una stanza si vede anche dalle altre, oltre le vetrate. Una stanza chiusa non si vede mai. */
+export const openFrom = (map: GameMap, i: number): number => { const r = map.rooms[i]; return !r?.tall || r.pareti ? Infinity : r.over >= 0 ? -Infinity : r.y + GLASS_H; };
+/** Di cosa è fatta la faccia di una parete piena: come vuole la stanza che ci guarda, o quella dietro se lei non è chiusa. */
+export const skinOf = (map: GameMap, room: number, back: number): Pareti | undefined => map.rooms[room]?.pareti ?? map.rooms[back]?.pareti;
 /** Quota del soffitto sopra un punto di una stanza: solaio o tetto. */
 export const ceilingAt = (map: GameMap, i: number, z: number): number => (map.rooms[i]!.tall ? roofY(map.roof, z) : FLOOR_H - 0.15);
 
 // ---- Tetto ----
-/** `attic`: il pezzo di sottotetto che contiene un punto. */
-export function drawRoof(map: GameMap, attic: (x: number, z: number) => Stage): void {
-  const { roof } = map, cover = map.rooms.filter((r) => r.tall), skies = map.openings.filter((o) => o.sky);
+/** `cover`: le stanze da coprire. `attic`: il pezzo di sottotetto che contiene un punto. */
+export function drawRoof(map: GameMap, cover: Room[], attic: (x: number, z: number) => Stage): void {
+  const { roof } = map, skies = map.openings.filter((o) => o.sky);
   const boards = new Map<Stage, Quad[]>(), beams = new Map<Stage, Quad[]>(), into = (m: Map<Stage, Quad[]>, s: Stage, q: Quad) => { const l = m.get(s); if (l) l.push(q); else m.set(s, [q]); };
   const edges = [...new Set(cover.flatMap((r) => [r.x1, r.x2]).map((n) => n.toFixed(3)))].map(Number).sort((a, b) => a - b);
   /** Tratti di tetto lungo x con le stesse estensioni in z. */
@@ -127,7 +128,7 @@ export function occupancy({ map, stages }: Pick<Site, 'map' | 'stages'>, from: [
 export function drawWalls(site: Site, from: [number, number][]): Window[] {
   const { map, OUT, sides } = site, { roof } = map, taken = occupancy(site, from);
   const breaks = roof.z.flatMap((z, i) => (i ? [z, (z + roof.z[i - 1]!) / 2] : [z]));
-  const faces = (v: boolean, c: number, s: number, fl: number, f: (s: Stage, room: number, loc: (w: number) => number) => void, out = false) => sides(v, c, s, fl * FLOOR_H, (st, room, _back, loc) => st.at(0, -fl * FLOOR_H, 0, 0, () => f(st, room, loc)), out); // qui le quote sono quelle della mappa
+  const faces = (v: boolean, c: number, s: number, fl: number, f: (s: Stage, room: number, loc: (w: number) => number, back: number) => void, out = false) => sides(v, c, s, fl * FLOOR_H, (st, room, back, loc) => st.at(0, -fl * FLOOR_H, 0, 0, () => f(st, room, loc, back)), out); // qui le quote sono quelle della mappa
 
   // Dove stanno le finestre: sopra ogni ingresso e, a passo regolare, nei tratti di muro liberi.
   const windows: Window[] = [], blind = new Set(['T19', 'P1']);
@@ -148,34 +149,43 @@ export function drawWalls(site: Site, from: [number, number][]): Window[] {
 
   for (const b of map.boxes) {
     if (b.tag > 0 || b.rooms.length === 0) continue;
-    if (b.kind === 'muro') wall(b); else if (b.kind === 'vetro') partition(b); else if (b.kind === 'pilastro' || b.kind === 'montante') post(b);
+    // Il caso di ogni parete viene da dove sta: chi ne aggiunge o ne chiude una non cambia le tende delle altre.
+    seeded(Math.imul(Math.round(b.x1 * 200), 73856093) ^ Math.imul(Math.round(b.z1 * 200), 19349663) ^ Math.imul(Math.round(b.y1 * 200), 83492791), () => {
+      if (b.kind === 'muro' || b.kind === 'parete') wall(b); else if (b.kind === 'vetro') partition(b); else if (b.kind === 'pilastro' || b.kind === 'montante') post(b);
+    });
   }
 
+  /** Il perimetro e le pareti attorno a una stanza chiusa. Ogni faccia è della stanza che ci guarda. */
   function wall(b: Box): void {
-    const { v, c, a, z } = lineOf(b), i = b.rooms[0]!, r = map.rooms[i]!, y0 = r.over >= 0 ? 0 : r.y, cut = r.tall ? r.y + GLASS_H : Infinity;
-    const top = (s: number) => (r.tall ? roofY(roof, v ? s : c) : FLOOR_H - 0.15), mine = windows.filter((w) => w.v === v && Math.abs(w.c - c) < 0.01 && w.s > a && w.s < z && w.spring > b.y1 && w.spring < b.y2);
-    faces(v, c, (a + z) / 2, r.floor, (s, room, loc) => {
+    const { v, c, a, z } = lineOf(b), mine = windows.filter((w) => w.v === v && Math.abs(w.c - c) < 0.01 && w.s > a && w.s < z && w.spring > b.y1 && w.spring < b.y2);
+    faces(v, c, (a + z) / 2, floorOf(b.y1), (s, room, loc, back) => {
       if (room === OUT) { s.add(quads([rect(loc(a), loc(z), b.y1, b.y2, FACE)]), 'cementorotto', '#5c6266', 0, 0, 0); return; }
-      const low: Quad[] = [], high: Quad[] = [];
+      const r = map.rooms[room]!, wood = skinOf(map, room, back) === 'legno', y0 = r.over >= 0 ? 0 : r.y, cut = r.tall && !r.pareti ? r.y + GLASS_H : Infinity;
+      const top = (s: number) => Math.min(b.y2, r.tall ? roofY(roof, v ? s : c) : FLOOR_H - 0.15), low: Quad[] = [], high: Quad[] = [];
       const strip = (list: Quad[], s1: number, s2: number, lo: (s: number) => number, hi: (s: number) => number, zz = FACE) => {
         const [p, q] = loc(s1) < loc(s2) ? [s1, s2] : [s2, s1], [l1, h1, l2, h2] = [lo(p), hi(p), lo(q), hi(q)]; if (h1 - l1 < 0.002 && h2 - l2 < 0.002) return;
         list.push([[loc(p), Math.min(l1, h1), zz], [loc(q), Math.min(l2, h2), zz], [loc(q), h2, zz], [loc(p), h1, zz]]);
       };
-      const layers = [b.y1, ...(y0 + BAND > b.y1 + 0.01 && r.over < 0 ? [y0 + BAND] : []), ...(cut > b.y1 + 0.01 && cut < Infinity ? [cut] : []), Infinity];
+      const band = !wood && r.over < 0, layers = [b.y1, ...(y0 + BAND > b.y1 + 0.01 && band ? [y0 + BAND] : []), ...(cut > b.y1 + 0.01 && cut < Infinity ? [cut] : []), Infinity];
       const marks = [...new Set([a, z, ...(v ? breaks.filter((q) => q > a && q < z) : []), ...mine.flatMap((w) => range(9).map((k) => w.s + w.half * (k / 4 - 1)))])].sort((p, q) => p - q);
       for (let k = 0; k + 1 < marks.length; k++) {
         const s1 = marks[k]!, s2 = marks[k + 1]!, m = (s1 + s2) / 2, w = mine.find((q) => Math.abs(m - q.s) < q.half);
         for (let q = 0; q + 1 < layers.length; q++) {
-          const ya = layers[q]!, yb = layers[q + 1]!, list = r.over < 0 && ya < y0 + BAND - 0.01 ? low : high, hi = (t: number) => Math.max(ya, Math.min(yb, top(t)));
+          const ya = layers[q]!, yb = layers[q + 1]!, list = band && ya < y0 + BAND - 0.01 ? low : high, hi = (t: number) => Math.max(ya, Math.min(yb, top(t)));
           if (!w) { strip(list, s1, s2, () => ya, hi); continue; }
           if (w.sill > ya) strip(list, s1, s2, () => ya, (t) => Math.min(hi(t), w.sill));
           strip(list, s1, s2, (t) => Math.max(ya, Math.min(yb, arch(w, t))), hi);
         }
       }
       if (low.length) s.add(quads(low), 'cementoliso', FASCIA, 0, 0, 0);
-      if (high.length) s.add(quads(high), 'cementoliso', INTONACO, 0, 0, 0);
+      if (high.length) if (wood) s.add(quads(high), 'noce', LARICE, 0, 0, 0, { k: K.tavole, t: true }); else s.add(quads(high), 'cementoliso', INTONACO, 0, 0, 0);
       // La cornice corre sotto il tetto, davanti ai pilastri, e sotto di lei i tubi: zincati e uno blu. Sotto un solaio restano i tubi.
-      const y = r.floor ? r.y + 2.84 : r.tall ? 5.5 : 3.7; if (b.y1 > y - 0.3 || b.y2 < y) { for (const w of mine) glazing(s, w, loc, cut); return; }
+      const y = r.floor ? r.y + 2.84 : r.tall ? 5.5 : 3.7;
+      if (wood) { // listelli: zoccolo, uno all'altezza delle vetrate, uno al posto della cornice. Le finestre li interrompono
+        const trim = (at: number, h: number, d: number, least = 0.05) => { if (at < b.y1 - 0.01 || at + h > b.y2 + 0.01) return; let p = a; for (const w of [...mine.filter((q) => q.sill - 0.1 < at + h && q.spring + q.rise + 0.1 > at).sort((m, n) => m.s - n.s), null]) { const q = w ? w.s - w.half - 0.09 : z; if (q - p > least) s.add(bar(q - p, h, d), 'noce', MORDENTE, loc((p + q) / 2), at + h / 2, FACE + d / 2, { muro: true }); if (w) p = w.s + w.half + 0.09; } };
+        if (r.over < 0) trim(r.y, 0.12, 0.022); if (r.tall && !r.floor) trim(GLASS_H - 0.09, 0.09, 0.05, 0.6); trim(y - 0.055, 0.11, 0.07);
+      }
+      if (wood || b.y1 > y - 0.3 || b.y2 < y) { for (const w of mine) glazing(s, w, loc, cut); return; }
       if (r.tall) s.add(bar(z - a, 0.11, 0.13), 'cementoliso', INTONACO, 0, y, FACE + 0.06);
       s.add(cyl(0.026, 0.026, z - a, 6, true), 'acciaio', ZINCO, 0, y - 0.13, FACE + 0.13, { rz: Math.PI / 2 }).add(cyl(0.02, 0.02, z - a, 6, true), 'liscio', BLU, 0, y - 0.205, FACE + 0.13, { rz: Math.PI / 2 });
       for (const w of mine) glazing(s, w, loc, cut);
@@ -184,7 +194,7 @@ export function drawWalls(site: Site, from: [number, number][]): Window[] {
 
   /** Telaio di ferro, vetri a quadretti e tenda a rullo. */
   function glazing(s: Stage, w: Window, loc: (w: number) => number, cut: number): void {
-    const X = loc(w.s), H = w.half, q0 = map.rooms[w.room]!, y0 = q0.over >= 0 ? 0 : q0.y, rim: Quad[] = [], ring: Quad[] = [], pane: Quad[] = [], uv: [number, number][][] = [];
+    const X = loc(w.s), H = w.half, q0 = map.rooms[w.room]!, y0 = q0.over >= 0 ? 0 : q0.y, [frame, tint] = q0.pareti === 'legno' ? ['noce', MORDENTE] as const : ['cementoliso', '#a8a39a'] as const, rim: Quad[] = [], ring: Quad[] = [], pane: Quad[] = [], uv: [number, number][][] = [];
     const parts = (y1: number, y2: number): [number, number][] => (cut > y1 && cut < y2 ? [[y1, cut], [cut, y2]] : [[y1, y2]]);
     const up = (x: number) => w.spring + w.rise * (1 - (x / H) ** 2), xs = range(9).map((k) => H * (k / 4 - 1));
     for (const k of [-1, 1]) for (const [p, q] of parts(w.sill, w.spring)) { rim.push(k < 0 ? [[-H, p, FACE], [-H, p, -0.06], [-H, q, -0.06], [-H, q, FACE]] : [[H, p, -0.06], [H, p, FACE], [H, q, FACE], [H, q, -0.06]]); s.add(bar(0.055, q - p, 0.06), 'vernice', FERRO, X + k * (H - 0.028), (p + q) / 2, -0.02); }
@@ -194,11 +204,11 @@ export function drawWalls(site: Site, from: [number, number][]): Window[] {
       rim.push([[p, up(p), -0.06], [q, up(q), -0.06], [q, up(q), FACE], [p, up(p), FACE]]); ring.push([[p, up(p) - 0.07, 0.01], [q, up(q) - 0.07, 0.01], [q, up(q), 0.01], [p, up(p), 0.01]]);
       for (const [y1, y2] of cut > w.sill && cut < w.spring ? [[w.sill, cut], [cut, Infinity]] : [[w.sill, Infinity]]) { const A = Math.min(y2!, up(p)), B = Math.min(y2!, up(q)); pane.push([[p, y1!, -0.045], [q, y1!, -0.045], [q, B, -0.045], [p, A, -0.045]]); uv.push([[p, y1! - y0], [q, y1! - y0], [q, B - y0], [p, A - y0]]); }
     }
-    s.at(X, 0, 0, 0, () => { s.add(quads(rim), 'cementoliso', '#a8a39a', 0, 0, 0).add(quads(ring), 'vernice', FERRO, 0, 0, 0).add(quads(pane, uv), 'liscio', '#ffffff', 0, 0, 0, { k: K.vetro, uv: true }); });
+    s.at(X, 0, 0, 0, () => { s.add(quads(rim), frame, tint, 0, 0, 0).add(quads(ring), 'vernice', FERRO, 0, 0, 0).add(quads(pane, uv), 'liscio', '#ffffff', 0, 0, 0, { k: K.vetro, uv: true }); });
     const tall = w.spring + w.rise - w.sill, cross = w.sill + tall * 0.7;
     s.add(bar(H * 2, 0.07, 0.07), 'vernice', FERRO, X, w.sill + 0.035, -0.015); if (tall > 1.2) s.add(bar(H * 2, 0.07, 0.06), 'vernice', FERRO, X, cross, -0.02);
     for (const [x, t] of [[0, 0.075], [-H * 0.62, 0.045], [H * 0.62, 0.045]] as const) if (x === 0 || tall > 1.2) for (const [p, q] of parts(w.sill, x ? cross : up(x) - 0.02)) s.add(bar(t, q - p, 0.055), 'vernice', FERRO, X + x, (p + q) / 2, -0.022);
-    if (!w.above) s.add(bar(H * 2 + 0.16, 0.05, 0.16), 'cementoliso', '#a8a39a', X, w.sill - 0.025, FACE + 0.03);
+    if (!w.above) s.add(bar(H * 2 + 0.16, 0.05, 0.16), frame, tint, X, w.sill - 0.025, FACE + 0.03);
     if (tall < 1.2 || rnd() < 0.22) return; // qualche tenda manca
     const y2 = w.spring + w.rise + 0.16, y1 = Math.max(w.above ? DOOR_H + 0.35 : w.sill + 0.2, y2 - rnd(0.35, 0.95) * (w.above ? 1 : pick([1, 1, 1.9]))), W = H + 0.09;
     s.add(cyl(0.035, 0.035, W * 2 + 0.04, 7, true), 'satinato', '#c9ccca', X, y2, FACE + 0.06, { rz: Math.PI / 2 }).add(bar(W * 2, 0.026, 0.02), 'satinato', '#b4b8b6', X, y1, FACE + 0.055);
@@ -223,18 +233,19 @@ export function drawWalls(site: Site, from: [number, number][]): Window[] {
     });
   }
 
-  /** Colonne e pilastri bianchi con la fascia grigia, montanti d'alluminio. Ogni stanza vede il suo quarto. */
+  /** Colonne e pilastri bianchi con la fascia grigia, di legno in una stanza di legno, montanti d'alluminio. Ogni stanza vede il suo quarto. */
   function post(b: Box): void {
-    const x = (b.x1 + b.x2) / 2, z = (b.z1 + b.z2) / 2, R = (b.x2 - b.x1) / 2, fl = floorOf(b.y1), y0 = fl * FLOOR_H, slim = b.kind === 'montante', column = R > 0.2;
+    const x = (b.x1 + b.x2) / 2, z = (b.z1 + b.z2) / 2, half = (b.x2 - b.x1) / 2, fl = floorOf(b.y1), y0 = fl * FLOOR_H, slim = b.kind === 'montante', column = half > 0.2;
+    const R = slim && map.boxes.some((q) => q.kind === 'parete' && q.x1 < b.x2 && q.x2 > b.x1 && q.z1 < b.z2 && q.z2 > b.z1 && q.y1 < b.y2 && q.y2 > b.y1) ? half + 0.006 : half; // un montante è spesso quanto una parete piena: accanto sporge di un soffio
     const roomAt = (px: number, pz: number) => { const at = (f: number) => map.rooms.findIndex((r) => r.floor === f && px > r.x1 && px < r.x2 && pz > r.z1 && pz < r.z2), i = at(fl); if (i >= 0) return i; const j = fl ? at(0) : -1; return j >= 0 && map.rooms[j]!.tall ? j : OUT; };
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const i = roomAt(x + sx * R * 0.5, z + sz * R * 0.5); if (i === OUT) continue;
-      const r = map.rooms[i]!, own = r.floor === fl && r.over < 0, cut = r.tall ? (r.over >= 0 ? b.y1 : r.y + GLASS_H) : Infinity, end = Math.min(b.y2, r.tall ? Infinity : FLOOR_H - 0.15);
+      const r = map.rooms[i]!, wood = r.pareti === 'legno', own = r.floor === fl && r.over < 0 && !wood, cut = r.tall && !r.pareti ? (r.over >= 0 ? b.y1 : r.y + GLASS_H) : Infinity, end = Math.min(b.y2, r.tall ? Infinity : FLOOR_H - 0.15);
       const face = (R1: number, y1: number, y2: number): Quad[] => { const X = x + sx * R1, Z = z + sz * R1, [z1, z2] = sz > 0 ? [z, Z] : [Z, z], [x1, x2] = sx > 0 ? [x, X] : [X, x]; return [sx > 0 ? [[X, y1, z2], [X, y1, z1], [X, y2, z1], [X, y2, z2]] : [[X, y1, z1], [X, y1, z2], [X, y2, z2], [X, y2, z1]], sz > 0 ? [[x1, y1, Z], [x2, y1, Z], [x2, y2, Z], [x1, y2, Z]] : [[x2, y1, Z], [x1, y1, Z], [x1, y2, Z], [x2, y2, Z]]]; };
       site.shell(i, (s) => {
         if (slim) { const ys = [b.y1, ...(cut > b.y1 && cut < end ? [cut] : []), end]; s.add(quads(ys.slice(1).flatMap((y, k) => face(R, ys[k]!, y))), 'satinato', ALLUMINIO, 0, 0, 0); return; }
         const ys = [b.y1, ...(own ? [y0 + BAND] : []), ...(cut > b.y1 && cut < end ? [cut] : []), end];
-        ys.slice(1).forEach((y, k) => { if (y - ys[k]! > 0.01) s.add(quads(face(R, ys[k]!, y)), 'cementoliso', own && k === 0 ? FASCIA : column ? BIANCO : INTONACO, 0, 0, 0); });
+        ys.slice(1).forEach((y, k) => { if (y - ys[k]! > 0.01) if (wood) s.add(quads(face(R, ys[k]!, y)), 'noce', MORDENTE, 0, 0, 0, { t: true }); else s.add(quads(face(R, ys[k]!, y)), 'cementoliso', own && k === 0 ? FASCIA : column ? BIANCO : INTONACO, 0, 0, 0); });
         if (own && column) s.add(quads(face(R + 0.025, b.y1, b.y1 + 0.1)), 'cementoliso', '#6c6b68', 0, 0, 0);
       });
     }
@@ -249,19 +260,22 @@ export function drawWalls(site: Site, from: [number, number][]): Window[] {
     });
   }
 
-  // ---- Porte scorrevoli: l'anta di vetro parcheggiata accanto al varco ----
+  // ---- Porte dei bagni: un'anta di tavole scorrevole, parcheggiata accanto al varco dalla parte di chi arriva ----
   for (const p of map.portals) {
-    if (p.up || p.gate >= 0) continue;
-    const v = p.x1 === p.x2, c = v ? p.x1 : p.z1, [a, z] = v ? [p.z1, p.z2] : [p.x1, p.x2], y0 = map.rooms[p.a]!.y, w = z - a; if (w > 1.9) continue;
-    const spots = [p.a, p.b].flatMap((room) => [[a - w - 0.02, a - 0.02], [z + 0.02, z + w + 0.02]].map(([s1, s2]) => ({ room, s1: s1!, s2: s2! })));
-    const spot = spots.find((q) => map.boxes.some((b) => { if (b.kind !== 'vetro' || Math.abs(b.y1 - y0) > 0.05) return false; const l = lineOf(b); return l.v === v && Math.abs(l.c - c) < 0.01 && l.a < q.s1 - 0.05 && l.z > q.s2 + 0.05; }) && !taken(q.room, v, c, q.s1 - 0.05, q.s2 + 0.05, y0 + 0.2, y0 + 2.4, 0.3)); if (!spot) continue;
-    sides(v, c, (a + z) / 2, y0, (s, room, _back, loc) => {
-      if (room !== spot.room) return;
-      const X = loc((spot.s1 + spot.s2) / 2), near = Math.sign(loc((a + z) / 2) - X), H = DOOR_H - 0.03, Z = 0.105;
-      s.add(quads([rect(X - w / 2, X + w / 2, 0.02, H, Z)]), 'liscio', '#ffffff', 0, 0, 0, { k: K.vetro });
-      for (const k of [-1, 1]) s.box(0.028, H, 0.03, X + k * (w / 2 - 0.014), 0.02, Z, 'satinato', ALLUMINIO, { r: 0 });
-      s.box(w * 2 + 0.1, 0.06, 0.07, X + (near * w) / 2, H + 0.02, 0.09, 'satinato', ALLUMINIO, { r: 0 });
-      s.add(cyl(0.014, 0.014, 0.95, 8), 'acciaio', STEEL, X + near * (w / 2 - 0.13), 1.12, Z + 0.06); for (const k of [-1, 1]) s.box(0.02, 0.02, 0.06, X + near * (w / 2 - 0.13), 1.11 + k * 0.32, Z + 0.03, 'acciaio', GREY, { r: 0 });
+    const inside = [p.a, p.b].findIndex((i) => map.rooms[i]!.pareti === 'legno'); if (p.up || p.gate >= 0 || inside < 0) continue;
+    const v = p.x1 === p.x2, c = v ? p.x1 : p.z1, [a, z] = v ? [p.z1, p.z2] : [p.x1, p.x2], w = z - a, outside = inside ? p.a : p.b;
+    const spot = [a - w - 0.02, z + 0.02].find((q) => map.boxes.some((b) => { const l = lineOf(b); return b.kind === 'parete' && b.y1 < 0.05 && l.v === v && Math.abs(l.c - c) < 0.01 && l.a < q && l.z > q + w; }) && !taken(outside, v, c, q - 0.05, q + w + 0.05, 0.2, 2.4, 0.3)); if (spot === undefined) continue;
+    sides(v, c, (a + z) / 2, 0, (s, room, _back, loc) => {
+      if (room !== outside) return;
+      const X = loc(spot + w / 2), near = -Math.sign(X), H = DOOR_H - 0.03, Z = 0.125, W = w - 0.22, D = H * 0.5 - 0.195, L = Math.hypot(W, D); s.shell = false; // conta come arredo: dietro non ci va niente
+      s.add(quads([rect(X - w / 2, X + w / 2, 0.03, H, Z)]), 'noce', '#9a6f48', 0, 0, 0, { k: K.tavole, t: true });
+      for (const k of [-1, 1]) s.box(0.11, H - 0.03, 0.036, X + k * (w / 2 - 0.055), 0.03, Z, 'noce', MORDENTE, { r: 0.005, t: true });
+      for (const y of [0.03, H * 0.5 - 0.055, H - 0.11]) s.box(W, 0.11, 0.03, X, y, Z, 'noce', MORDENTE, { r: 0.005 });
+      for (const k of [0, 1]) s.add(bar(L, 0.09, 0.02), 'noce', MORDENTE, X, 0.14 + D / 2 + k * (H * 0.5 - 0.015), Z + 0.002, { rz: (k ? 1 : -1) * Math.atan2(D, W) });
+      // Binario, carrelli e maniglia di ferro.
+      s.box(w * 2 + 0.16, 0.055, 0.02, X + (near * w) / 2, H + 0.075, Z + 0.012, 'vernice', FERRO, { r: 0 }); for (const k of [-1, 1]) s.box(0.05, 0.3, 0.014, X + k * (w / 2 - 0.2), H - 0.16, Z + 0.028, 'vernice', FERRO, { r: 0.003 }).add(cyl(0.045, 0.045, 0.02, 12), 'vernice', FERRO, X + k * (w / 2 - 0.2), H + 0.145, Z + 0.024, { rx: Math.PI / 2 });
+      s.add(cyl(0.013, 0.013, 0.34, 8), 'vernice', FERRO, X + near * (w / 2 - 0.055), 1.1, Z + 0.06); for (const k of [-1, 1]) s.box(0.02, 0.02, 0.05, X + near * (w / 2 - 0.055), 1.09 + k * 0.14, Z + 0.035, 'vernice', FERRO, { r: 0 });
+      s.shell = true;
     });
   }
   return windows;

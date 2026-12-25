@@ -8,20 +8,24 @@ Rifatta sui due video dell'atrio e dell'ufficio Prodotto. Pianta, varchi, percor
 |---|---|
 | Soffitto | Tetto di legno a tre navate: gronda a 7 m, colmo tra 8,9 e 9,7 m. Si vede da ogni stanza che non ha un piano sopra. Le altre restano alte 4 m, con i travetti a vista |
 | Vetrate | Box alti 3 m, aperti in alto, con binario e montanti d'alluminio e fasce satinate. Restano opache: luci e sagome funzionano come prima |
-| Loghi | REGALO-GRIDO, Trigenera, Bee-Chair e Vismondo sui vetri delle loro stanze; da dentro si leggono al rovescio |
+| Bagni | I due WC sono di legno: pareti di tavole fino al tetto, pavimento, divisori, piani dei lavandini, cornici e una porta scorrevole |
+| Sale Clienti 1 e 2 | Chiuse in muratura fino al tetto, intonacate come il perimetro. I passaggi sono nello stesso posto |
+| Loghi | REGALO-GRIDO (sei pacchetti col nastro), Trigenera (tre anelli allacciati), Bee-Chair (una b a forma di sedia) e Vismondo (un mappamondo con la V) sui vetri delle loro stanze; da dentro si leggono al rovescio |
 | Porte chiuse | Scorrevoli di vetro con maniglione: la sagoma di chi c'è dietro si vede anche lì |
 | Finestre | Più grandi, in ferro antracite a riquadri, in parte ad arco, con le tende a rullo |
 | Arredi | Lampade a campana, cemento chiaro lucidato, scrivanie bianche, piante in vaso, colonne con tubi e valvole. Decorazioni di Natale e coperture sono rimaste |
 
 - **Cosa cambia in partita:** negli uffici senza un piano sopra le granate passano sopra le vetrate, e i colpi si fermano sulla falda e non più a 4 m. Tra l'atrio e gli uffici accanto il vetro sale fino al tetto: senza, dal ballatoio si sparerebbe negli uffici. In Prodotto c'è un ostacolo nuovo, la torre dell'aria.
-- **Dove si regola:** forma del tetto in `tetto` di `config/mappa.json` (fino a 4 navate); altezza delle vetrate in `GLASS_H` di `packages/sim/mappa.ts`; tetto, muri, finestre, vetrate e colonne in `scripts/struttura.ts`; posizione dei loghi in `scripts/stanze.ts`, disegno in `scripts/disegni.ts`.
+- **Stanze chiuse:** nei bagni e nelle Sale Clienti le sagome si vedono solo dalle finestre, non più attraverso le pareti interne, e le granate non passano sopra i muri. Il passaggio tra WC e Sala Clienti 2, che cede all'ondata 10, è chiuso da assi inchiodate invece che da un vetro.
+- **Dove si regola:** una stanza si chiude con `"pareti": "legno"` o `"muratura"` in `config/mappa.json`; forma del tetto in `tetto` di `config/mappa.json` (fino a 4 navate); altezza delle vetrate in `GLASS_H` di `packages/sim/mappa.ts`; tetto, muri, finestre, vetrate e colonne in `scripts/struttura.ts`; posizione dei loghi in `scripts/stanze.ts`, disegno in `scripts/disegni.ts`.
 - **Il core conosce il tetto:** `Nave` in `crates/sim/src/lib.rs`. Ferma i colpi e fa rimbalzare le granate secondo la pendenza.
 - **Sagome e finestre:** sul perimetro non c'è più una parete tutta di vetro ma muro con finestre, e le sagome si vedono da lì. Regge la regola «9 volte su 10»: in 57 assalti su 59 la sagoma è su una finestra almeno 1 s prima che ceda la barricata (mediana 3,1 s). I posti li sceglie `drawWalls` in `scripts/struttura.ts`, che evita quadri, arredi e colonne ma non le piante.
 - **Triangoli:** il tetto ne aggiunge fino a 37.000 per immagine. Per compensare, i dettagli minuti si perdono un po' prima (`#attic` e `#coarse` in `packages/client/scene.ts`) e le armi alle rastrelliere e dei compagni non si disegnano più quando sono alle spalle.
+- **Il caso delle pareti:** in `drawWalls` viene da dove sta ognuna, e `restart` rimette la sequenza in pari. Così chiudere una stanza non sposta gli arredi delle altre.
 - **Controllo nuovo:** `npm run build` si ferma anche se qualcosa di disegnato chiude un passaggio libero.
 - **Prove ritoccate:** `prova-partite.ts`, parte `pressione`, guarda le finestre disegnate davvero e non più tutto il perimetro. In `prova-ombre.ts` una telecamera è spostata: finiva contro un bancone delle coperture. In `browser.ts` chi entra aspetta di vedere in elenco la stanza già aperta: due browser insieme potevano finire in stanze diverse, e `test:latenza` falliva per quello.
-- **Verifiche:** passano tipi, core (62 prove, una nuova sul tetto), build e tutte le prove `test:*`. `test:latenza` è passata 3 volte su 4: nell'altra Chrome non aveva aperto WebRTC entro 15 s. Le 34 stanze sono state controllate in foto.
-- **Equilibrio:** in 200 partite simulate l'ondata mediana è 7, 6, 7 e 8 con 1, 2, 4 e 6 giocatori. Prima delle coperture era 7, 6, 8 e 9 su 72 partite: quanto dello scarto venga da loro non è stato misurato. Resta da provare giocando.
+- **Verifiche:** passano tipi, core (62 prove, una nuova sul tetto), build e tutte le prove `test:*`. `test:latenza` è passata 3 volte su 4: nell'altra Chrome non aveva aperto WebRTC entro 15 s. Le 34 stanze sono state controllate in foto. Chiusi i bagni e le Sale Clienti, le prove sono state rifatte tutte e passano. `test:puntatore` va lanciata da sola: con altre prove in corso il browser non risponde in tempo.
+- **Equilibrio:** in 200 partite simulate l'ondata mediana è 7, 6, 7 e 8 con 1, 2, 4 e 6 giocatori, uguale prima e dopo aver chiuso le quattro stanze. Prima delle coperture era 7, 6, 8 e 9 su 72 partite: quanto dello scarto venga da loro non è stato misurato. Resta da provare giocando.
 - **Prestazioni:** come prima delle modifiche, misurate una versione dopo l'altra: tabella in `docs/prestazioni.md`. Triangoli e avvio superano i limiti, come già nella versione di partenza.
 
 ## Gioco delle armi (24/12/2026)
@@ -286,7 +290,7 @@ Ruoli e suoni valgono ancora; modelli, ossa e colori delle luci sono quelli dell
 **Regole scelte qui**
 
 - **Folata e Zampognaro** sono nella tabella dei nemici del prompt, ma non nell'elenco di M3: arrivano con M4.
-- **Stanze con una sola uscita:** T9, T20 e T23, già previste, più T6, T7, T15 e P5. Quando i pannelli di vetro cedono (ondate 6–12) restano T6, T7, T9 e T20.
+- **Stanze con una sola uscita:** T9, T20 e T23, già previste, più T6, T7, T15 e P5. Quando i pannelli di vetro e le assi cedono (ondate 6–12) restano T6, T7, T9 e T20.
 - **Lucernari:** di sopra non ci sono barricate. I Brinati cadono ad almeno 8 m da chi gioca e il primo arriva addosso dopo circa 5 s.
 - Il salto dal ballatoio è a senso unico, per chi gioca e per i Brinati.
 - **Salto (Spazio):** circa 50 cm, un salto per pressione, costa il 12% del fiato. Gli ostacoli valgono dal pavimento in su anche in aria:

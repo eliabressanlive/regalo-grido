@@ -1764,7 +1764,10 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       hud.note(a === sim.map.zones.length - 1 ? 'La scala è libera: si sale' : `${sim.map.zones[a]!.nome}: passaggio aperto`, 3);
       break;
     case EV.PAID: if (mine) sound.flat('compra', 0.7); if (b) hud.note(`Scala: mancano ${energia(b)}`, 2); break;
-    case EV.GLASS: sound.at('vetro', x, y, z, 1, vary, true); view.burst(x, y, z, 40, 4, 0.05, 0.6, 0.75, 0.82, 1.5); hud.note('Un pannello di vetro ha ceduto', 3); break;
+    case EV.GLASS: // un passaggio si apre da solo: una lastra crepata, o assi inchiodate dove la parete è piena
+      if (sim.map.gates[a]!.assi) { sound.at('cede', x, y, z, 1, 1, true); view.burst(x, y, z, 30, 3.5, 0.06, 0.3, 0.26, 0.2, 1.4); hud.note('Le assi inchiodate hanno ceduto', 3); }
+      else { sound.at('vetro', x, y, z, 1, vary, true); view.burst(x, y, z, 40, 4, 0.05, 0.6, 0.75, 0.82, 1.5); hud.note('Un pannello di vetro ha ceduto', 3); }
+      break;
     case EV.GRID: sound.flat('corrente', 0.8); hud.note(`Quadro generale attivo: la batteria regge ${config.gioco.sede!.zoneAccese} zone`, 5); break;
     case EV.INVERTER: sound.flat('corrente', 0.9); hud.note('Inverter FV attivo · Ala ovest accesa · Attività Ala est sbloccate', 5); break;
     case EV.POWER: sound.at(b & 1 ? 'corrente' : 'spegni', x, y, z, 0.9, 1, true); break;

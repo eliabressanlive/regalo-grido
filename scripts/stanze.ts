@@ -8,8 +8,8 @@ import { ROOMS } from './ambienti.ts';
 import { drawCover } from './coperture.ts';
 import { cable, carton, DARK, GOLD, GREEN, GREY, HUES, PARTY, RED, STEEL, wreath } from './arredi.ts';
 import type { Cell } from './disegni.ts';
-import { ball, bar, Bucket, cone, cyl, droop, K, pick, plate, quads, range, ring, rnd, shadeStage, Stage, tube, type P3 } from './pezzi.ts';
-import { ALLUMINIO, bell, ceilingAt, drawJoists, drawRoof, drawWalls, FACE, FASCIA, FERRO, INTONACO, lattice, occupancy, openFrom, type Rect, type Window } from './struttura.ts';
+import { ball, bar, Bucket, cone, cyl, droop, K, pick, plate, quads, range, restart, ring, rnd, seeded, shadeStage, Stage, tube, type P3 } from './pezzi.ts';
+import { ALLUMINIO, bell, ceilingAt, drawJoists, drawRoof, drawWalls, FACE, FASCIA, FERRO, INTONACO, lattice, MORDENTE, occupancy, openFrom, skinOf, type Rect, type Window } from './struttura.ts';
 
 const lin = (css: string) => new Color(css).toArray() as P3;
 /** L'albero pende: scostamento dalla base a una certa altezza. Uguale in packages/client/scene.ts. */
@@ -57,8 +57,8 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   // ---- Pavimenti, solai, lampade ----
   const lamps = map.rooms.map((r, i) => {
     const hall = r.over >= 0 ? map.rooms[r.over]! : r, atrium = r.over >= 0 || voidOver(i) !== undefined, w = hall.x2 - hall.x1, d = hall.z2 - hall.z1, long = Math.max(w, d), run = atrium ? 1.5 : Math.max(0, long / 2 - 1.7);
-    // `y`: bordo delle campane. Nelle stanze alte pendono più in su, e la loro luce è più forte.
-    return { x: (hall.x1 + hall.x2) / 2, z: (hall.z1 + hall.z2) / 2, y: atrium ? 5.55 : !r.tall ? 3.1 : r.floor ? r.y + 2.75 : 5.3, hx: w >= d ? run : 0, hz: w >= d ? 0 : run, open: r.tall ? 1 : atrium ? -1 : 0, gain: r.tall && !r.floor ? 1.5 : 1, size: atrium ? 0.36 : !r.tall ? 0.2 : r.floor ? 0.25 : 0.31 };
+    // `y`: bordo delle campane. Nelle stanze alte pendono più in su, e la loro luce è più forte. `open`: 1 se illumina il tetto di tutti, −1 se la sua luce resta dentro.
+    return { x: (hall.x1 + hall.x2) / 2, z: (hall.z1 + hall.z2) / 2, y: atrium ? 5.55 : !r.tall ? 3.1 : r.floor ? r.y + 2.75 : 5.3, hx: w >= d ? run : 0, hz: w >= d ? 0 : run, open: r.pareti ? -1 : r.tall ? 1 : atrium ? -1 : 0, gain: r.tall && !r.floor ? 1.5 : 1, size: atrium ? 0.36 : !r.tall ? 0.2 : r.floor ? 0.25 : 0.31 };
   });
   map.rooms.forEach((r, i) => {
     const st = styleOf(i), up = voidOver(i), top = ceilingAt(map, i, (r.z1 + r.z2) / 2), all: Rect[] = [[r.x1, r.z1, r.x2, r.z2]], over = r.over >= 0, L = lamps[i]!;
@@ -79,11 +79,13 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     });
   });
 
-  // ---- Tetto: lo si vede da più stanze insieme, sopra le vetrate. Sta in pochi pezzi larghi, una fila per navata ----
+  // ---- Tetto: lo si vede da più stanze insieme, sopra le vetrate. Sta in pochi pezzi larghi, una fila per navata. Quello di una stanza chiusa è solo suo ----
   const PARTS = 5, west = Math.min(...map.rooms.map((r) => r.x1)), east = Math.max(...map.rooms.map((r) => r.x2)), attics = range(PARTS * (map.roof.z.length - 1)).map(() => new Stage(0));
   const attic = (x: number, z: number) => { let n = map.roof.z.length - 2; while (n > 0 && z < map.roof.z[n]!) n--; return attics[n * PARTS + Math.max(0, Math.min(PARTS - 1, Math.floor(((x - west) / (east - west)) * PARTS)))]!; };
   for (const s of attics) s.shell = true;
-  drawRoof(map, (x, z) => { const s = attic(x, z), i = roomAt(x, z, 1); if (i !== OUT) s.room = i; return s; });
+  drawRoof(map, map.rooms.filter((r) => r.tall && !r.pareti), (x, z) => { const s = attic(x, z), i = roomAt(x, z, 1); if (i !== OUT) s.room = i; return s; });
+  map.rooms.forEach((r, i) => { if (r.tall && r.pareti) shell(i, (s) => drawRoof(map, [r], () => s)); });
+  restart(2726756557);
 
   // ---- Finestre murate, ringhiere, vano scala. Muri e vetrate vengono dopo gli arredi ----
   for (const b of map.boxes) {
@@ -124,7 +126,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   const stains: { v: boolean; c: number; s: number; y: number; sz: number; cell: (typeof BLOOD_CELLS)[number]; rz: number; muro: boolean }[] = []; // si dipingono dopo gli arredi, dove la parete è rimasta libera
   const hotRooms = new Set(['T12', 'T8', 'T8b', 'T13', 'T17', 'T1', 'T10', 'P3', 'P1', 'T18', 'T19', 'T25']);
   for (const b of map.boxes) {
-    if (bloodCount >= 66 || b.tag > 0 || (b.kind !== 'vetro' && b.kind !== 'muro') || b.rooms.length === 0) continue;
+    if (bloodCount >= 66 || b.tag > 0 || !['vetro', 'muro', 'parete'].includes(b.kind) || b.rooms.length === 0) continue;
     const v = b.x2 - b.x1 < b.z2 - b.z1, c = v ? (b.x1 + b.x2) / 2 : (b.z1 + b.z2) / 2, [a, z] = v ? [b.z1, b.z2] : [b.x1, b.x2], len = z - a, h = b.y2 - b.y1, fl = floorOf(b.y1);
     if (len < 1.35 || h < 1.5) continue;
     const base = b.y1 - FLOOR_H * fl;
@@ -138,7 +140,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     const cell = pick(BLOOD_CELLS);
     const sz = cell === 'sangue_colata' ? rnd(0.85, 1.35) : rnd(0.62, 1.15);
     const wy = cell === 'sangue_colata' ? 2.7 - sz * 0.45 : rnd(0.85, 1.85);
-    stains.push({ v, c, s: sPos, y: FLOOR_H * fl + wy, sz, cell, rz: cell === 'sangue_colata' ? 0 : rnd(-0.22, 0.22), muro: b.kind === 'muro' });
+    stains.push({ v, c, s: sPos, y: FLOOR_H * fl + wy, sz, cell, rz: cell === 'sangue_colata' ? 0 : rnd(-0.22, 0.22), muro: b.kind !== 'vetro' });
   }
 
   // ---- Porte e aperture ----
@@ -146,8 +148,14 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     if (p.up) continue;
     const v = p.x1 === p.x2, c = v ? p.x1 : p.z1, [a, z] = v ? [p.z1, p.z2] : [p.x1, p.x2], r = map.rooms[p.a]!, len = z - a;
     if (map.boxes.some((b) => b.kind === 'ringhiera' && floorOf(b.y1) === r.floor && (v ? Math.abs((b.x1 + b.x2) / 2 - c) < 0.05 && b.z1 >= a - 0.1 && b.z2 <= z + 0.1 : Math.abs((b.z1 + b.z2) / 2 - c) < 0.05 && b.x1 >= a - 0.1 && b.x2 <= z + 0.1))) continue;
-    const lintel = map.boxes.find((b) => b.kind === 'vetro' && b.y1 > r.y + 2 && (v ? Math.abs((b.x1 + b.x2) / 2 - c) < 0.05 && Math.abs(b.z1 - a) < 0.05 : Math.abs((b.z1 + b.z2) / 2 - c) < 0.05 && Math.abs(b.x1 - a) < 0.05) && floorOf(b.y1) === r.floor), top = (lintel?.y1 ?? r.y + GLASS_H) - r.y;
-    sides(v, c, (a + z) / 2, r.y, (s) => { for (const k of [-1, 1]) s.box(0.06, top, 0.08, k * (len / 2 - 0.03), 0, 0.04, 'satinato', ALLUMINIO, { r: 0.012 }); s.box(len, 0.07, 0.08, 0, top - 0.07, 0.04, 'satinato', ALLUMINIO, { r: 0.012 }).box(len - 0.12, 0.01, 0.07, 0, 0, 0.035, 'acciaio', GREY, { r: 0 }); });
+    const lintel = map.boxes.find((b) => (b.kind === 'vetro' || b.kind === 'parete') && b.y1 > r.y + 2 && (v ? Math.abs((b.x1 + b.x2) / 2 - c) < 0.05 && Math.abs(b.z1 - a) < 0.05 : Math.abs((b.z1 + b.z2) / 2 - c) < 0.05 && Math.abs(b.x1 - a) < 0.05) && floorOf(b.y1) === r.floor), top = (lintel?.y1 ?? r.y + GLASS_H) - r.y;
+    sides(v, c, (a + z) / 2, r.y, (s, room, back) => {
+      if (lintel?.kind === 'parete') { // in una parete piena: cornice di legno, o telaio di ferro nell'intonaco
+        const wood = skinOf(map, room, back) === 'legno', [sup, color, w, d] = wood ? ['noce', MORDENTE, 0.13, 0.1] as const : ['vernice', FERRO, 0.08, 0.1] as const, X = len / 2 + w / 2 - 0.05;
+        for (const k of [-1, 1]) s.box(w, top, d, k * X, 0, d / 2, sup, color, { r: 0.008, t: true }); s.box(len + (w - 0.05) * 2 + (wood ? 0.08 : 0), w, d + 0.012, 0, top - 0.05, (d + 0.012) / 2, sup, color, { r: 0.008 }).box(len, 0.01, 0.08, 0, 0, 0.04, 'acciaio', GREY, { r: 0 });
+        return;
+      }
+      for (const k of [-1, 1]) s.box(0.06, top, 0.08, k * (len / 2 - 0.03), 0, 0.04, 'satinato', ALLUMINIO, { r: 0.012 }); s.box(len, 0.07, 0.08, 0, top - 0.07, 0.04, 'satinato', ALLUMINIO, { r: 0.012 }).box(len - 0.12, 0.01, 0.07, 0, 0, 0.035, 'acciaio', GREY, { r: 0 }); });
   }
   for (const o of map.openings) {
     const r = map.rooms[o.room]!, st = stages[o.room]!, w = o.half * 2;
@@ -242,17 +250,18 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
     sides(v, c, s, a.y, (st, room) => { if (room !== o && blocked(n, s)) return; st.shell = false; st.card(cell, w, h, 0, y - a.y, 0.034, room === o ? {} : { flip: true, c: '#a9b0b0' }); st.shell = true; });
   }
   const windows = drawWalls({ map, stages, OUT, shell, sides }, bare);
+  restart(737999278);
 
   for (const q of stains) sides(q.v, q.c, q.s, q.y, (s, room) => {
     const st = stages[room], [a, b] = q.v ? [2, 0] : [0, 2], R = q.sz * 0.42; if (!st || bloodCount >= 66) return;
     if ([...st.volumes, ...st.cards].some((p) => Math.min(Math.abs(p[b]! - q.c), Math.abs(p[b + 3]! - q.c)) < 0.2 && p[a + 3]! > q.s - R && p[a]! < q.s + R && p[4]! > q.y - R && p[1]! < q.y + R)) return;
-    s.card(q.cell, q.sz, q.sz, 0, 0, q.muro ? FACE + 0.004 : 0.032, { rz: q.rz }); bloodCount++;
+    s.card(q.cell, q.sz * 0.94, q.sz * 0.94, 0, 0, q.muro ? FACE + 0.004 : 0.032, { rz: q.rz, part: [0.03, 0.03, 0.97, 0.97] }); bloodCount++; // senza il bordo: da lontano ci finiva una riga dei disegni accanto
   });
   const placed = stages.map((s) => s.volumes.length); // da qui in poi: roba appesa apposta alle pareti
   // ---- Rastrelliere e dispositivi ----
   type Spot = { x: number; z: number; nx: number; nz: number; room: number; floor: number };
   /** Fin dove sale un tubo lungo la parete dietro a un dispositivo: i tubi sotto la cornice se è un muro, il binario se è una vetrata. */
-  const climb = (q: Spot): number => { const r = map.rooms[q.room]!, v = q.nx !== 0, c = v ? (q.nx > 0 ? r.x1 : r.x2) : q.nz > 0 ? r.z1 : r.z2, t = v ? q.z : q.x; return !map.boxes.some((b) => b.kind === 'muro' && b.y1 < r.y + 2 && b.y2 > r.y + 2 && Math.abs((v ? b.x1 + b.x2 : b.z1 + b.z2) / 2 - c) < 0.01 && (v ? b.z1 : b.x1) < t && (v ? b.z2 : b.x2) > t) ? GLASS_H - 0.09 : r.floor ? 2.64 : r.tall ? 5.3 : 3.5; };
+  const climb = (q: Spot): number => { const r = map.rooms[q.room]!, v = q.nx !== 0, c = v ? (q.nx > 0 ? r.x1 : r.x2) : q.nz > 0 ? r.z1 : r.z2, t = v ? q.z : q.x; return !map.boxes.some((b) => (b.kind === 'muro' || b.kind === 'parete') && b.y1 < r.y + 2 && b.y2 > r.y + 2 && Math.abs((v ? b.x1 + b.x2 : b.z1 + b.z2) / 2 - c) < 0.01 && (v ? b.z1 : b.x1) < t && (v ? b.z2 : b.x2) > t) ? GLASS_H - 0.09 : r.floor ? 2.64 : r.tall ? 5.3 : 3.5; };
   const wall = (q: Spot, f: (s: Stage) => void) => { const s = stages[q.room]!; s.at(q.x - q.nx * 0.02, q.floor * FLOOR_H, q.z - q.nz * 0.02, Math.atan2(q.nx, q.nz), () => f(s)); };
   const drawRack = (s: Stage) => {
     s.box(1.56, 0.86, 0.045, 0, 0.92, 0.0225, 'vernice', '#23483a', { r: 0.014 }); for (const k of [-1, 1]) s.box(1.62, 0.05, 0.07, 0, 0.895 + (k > 0 ? 0.86 : 0), 0.035, 'noce', '#4a3020', { r: 0.012 }).box(0.05, 0.9, 0.07, k * 0.795, 0.9, 0.035, 'noce', '#4a3020', { r: 0.012, t: true }).box(0.05, 0.05, 0.1, k * 0.34, 1.27, 0.08, 'acciaio', STEEL, { r: 0.01 });
@@ -377,6 +386,15 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   });
   function gate(s: Stage, g: Gate, b: Box, side: (room: number, f: () => void) => void, v: boolean): void {
     const L = v ? b.z2 - b.z1 : b.x2 - b.x1, H = b.y2 - b.y1, both = (f: (k: number) => void) => { for (const k of [1, -1]) side(k > 0 ? g.rooms[1] : g.rooms[0], () => s.at(0, 0, 0, k > 0 ? 0 : Math.PI, () => f(k))); };
+    if (g.assi) { // assi inchiodate alla svelta sul passaggio, da tutte e due le parti: reggono finché reggono
+      s.add(bar(L, H, 0.06), 'cementoliso', '#0d0f10', 0, H / 2, 0);
+      seeded(1225, () => both((k) => {
+        for (const q of [-1, 1]) s.box(0.1, H - 0.02, 0.05, q * (L / 2 - 0.05), 0, 0.075, 'noce', '#6a4c30', { r: 0.006, t: true });
+        for (const m of range(9)) { const y = 0.03 + m * 0.253 + rnd(0, 0.02), tilt = rnd(-0.035, 0.035); s.box(L - rnd(0, 0.05), rnd(0.17, 0.215), 0.026, rnd(-0.01, 0.01), y, 0.113, 'noce', pick(['#8a6a46', '#7a5c3c', '#9a7a52', '#6f5438']), { r: 0.005, rz: tilt }); for (const q of [-1, 1]) s.add(bar(0.016, 0.016, 0.008), 'acciaio', STEEL, q * (L / 2 - 0.05), y + 0.09 + q * tilt * L * 0.5, 0.129, { muro: true }); }
+        for (const [y, tilt] of [[1.62, 0.42], [0.7, -0.36]] as const) s.box(L * 1.02, 0.15, 0.028, 0, y, 0.141, 'noce', '#a08058', { r: 0.005, rz: tilt * k });
+        s.card('mani', 0.42, 0.42, 0.22 * k, 1.36, 0.158).card('graffi', 0.5, 0.56, -0.24 * k, 1.0, 0.158);
+      })); return;
+    }
     if (b.kind === 'crepa') { s.add(bar(L, H, 0.05), 'liscio', '#ffffff', 0, H / 2, 0, { k: K.vetro }); both((k) => { s.card('crepe', 1.35, 1.35, -0.1 * k, 1.45, 0.03).card('crepe', 0.8, 0.8, 0.25 * k, 0.8, 0.032, { rz: 1.2 }).card('mani', 0.42, 0.42, 0.3 * k, 1.5, 0.034); }); return; }
     if (b.kind === 'porta') { // anta scorrevole chiusa: lastra di vetro, telaio d'alluminio, maniglione verticale
       s.add(bar(L - 0.08, H - 0.12, 0.03), 'liscio', '#ffffff', 0, H / 2, 0, { k: K.vetro });
@@ -457,7 +475,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   for (const c of clear) for (const v of stages[c.room]!.volumes.slice(0, placed[c.room])) { const fy = map.rooms[c.room]!.y; if (v[6]! > 0.4 && v[3]! > c.r[0] + 0.04 && v[0]! < c.r[2] - 0.04 && v[5]! > c.r[1] + 0.04 && v[2]! < c.r[3] - 0.04 && v[4]! - fy > 0.06 && v[1]! - fy < c.y) report.push(`${map.rooms[c.room]!.id}: qualcosa davanti a ${c.what} (${c.r.map((n) => n.toFixed(1))}) → ${v.slice(0, 6).map((n) => n.toFixed(2))}`); }
 
   // ---- Controlli: niente sospeso nel vuoto, niente quadri davanti alle aperture o dietro ai pilastri, niente fuori dalla propria stanza ----
-  const walls = map.boxes.filter((b) => b.tag === 0 && b.rooms.length > 0 && ['vetro', 'muro', 'murata', 'pilastro', 'montante', 'telaio', 'ringhiera'].includes(b.kind)), post = (b: Box) => b.kind === 'pilastro' || b.kind === 'montante';
+  const walls = map.boxes.filter((b) => b.tag === 0 && b.rooms.length > 0 && ['vetro', 'muro', 'parete', 'murata', 'pilastro', 'montante', 'telaio', 'ringhiera'].includes(b.kind)), post = (b: Box) => b.kind === 'pilastro' || b.kind === 'montante';
   /** Quanta parete piena c'è dietro un rettangolo su una linea di muro, da 0 a 1, e se un pilastro lo copre. */
   const backing = (v: boolean, c: number, a1: number, a2: number, y1: number, y2: number): [number, boolean] => {
     let ok = 0; for (let i = 0; i < 7; i++) for (let k = 0; k < 3; k++) { const t = a1 + ((a2 - a1) * (i + 0.5)) / 7, y = y1 + ((y2 - y1) * (k + 0.5)) / 3; if (walls.some((b) => b.kind !== 'ringhiera' && y > b.y1 && y < b.y2 && (v ? c > b.x1 - 0.01 && c < b.x2 + 0.01 && t > b.z1 && t < b.z2 : c > b.z1 - 0.01 && c < b.z2 + 0.01 && t > b.x1 && t < b.x2))) ok++; }
@@ -476,7 +494,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
       if (k < s.volumes.length || stood.has(root(k)) || p[1]! < r.y + 0.12) return;
       for (const [v, c, d] of [[true, r.x1, p[0]! - r.x1], [true, r.x2, r.x2 - p[3]!], [false, r.z1, p[2]! - r.z1], [false, r.z2, r.z2 - p[5]!]] as const) if (d > 0 && d < 0.13 && (v ? p[3]! - p[0]! : p[5]! - p[2]!) < 0.1) {
         const [full, hidden] = v ? backing(v, c, p[2]!, p[5]!, p[1]!, p[4]!) : backing(v, c, p[0]!, p[3]!, p[1]!, p[4]!);
-        if (d < FACE && walls.some((b) => b.kind === 'muro' && Math.abs((v ? b.x1 + b.x2 : b.z1 + b.z2) / 2 - c) < 0.02 && (p[1]! + p[4]!) / 2 < b.y2 && (p[1]! + p[4]!) / 2 > b.y1 && (v ? z > b.z1 && z < b.z2 : x > b.x1 && x < b.x2))) report.push(`${r.id}: dentro l'intonaco a ${where(p)}`);
+        if (d < FACE && walls.some((b) => (b.kind === 'muro' || b.kind === 'parete') && Math.abs((v ? b.x1 + b.x2 : b.z1 + b.z2) / 2 - c) < 0.02 && (p[1]! + p[4]!) / 2 < b.y2 && (p[1]! + p[4]!) / 2 > b.y1 && (v ? z > b.z1 && z < b.z2 : x > b.x1 && x < b.x2))) report.push(`${r.id}: dentro l'intonaco a ${where(p)}`);
         else if (full < 0.7) report.push(`${r.id}: appeso davanti a un'apertura a ${where(p)}`); else if (hidden) report.push(`${r.id}: coperto da un pilastro a ${where(p)}`);
       }
     });
@@ -523,7 +541,7 @@ export function buildRooms(map: GameMap, log = false): { bytes: Buffer; report: 
   gates.forEach((s, i) => { pack(`varco:${i}`, s.solid, false); pack(`varco:${i}`, s.cut, true); }); shutters.forEach((s, i) => { if (s) pack(`tapparella:${i}`, s.solid, false); });
   pack('pacco', gift.solid, false); pack('coperchio', lid.solid, false);
   const bulbs = new Float32Array(stages.flatMap((s) => s.bulbs));
-  const rooms = new Float32Array((OUT + 1) * 24); map.rooms.forEach((r, i) => { const st = styleOf(i), L = lamps[i]!, a = st.accento; rooms.set([L.x, L.y, L.z, (st.forza ?? 0.85) * L.gain, ...lin(st.luce), L.hx, ...(a ? [a[0], a[1] + r.y, a[2], a[3], ...lin(a[4])] : [0, -50, 0, 0, 0, 0, 0]), L.hz, r.x1, r.z1, r.x2, r.z2, r.over >= 0 ? 0 : r.y, L.open ? Math.max(...range(9).map((k) => roofY(map.roof, r.z1 + ((r.z2 - r.z1) * k) / 8))) : FLOOR_H - 0.15, L.open * L.y, st.tremola ?? 0], i * 24); });
+  const rooms = new Float32Array((OUT + 1) * 24); map.rooms.forEach((r, i) => { const st = styleOf(i), L = lamps[i]!, a = st.accento; rooms.set([L.x, L.y, L.z, (st.forza ?? 0.85) * L.gain, ...lin(st.luce), L.hx, ...(a ? [a[0], a[1] + r.y, a[2], a[3], ...lin(a[4])] : [0, -50, 0, 0, 0, 0, 0]), L.hz, r.x1, r.z1, r.x2, r.z2, r.over >= 0 ? 0 : r.y, L.open ? Math.max(...range(9).map((k) => roofY(map.roof, r.z1 + ((r.z2 - r.z1) * k) / 8))) : FLOOR_H - 0.15, L.open * (L.y + (r.pareti ? (r.pareti === 'legno' ? 200 : 100) : 0)), st.tremola ?? 0], i * 24); });
   rooms.set([0, -50, 0, 0, 0, 0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -40, -40, 100, 80, 0, 30, 0, 0], OUT * 24);
   put(bulbs); put(rooms); put(ground);
   const head = Buffer.from(JSON.stringify({ meshes, bulbs: bulbs.length, rooms: OUT + 1, ground: G, hues: HUES })), pad = Buffer.alloc((4 - (head.length % 4)) % 4, 32), size = Buffer.alloc(4); size.writeUInt32LE(head.length + pad.length);

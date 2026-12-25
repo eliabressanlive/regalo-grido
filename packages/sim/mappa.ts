@@ -5,6 +5,8 @@ import { energia } from './energia.ts';
 
 /** Un arredo in metri veri: x e z sono il centro, l lungo x, p lungo z, h altezza. `gira`: davanti e dietro scambiati. */
 interface Pezzo { stanza: string; che: string; x: number; z: number; l: number; p: number; h: number; gira?: boolean }
+/** Pareti piene fino al tetto al posto delle vetrate: tavole di legno oppure intonaco. */
+export type Pareti = 'legno' | 'muratura';
 export interface MapJson {
   scala: number;
   /** Altezza di ogni piano. */
@@ -13,7 +15,7 @@ export interface MapJson {
   tetto: { gronda: number; pendenza: number; navate: number[] };
   /** In ordine: la prima è aperta da subito, l'ultima è il piano di sopra e si paga a rate. */
   zone: { id: string; nome: string; costo?: number }[];
-  stanze: { id: string; nome: string; zona: string; r: number[]; piano?: number; vuoto?: string }[];
+  stanze: { id: string; nome: string; zona: string; r: number[]; piano?: number; vuoto?: string; pareti?: Pareti }[];
   /** `alto`: un varco che non prende tutta la parete ma è alto come se la prendesse. */
   passaggi: { tra: string[]; alto?: boolean; c?: number; l?: number; varco?: boolean; sblocca?: string; ondata?: number; tapparella?: boolean; ringhiera?: boolean; salto?: number }[];
   /** `murata`: finestra chiusa per sempre. Si vede dov'era, ma non passa più nessuno e il core non la conosce. */
@@ -51,13 +53,13 @@ export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, gran
 export const BADGES = ['sicurezza', 'straordinari', 'salute'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
-/** `muro`: perimetro intonacato. `pilastro` e `montante`: agli incroci delle pareti. */
-export type Kind = 'vetro' | 'muro' | 'pilastro' | 'montante' | 'telaio' | 'scrivania' | 'armadio' | 'copertura' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice' | 'murata';
+/** `muro`: perimetro intonacato. `parete`: piena, attorno a una stanza chiusa. `pilastro` e `montante`: agli incroci delle pareti. */
+export type Kind = 'vetro' | 'muro' | 'parete' | 'pilastro' | 'montante' | 'telaio' | 'scrivania' | 'armadio' | 'copertura' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice' | 'murata';
 export interface Box { x1: number; z1: number; x2: number; z2: number; y1: number; y2: number; flags: number; kind: Kind; rooms: number[]; tag: number;
   /** Quale arredo è, per chi lo disegna. */
   che?: string; gira?: boolean }
-/** `over`: vuoto a doppia altezza sopra la stanza con quell'indice. `tall`: niente solaio sopra, si vede il tetto. */
-export interface Room { id: string; nome: string; zone: number; floor: number; x1: number; z1: number; x2: number; z2: number; y: number; h: number; over: number; tall: boolean }
+/** `over`: vuoto a doppia altezza sopra la stanza con quell'indice. `tall`: niente solaio sopra, si vede il tetto. `pareti`: è chiusa fino in cima, da fuori non si vede dentro. */
+export interface Room { id: string; nome: string; zone: number; floor: number; x1: number; z1: number; x2: number; z2: number; y: number; h: number; over: number; tall: boolean; pareti?: Pareti }
 /** Tetto a capanna: `z` sono le gronde, dalla prima all'ultima. */
 export interface Roof { eave: number; slope: number; z: number[] }
 /** Quota del tetto a una certa z. */
@@ -69,7 +71,9 @@ export function roofY(r: Roof, z: number): number {
 /** Varco tra due stanze: ciò attraverso cui si può vedere. `gate`: solo se è aperto. `up`: collega due piani. */
 export interface Portal { a: number; b: number; x1: number; z1: number; x2: number; z2: number; gate: number; up: boolean }
 export interface Opening { room: number; x: number; z: number; nx: number; nz: number; half: number; porta: boolean; portone: boolean; sky: boolean; zone: number }
-export interface Gate { x1: number; z1: number; x2: number; z2: number; floor: number; za: number; zb: number; wave: number; buy: number; shutter: boolean; rooms: [number, number]; x: number; z: number }
+export interface Gate { x1: number; z1: number; x2: number; z2: number; floor: number; za: number; zb: number; wave: number; buy: number; shutter: boolean; rooms: [number, number]; x: number; z: number;
+  /** Il pannello che cede è di assi inchiodate: sta in una parete piena, non in una vetrata. */
+  assi?: boolean }
 /** Qualcosa appeso a una parete. `n` verso la stanza. */
 export interface Spot { x: number; z: number; nx: number; nz: number; room: number; floor: number }
 export interface Rack extends Spot { arma: string; dmOnly?: boolean }
@@ -96,8 +100,9 @@ export function buildMap(j: MapJson): GameMap {
   const at = (id: string) => { const i = j.stanze.findIndex((r) => r.id === id); if (i < 0) throw new Error(`mappa.json: stanza sconosciuta ${id}`); return i; };
   const rooms: Room[] = j.stanze.map((s) => ({
     id: s.id, nome: s.nome, zone: zoneAt(s.zona), floor: s.piano ?? 0, y: (s.piano ?? 0) * FLOOR_H, h: FLOOR_H, over: s.vuoto ? at(s.vuoto) : -1, tall: false,
-    x1: s.r[0]! * k, z1: s.r[1]! * k, x2: s.r[2]! * k, z2: s.r[3]! * k,
+    x1: s.r[0]! * k, z1: s.r[1]! * k, x2: s.r[2]! * k, z2: s.r[3]! * k, ...(s.pareti ? { pareti: s.pareti } : {}),
   }));
+  for (const s of j.stanze) if (s.pareti && s.pareti !== 'legno' && s.pareti !== 'muratura') throw new Error(`mappa.json: pareti sconosciute in ${s.id}: ${s.pareti}`);
   for (const r of rooms) r.tall = r.floor === 1 || !rooms.some((u) => u.floor === 1 && u.x1 < r.x2 - 0.05 && u.x2 > r.x1 + 0.05 && u.z1 < r.z2 - 0.05 && u.z2 > r.z1 + 0.05);
   const roof: Roof = { eave: j.tetto.gronda, slope: j.tetto.pendenza, z: j.tetto.navate.map((n) => n * k) };
   if (roof.eave < FLOOR_H + GLASS_H || roof.z.some((z, i) => i && z <= roof.z[i - 1]!) || rooms.some((r) => r.z1 < roof.z[0]! - 0.01 || r.z2 > roof.z.at(-1)! + 0.01)) throw new Error('mappa.json: il tetto non copre la sede');
@@ -130,7 +135,7 @@ export function buildMap(j: MapJson): GameMap {
   /** Il punto più alto del tetto sopra un tratto di muro. */
   const roofOver = (v: boolean, c: number, a: number, b: number) => (v ? Math.max(roofY(roof, a), roofY(roof, b), ...roof.z.slice(1).map((z, i) => (z + roof.z[i]!) / 2).filter((z) => z > a && z < b).map((z) => roofY(roof, z))) : roofY(roof, c));
   /** Dove finisce un tratto di parete c'è un sostegno, uno solo per incrocio. */
-  const ends = new Map<string, { x: number; z: number; floor: number; rooms: Set<number>; outer: boolean; low: boolean; top: number }>();
+  const ends = new Map<string, { x: number; z: number; floor: number; rooms: Set<number>; outer: boolean; low: boolean; solid: boolean; top: number }>();
 
   for (const floor of [0, 1]) for (const v of [true, false]) {
     const here = rooms.filter((r) => r.floor === floor);
@@ -161,7 +166,8 @@ export function buildMap(j: MapJson): GameMap {
   function wall(v: boolean, c: number, from: number, to: number, before: number, after: number, hall: number): void {
     const rs = [before, after].filter((i) => i >= 0), y = rooms[rs[0]!]!.y, floor = rooms[rs[0]!]!.floor, open = rs.every((i) => rooms[i]!.tall);
     // Fuori c'è il muro, fino al tetto o al solaio. Tra due ambienti la vetrata è aperta in alto, salvo sotto un solaio e tra l'atrio e gli uffici accanto: lì sale fino al tetto, o dal ballatoio si sparerebbe negli uffici.
-    const outer = rs.length === 1 && hall < 0, shut = hall >= 0 && rooms[rs[0]!]!.over >= 0, kind: Kind = outer ? 'muro' : 'vetro';
+    // Attorno a una stanza chiusa la parete è piena e sale anche lei fino al tetto.
+    const outer = rs.length === 1 && hall < 0, solid = !outer && [...rs, hall].some((i) => i >= 0 && rooms[i]!.pareti), shut = solid || (hall >= 0 && rooms[rs[0]!]!.over >= 0), kind: Kind = outer ? 'muro' : solid ? 'parete' : 'vetro';
     const h = outer || shut ? (open ? roofOver(v, c, from, to) : y + FLOOR_H) : y + (open ? GLASS_H : FLOOR_H);
     const line = (a: number, b: number) => (v ? { x1: c, z1: a, x2: c, z2: b } : { x1: a, z1: c, x2: b, z2: c });
     const holes: { a: number; b: number; make(a: number, b: number): void }[] = [];
@@ -183,11 +189,11 @@ export function buildMap(j: MapJson): GameMap {
       if (mid < from || mid > to) continue;
       p.used = true;
       holes.push({ a: Math.max(from, mid - half), b: Math.min(to, mid + half), make: (a, b) => {
-        if (h - y - top > 0.05) put(v, c, a, b, y + top, h, BOX.BULLET, 'vetro', rs);
+        if (h - y - top > 0.05) put(v, c, a, b, y + top, h, BOX.BULLET, kind, rs);
         else if (roofOver(v, c, a, b) - h > 0.6) put(v, c, a, b, h, h + 0.5, BOX.BULLET, 'vetro', rs); // la fascia che porta la targa
         const za = rooms[p.a]!.zone, zb = rooms[p.b]!.zone, buy = p.sblocca ? zoneAt(p.sblocca) + 1 : 0;
         const gate = za !== zb || p.ondata || p.tapparella
-          ? addGate({ ...line(a, b), floor, za, zb, wave: p.ondata ?? 0, buy, shutter: !!p.tapparella, rooms: [before, after] }) : -1;
+          ? addGate({ ...line(a, b), floor, za, zb, wave: p.ondata ?? 0, buy, shutter: !!p.tapparella, rooms: [before, after], ...(p.ondata && solid ? { assi: true } : {}) }) : -1;
         map.portals.push({ a: before, b: after, ...line(a, b), gate, up: false });
         if (gate >= 0) {
           const [kind, t] = p.ondata ? ['crepa', WALL] as const : buy ? ['sbarra', 0.4] as const : ['porta', 0.08] as const;
@@ -230,13 +236,13 @@ export function buildMap(j: MapJson): GameMap {
     }
     put(v, c, s, to, y, h, SOLID, kind, rs);
     for (const e of [from, to]) {
-      const [x, z] = v ? [c, e] : [e, c], key = `${floor} ${x.toFixed(2)} ${z.toFixed(2)}`, p = ends.get(key) ?? { x, z, floor, rooms: new Set<number>(), outer: false, low: false, top: 0 };
-      rs.forEach((i) => p.rooms.add(i)); p.outer ||= outer; p.low ||= !open; p.top = Math.max(p.top, h); ends.set(key, p);
+      const [x, z] = v ? [c, e] : [e, c], key = `${floor} ${x.toFixed(2)} ${z.toFixed(2)}`, p = ends.get(key) ?? { x, z, floor, rooms: new Set<number>(), outer: false, low: false, solid: true, top: 0 };
+      rs.forEach((i) => p.rooms.add(i)); p.outer ||= outer; p.low ||= !open; p.solid &&= solid; p.top = Math.max(p.top, h); ends.set(key, p);
     }
   }
-  // Pilastri lungo il perimetro, colonne dove due falde si incontrano o c'è un solaio da reggere; gli altri angoli sono montanti d'alluminio.
+  // Pilastri lungo il perimetro, colonne dove due falde si incontrano o c'è un solaio da reggere; gli altri angoli sono montanti d'alluminio, che tra pareti piene non servono.
   for (const p of ends.values()) {
-    const valley = roof.z.slice(1, -1).some((z) => Math.abs(z - p.z) < 0.01), y = p.floor * FLOOR_H, slab = p.floor === 0 && p.low, strong = p.outer || valley || slab;
+    const valley = roof.z.slice(1, -1).some((z) => Math.abs(z - p.z) < 0.01), y = p.floor * FLOOR_H, slab = p.floor === 0 && p.low, strong = p.outer || valley || slab; if (p.solid && !strong) continue;
     const half = (valley && !p.outer ? COLUMN : strong ? PILLAR : POST) / 2;
     box(p.x - half, p.z - half, p.x + half, p.z + half, y, slab ? y + FLOOR_H : strong ? roofY(roof, p.z) : p.top, SOLID, strong ? 'pilastro' : 'montante', [...p.rooms]);
   }

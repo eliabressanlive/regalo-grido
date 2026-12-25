@@ -237,25 +237,29 @@ function draw(CELLS: Record<string, number[]>, SHEET: number, SHEET_H: number): 
   });
 
   // ---- Marchi inventati, da incollare sulle vetrate: lettere scure sulla pellicola chiara ----
-  const BLACK = '"Segoe UI Black", "Arial Black", "Segoe UI", sans-serif', INK = '#15181a', ORANGE = '#ee7414';
-  /** Scritta larga al massimo `max`. */
-  const fit = (t: string, x: number, y: number, size: number, font: string, color: string, max: number) => { g.font = `${size}px ${font}`; const k = Math.min(1, max / g.measureText(t).width); g.save(); g.translate(x, y); g.scale(k, 1); g.fillStyle = color; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(t, 0, 0); g.restore(); };
-  cell('logo_regalo', (w, h) => { // sei pallini, il nome, il motto scritto a mano
-    ['#f08a00', '#3f9f35', '#f5c400', '#d81f26', '#7a2c84', '#0f64ad'].forEach((k, i) => dot(26 + (i % 3) * 42, h * 0.27 + Math.floor(i / 3) * 42, 18, k));
-    fit('REGALO-GRIDO', 146, h * 0.565, 96, `900 ${BLACK}`.replace('900 ', ''), INK, w - 156); text('condividi la tua corrente', w * 0.56, h * 0.82, `600 40px "Segoe Script", ${HAND}`, INK, 'center', -0.02);
+  const BLACK = '"Segoe UI Black", "Arial Black", "Segoe UI", sans-serif', INK = '#15181a';
+  /** Scritta a pezzi colorati, larga in tutto al massimo `max`. */
+  const fit = (parts: [string, string][], x: number, y: number, size: number, font: string, max: number) => { g.font = `${size}px ${font}`; const k = Math.min(1, max / g.measureText(parts.map(([t]) => t).join('')).width); let at = 0; g.save(); g.translate(x, y); g.scale(k, 1); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; for (const [t, color] of parts) { g.fillStyle = color; g.fillText(t, at, 0); at += g.measureText(t).width; } g.restore(); };
+  cell('logo_regalo', (w, h) => { // sei pacchetti visti dall'alto col nastro in croce, il nome, il motto scritto a mano
+    ['#e8622a', '#2f9a72', '#f0b429', '#c02a4a', '#5d4a9e', '#2b7fc2'].forEach((k, i) => { g.save(); g.translate(27 + (i % 3) * 44, h * 0.27 + Math.floor(i / 3) * 44); g.rotate(i % 2 ? 0.08 : -0.08); g.beginPath(); g.roundRect(-18, -18, 36, 36, 9); g.clip(); fill(k, -18, -18, 36, 36); fill('rgba(255,255,255,.9)', -18, -5, 36, 5); fill('rgba(255,255,255,.9)', 1, -18, 5, 36); g.restore(); });
+    fit([['REGALO', INK], ['-', '#e8622a'], ['GRIDO', INK]], 152, h * 0.565, 96, BLACK, w - 162); text('condividi la tua corrente', w * 0.56, h * 0.82, `600 40px "Segoe Script", ${HAND}`, INK, 'center', -0.02);
   });
-  cell('logo_trigenera', (w, h) => { // tre anelli incatenati
-    g.lineWidth = 17; g.strokeStyle = ORANGE; for (const [k, x] of [48, 104, 160].entries()) { g.beginPath(); g.arc(x, h * (k === 1 ? 0.4 : 0.6), 35, 0, T); g.stroke(); }
-    const F = '"Arial Rounded MT Bold", "Segoe UI Black", sans-serif'; g.font = `84px ${F}`; const a = g.measureText('Tri').width, all = g.measureText('Trigenera').width, k = Math.min(1, (w - 218) / all); g.save(); g.translate(210, h * 0.66); g.scale(k, 1); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = ORANGE; g.fillText('Tri', 0, 0); g.fillStyle = INK; g.fillText('genera', a, 0); g.restore();
+  cell('logo_trigenera', (w, h) => { // calore, freddo e corrente: tre anelli allacciati a trifoglio, ognuno passa sopra il successivo
+    const rings = [[62, 103, '#e4572e'], [112, 103, '#2d7fb8'], [87, 60, '#f0a41c']] as const, r = 36;
+    const arc = (k: number, a: number, b: number) => { const [x, y, color] = rings[k]!; g.strokeStyle = color; g.beginPath(); g.arc(x, y, r, a, b); g.stroke(); };
+    g.lineWidth = 13; g.lineCap = 'butt'; for (const k of [0, 1, 2]) arc(k, 0, T);
+    for (const k of [0, 1, 2]) { const [x, y] = rings[k]!, [p, q] = rings[(k + 1) % 3]!, a = Math.atan2(q - y, p - x) + Math.acos(Math.hypot(p - x, q - y) / 2 / r); arc(k, a - 0.3, a + 0.3); }
+    fit([['Tri', '#e4572e'], ['genera', INK]], 172, h * 0.66, 84, '"Arial Rounded MT Bold", "Segoe UI Black", sans-serif', w - 180);
   });
-  cell('logo_beechair', (w, h) => { // una b che è anche una sedia vista di fianco
-    const v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, '#35b0ea'); v.addColorStop(1, '#0b56a4'); g.lineCap = 'round'; g.lineWidth = 26; g.strokeStyle = v as unknown as string;
-    g.beginPath(); g.moveTo(34, 20); g.bezierCurveTo(20, 70, 22, 128, 70, 134); g.bezierCurveTo(124, 136, 130, 70, 84, 68); g.stroke(); g.lineWidth = 9; g.beginPath(); g.moveTo(60, 104); g.quadraticCurveTo(92, 112, 96, 90); g.stroke();
-    fit('ee-Chair', 134, h * 0.86, 118, BLACK, INK, w - 142);
+  cell('logo_beechair', (w, h) => { // una b che è anche una sedia vista di fianco, col cuscino color miele e le gambe
+    const v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, '#2bb3ad'); v.addColorStop(1, '#0f5670'); line([[50, 126], [38, 153]], INK, 9); line([[92, 126], [104, 153]], INK, 9); g.lineCap = 'round'; g.lineWidth = 24; g.strokeStyle = v;
+    g.beginPath(); g.moveTo(32, 18); g.bezierCurveTo(20, 66, 22, 118, 68, 124); g.bezierCurveTo(122, 126, 128, 64, 84, 62); g.stroke(); g.lineWidth = 13; g.strokeStyle = '#f2ae1c'; g.beginPath(); g.moveTo(56, 92); g.quadraticCurveTo(84, 104, 93, 82); g.stroke();
+    fit([['ee', INK], ['-', '#f2ae1c'], ['Chair', INK]], 134, h * 0.86, 118, BLACK, w - 142);
   });
-  cell('logo_vismondo', (w, h) => { // anello ovale, la V e il nome lungo l'arco
-    g.lineWidth = 15; g.strokeStyle = ORANGE; g.beginPath(); g.ellipse(w / 2, h / 2, w / 2 - 12, h / 2 - 12, 0, -T / 4 + 0.75, T * 0.75 - 0.75); g.stroke();
-    g.lineJoin = 'miter'; g.lineWidth = 25; g.lineCap = 'butt'; g.beginPath(); g.moveTo(w * 0.25, h * 0.27); g.lineTo(w * 0.5, h * 0.8); g.lineTo(w * 0.75, h * 0.27); g.stroke();
+  cell('logo_vismondo', (w, h) => { // un mappamondo aperto in alto: anello, due meridiani, la V e il nome lungo l'arco
+    g.lineWidth = 5; g.strokeStyle = 'rgba(60,66,70,.55)'; for (const k of [0.42, 0.78]) { g.beginPath(); g.ellipse(w / 2, h / 2, (w / 2 - 12) * k, h / 2 - 12, 0, -T / 4 + 1.0, T * 0.75 - 1.0); g.stroke(); }
+    g.lineWidth = 15; g.strokeStyle = '#cf4a1f'; g.beginPath(); g.ellipse(w / 2, h / 2, w / 2 - 12, h / 2 - 12, 0, -T / 4 + 0.75, T * 0.75 - 0.75); g.stroke();
+    g.strokeStyle = '#ef8a1d'; g.lineJoin = 'miter'; g.lineWidth = 29; g.lineCap = 'butt'; g.beginPath(); g.moveTo(w * 0.25, h * 0.27); g.lineTo(w * 0.5, h * 0.8); g.lineTo(w * 0.75, h * 0.27); g.stroke();
     const name = 'VISMONDO'; for (let k = 0; k < name.length; k++) { const a = -T / 4 + (k - (name.length - 1) / 2) * 0.185; text(name[k]!, w / 2 + Math.cos(a) * (w / 2 - 16), h / 2 + Math.sin(a) * (h / 2 - 16), `26px ${BLACK}`, '#3c4246', 'center', a + T / 4); }
   });
 

@@ -14,7 +14,7 @@ export type Sup = keyof typeof SUP;
 /** Lato in metri di una ripetizione della trama. */
 const TILE = [1.3, 1.5, 0.95, 1.3, 1.2, 2.4, 2.6, 1.7, 1.5, 1.3, 1.2, 1.9, 0.8, 1.7, 0.9, 0.5, 0.6, 1.6, 0.5, 0.45, 1.6, 0.8, 0.5, 1, 0.8, 3];
 /** Come si disegna una faccia: vedi il programma in packages/client/stanze.ts. */
-export const K = { dipinto: 0, vetro: 1, neon: 2, sempre: 3, acceso: 4, oggetto: 5, naturale: 6, suolo: 7, /** tavole del soffitto con i listelli */ tetto: 8, /** legno e lampade sotto il tetto, dove arriva la luce di tutte le stanze aperte */ trave: 9 } as const;
+export const K = { dipinto: 0, vetro: 1, neon: 2, sempre: 3, acceso: 4, oggetto: 5, naturale: 6, suolo: 7, /** tavole del soffitto con i listelli */ tetto: 8, /** legno e lampade sotto il tetto, dove arriva la luce di tutte le stanze aperte */ trave: 9, /** parete di tavole in piedi, con `t` */ tavole: 10 } as const;
 export type P3 = [number, number, number];
 /** Quattro angoli in senso antiorario per chi guarda la faccia. */
 export type Quad = [P3, P3, P3, P3];
@@ -26,6 +26,8 @@ let seed = 20261224;
 export const rnd = (a = 0, b = 1): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return a + (seed / 4294967296) * (b - a); };
 /** Disegna `f` con un seme suo, poi riprende da dov'era. */
 export const seeded = (n: number, f: () => void): void => { const was = seed; seed = n >>> 0; f(); seed = was; };
+/** Da qui il caso riparte da un numero fisso: chi cambia ciò che viene prima non sposta ciò che viene dopo. */
+export const restart = (n: number): void => { seed = n >>> 0; };
 export const pick = <T,>(list: readonly T[]): T => list[Math.floor(rnd(0, list.length - 1e-6))]!;
 export const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
