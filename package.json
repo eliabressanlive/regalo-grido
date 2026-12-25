@@ -31,6 +31,7 @@
     "test:latenza": "node scripts/prova-latenza.ts",
     "test:browser": "node scripts/prova-browser.ts",
     "test:predizione": "node scripts/prova-predizione.ts",
+    "test:tocco": "node scripts/prova-tocco.ts",
     "test:vista": "node scripts/prova-vista.ts",
     "test:puntatore": "node scripts/prova-puntatore.mjs"
   },

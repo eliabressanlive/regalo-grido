@@ -414,7 +414,7 @@ export class GamepadManager {
  * 2) Leggera attrazione rotazionale solo mentre il giocatore si muove o ruota la visuale.
  * Verifica sempre la linea di vista (`sim.x.sight`) e ignora i compagni di squadra.
  */
-function computeAimAssist(
+export function computeAimAssist(
   ctx: AimAssistCtx,
   dt: number,
   moveMag: number,

@@ -10,7 +10,7 @@ import {
   type ActionId, type Bindings,
 } from './comandi.ts';
 import { Console } from './console.ts';
-import { GamepadManager, MenuNavigator, type GamepadOpt } from './gamepad.ts';
+import { computeAimAssist, GamepadManager, MenuNavigator, type AimAssistCtx, type GamepadOpt } from './gamepad.ts';
 import { Hud } from './hud.ts';
 import { loadArt } from './materia.ts';
 import { Music } from './musica.ts';
@@ -20,6 +20,7 @@ import { loadBrinati } from './brinati.ts';
 import { loadSkins, View } from './scene.ts';
 import { loadSite } from './stanze.ts';
 import { BADGE_COLORS, BADGE_NAMES, BADGE_WHAT, TRAP_NAMES } from './testi.ts';
+import { Tocco } from './tocco.ts';
 
 /** Lo decide scripts/pagina.ts: vero solo in client-prove.js, quello delle prove automatiche. */
 declare const PROVE: boolean;
@@ -35,6 +36,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const params = new URLSearchParams(location.search);
 const visita = params.has('visita');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Un telefono, girato o dritto: indicatori raccolti e campo visivo più stretto, con le dita come con il controller. */
+const small = matchMedia('(max-height: 500px), (max-width: 500px)');
 
 let [wasm, config, art, clips, site, brinati, skinsArt] = await Promise.all([
   fetch('/sim.wasm').then((r) => r.arrayBuffer()) as Promise<ArrayBuffer | null>,
@@ -83,12 +86,13 @@ const MODES = Object.keys(MODE_BTN) as GameMode[];
 
 // ---- Opzioni ----
 
-/** `musica`: volume della musica, indipendente dal volume degli effetti di gioco. */
-interface ClientOpt extends GamepadOpt { sens: number; fov: number; volume: number; musica: number; musicaAttiva: boolean; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
+/** `fovTelefono`: campo visivo sugli schermi piccoli, a parte. `musica`: volume della musica, indipendente dal volume degli effetti di gioco. */
+interface ClientOpt extends GamepadOpt { sens: number; fov: number; fovTelefono: number; volume: number; musica: number; musicaAttiva: boolean; aimToggle: boolean; crouchToggle: boolean; keys: Bindings }
 const rawOpt = (() => { try { return JSON.parse(localStorage.getItem('regalo-grido') ?? '{}') as Record<string, unknown>; } catch { return {}; } })();
 const opt: ClientOpt = {
   sens: typeof rawOpt.sens === 'number' ? rawOpt.sens : 1,
   fov: typeof rawOpt.fov === 'number' ? rawOpt.fov : 80,
+  fovTelefono: typeof rawOpt.fovTelefono === 'number' ? rawOpt.fovTelefono : 60,
   volume: typeof rawOpt.volume === 'number' ? rawOpt.volume : 0.8,
   musica: typeof rawOpt.musica === 'number' ? rawOpt.musica : 0.4,
   musicaAttiva: rawOpt.musicaAttiva !== false,
@@ -103,24 +107,35 @@ const opt: ClientOpt = {
 };
 const saveOpt = () => localStorage.setItem('regalo-grido', JSON.stringify(opt));
 let codeMap = buildCodeMap(opt.keys);
-let inputMode: 'kbm' | 'gamepad' = 'kbm';
-const useKey = () => (inputMode === 'gamepad' ? 'X' : shortKeyLabel(opt.keys.usa));
+let inputMode: 'kbm' | 'gamepad' | 'tocco' = 'kbm';
+/** Con le dita si tocca la scritta stessa (`#azione`). */
+const useKey = () => (inputMode === 'gamepad' ? 'X' : inputMode === 'tocco' ? 'qui' : shortKeyLabel(opt.keys.usa));
+/** Più stretto è, più i nemici si vedono grandi. */
+const baseFov = () => (small.matches ? opt.fovTelefono : opt.fov);
+/** Quanti gradi toglie la mira: sul telefono in proporzione, o l'ottica ingrandirebbe troppo. */
+const zoomed = (deg: number) => (small.matches ? (deg * opt.fovTelefono) / 80 : deg);
 
 const music = new Music($('musica-slot'), (text) => { $('musica-nota').textContent = text; });
 const syncMusic = () => music.set(opt.musicaAttiva, opt.musica);
 
 for (const k of ['sens', 'fov', 'volume', 'musica'] as const) {
   const el = $<HTMLInputElement>(k), out = el.nextElementSibling as HTMLOutputElement;
-  el.value = String(opt[k]);
+  const key = () => (k === 'fov' && small.matches ? 'fovTelefono' : k);
   const apply = () => {
-    opt[k] = Number(el.value);
-    out.value = k === 'fov' ? `${opt.fov}°` : k === 'sens' ? opt.sens.toFixed(2) : `${Math.round(opt[k] * 100)}%`;
-    if (k === 'volume') sound.volume = opt.volume;
+    const v = opt[key()] = Number(el.value);
+    out.value = k === 'fov' ? `${v}°` : k === 'sens' ? v.toFixed(2) : `${Math.round(v * 100)}%`;
+    if (k === 'volume') sound.volume = v;
     else if (k === 'musica') syncMusic();
     saveOpt();
   };
+  const load = () => {
+    if (k === 'fov') el.min = small.matches ? '50' : '70';
+    el.value = String(opt[key()]);
+    apply();
+  };
   el.addEventListener('input', apply);
-  apply();
+  if (k === 'fov') small.addEventListener('change', load);
+  load();
 }
 
 const musicOn = $<HTMLInputElement>('musica-attiva');
@@ -131,6 +146,9 @@ syncMusicUi();
 let listening: ActionId | null = null;
 let aimToggled = false;
 let crouchToggled = false;
+/** Con le dita mira e accovacciata restano finché non si ritoccano: il pollice serve anche a girare la visuale. */
+const aimStays = () => opt.aimToggle || inputMode === 'tocco';
+const crouchStays = () => opt.crouchToggle || inputMode === 'tocco';
 const toggleInput = $<HTMLInputElement>('mira-toggle');
 const toggleOut = $('mira-toggle-stato');
 const crouchToggleInput = $<HTMLInputElement>('accovaccia-toggle');
@@ -169,6 +187,16 @@ const renderSummary = () => {
         ['X, R3, Y, RB', 'ricarica, colpo di torcia, cambia arma, pallina esplosiva (tieni per la miccia)'],
       ] as [string, string][]),
       ['Start, View', 'pausa / riprendi, misure'],
+    ]
+    : inputMode === 'tocco'
+    ? [
+      ['A sinistra', 'trascina per muoverti; in avanti oltre il cerchio: scatta'],
+      ['A destra', 'trascina per girare la visuale, anche tenendo Spara, Mira o Pallina'],
+      ['Mira, Giù', 'un tocco per attivare, uno per togliere · Giù in scatto: scivola'],
+      ...(gun ? [['Torcia', torch]] as [string, string][] : [
+        ['Scritte', isDm() ? 'tocca quella che compare per comprare armi e munizioni, attivare trappole, aprire il pacco' : 'tocca quella che compare per comprare, aprire, accendere; tienila premuta per riparare o rialzare un collega'],
+        ['Pallina', 'tieni premuto per far bruciare la miccia, lascia per lanciare'],
+      ] as [string, string][]),
     ]
     : [
       [`${[k.avanti, k.sinistra, k.indietro, k.destra].map(shortKeyLabel).join(' ')}, ${shortKeyLabel(k.scatto)}, ${shortKeyLabel(k.salta)}`, 'muoviti, scatta, salta'],
@@ -274,7 +302,14 @@ $('ripristina-pad').addEventListener('click', () => {
 });
 syncPadUi();
 
-let padPlaying = false;
+/** Si gioca senza bloccare il mouse: con il controller o con le dita. */
+let mouseless = false;
+/** L'ultimo gesto è di un dito: i finti clic e movimenti del mouse che il browser aggiunge dopo un tocco non contano. */
+let fingers = false;
+const tocco = new Tocco($('gioco'), pauseGame);
+const syncScreen = () => document.body.classList.toggle('compatto', small.matches || inputMode === 'tocco');
+small.addEventListener('change', syncScreen);
+syncScreen();
 let padButtons = 0;
 let padSuppressBtns = 0;
 let wasLocked = false;
@@ -300,10 +335,13 @@ const padManager = new GamepadManager((connected, name) => {
   }
 });
 
-function setInputMode(mode: 'kbm' | 'gamepad'): void {
+function setInputMode(mode: typeof inputMode): void {
   if (inputMode === mode) return;
+  if (mode === 'tocco' || inputMode === 'tocco') aimToggled = crouchToggled = false;
   inputMode = mode;
-  if (mode === 'kbm') menuNav.clearFocus();
+  if (mode !== 'gamepad') menuNav.clearFocus();
+  document.body.classList.toggle('tocco', mode === 'tocco');
+  syncScreen();
   renderSummary();
 }
 
@@ -311,12 +349,39 @@ function rumble(ms: number, weak: number, strong: number): void {
   if (inputMode === 'gamepad') padManager.rumble(ms, weak, strong, opt.padRumble, calm);
 }
 
-const isPlaying = () => me >= 0 && !kc.active && $('fine').hidden && $('console').hidden && $('pausa').hidden;
+const isPlaying = () => me >= 0 && !kc.active && $('fine').hidden && $('console').hidden && $('pausa').hidden === true;
 
-function resumeWithPad(): void {
+const noMouse = () => inputMode === 'tocco' || (inputMode === 'gamepad' && padManager.connected);
+const unlock = () => { if (locked()) document.exitPointerLock(); }; // su iPhone il blocco del mouse non esiste
+/** Con le dita no: aprirebbe la tastiera sopra mezza schermata. */
+const focusField = (id: string) => { if (inputMode !== 'tocco') $(id).focus(); };
+
+/**
+ * Su Android il gioco va a schermo intero e ci resta in orizzontale. Safari non lo permette alle pagine:
+ * lì si gioca nella finestra com'è, e a chi tiene il telefono dritto si dice di girarlo.
+ */
+async function landscape(): Promise<void> {
+  const o = screen.orientation as (ScreenOrientation & { lock?: (to: string) => Promise<void> }) | undefined;
+  if (document.fullscreenElement || !o?.lock || !matchMedia('(pointer: coarse)').matches || navigator.userActivation?.isActive === false) return;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await o.lock('landscape');
+  } catch { /* si gioca nella finestra com'è */ }
+}
+
+/** A ogni clic o tocco che porta in partita: i browser concedono suoni e schermo intero solo da lì. */
+function begin(): void {
   sound.start();
+  if (inputMode !== 'tocco') return;
+  void landscape();
+  scrollTo(0, 0); // la tastiera a schermo può lasciare la pagina spostata
+  navigator.wakeLock?.request('screen').catch(() => {}); // aspettando i colleghi lo schermo non si deve spegnere
+}
+
+function resumeGame(): void {
+  begin();
   if (me < 0 || !$('fine').hidden || !$('console').hidden || kc.active) return;
-  padPlaying = true;
+  mouseless = true;
   padSuppressBtns = BTN.JUMP | BTN.CROUCH | BTN.USE | BTN.RELOAD | BTN.FIRE | BTN.AIM;
   tapped = 0;
   menuNav.clearFocus();
@@ -327,11 +392,11 @@ function resumeWithPad(): void {
 
 function pauseGame(): void {
   if (me < 0 || !$('fine').hidden || !$('console').hidden || kc.active) return;
-  padPlaying = false;
+  mouseless = false;
   buttons = padButtons = tapped = 0;
   aimToggled = false;
   crouchToggled = false;
-  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  unlock();
   $('pausa').hidden = false;
   $('pausa-titolo').textContent = 'In pausa';
   $('riprendi').textContent = 'Riprendi';
@@ -428,18 +493,23 @@ function showConsole(on: boolean): void {
   if (visita || (on && me < 0 && !inAttesa)) return;
   $('console').hidden = !on;
   if (on) {
-    padPlaying = false;
+    mouseless = false;
     padButtons = 0;
-    document.exitPointerLock();
+    unlock();
     $('pausa').hidden = true;
     admin.mode(roomMode, me >= 0);
-    ($('admin-accesso').hidden ? $('admin-chiudi') : $('admin-codice')).focus();
+    focusField($('admin-accesso').hidden ? 'admin-chiudi' : 'admin-codice');
   } else if (me >= 0 && $('fine').hidden && !kc.active) {
-    if (inputMode === 'gamepad' && padManager.connected) resumeWithPad();
+    if (noMouse()) resumeGame();
     else { $('pausa').hidden = false; void lock(); }
   }
 }
 $('apri-console').addEventListener('click', () => showConsole(true));
+function toggleStats(): void {
+  const off = $('misure').hidden = !$('misure').hidden;
+  $('apri-misure').textContent = off ? 'Misure (F3)' : 'Nascondi misure (F3)';
+}
+$('apri-misure').addEventListener('click', toggleStats);
 let lostAt = 0; // quando è caduto il collegamento, 0 se c'è
 let me = -1;
 let base = 0; // dove comincia il mio giocatore nella memoria del core
@@ -545,7 +615,7 @@ function openCreateModal(): void {
   $<HTMLInputElement>('nome-stanza').value = '';
   $('crea-stanza-velo').hidden = false;
   $('crea-stanza-modale').hidden = false;
-  $<HTMLInputElement>('nome-stanza').focus();
+  focusField('nome-stanza');
 }
 
 function closeCreateModal(): void {
@@ -600,7 +670,7 @@ function openOngoingRoom(r: RoomInfo): void {
   $('avvia-partita').hidden = true;
   $('entra-partita').hidden = false;
   $('sala-attesa').hidden = false;
-  $<HTMLInputElement>('nome').focus();
+  focusField('nome');
 }
 
 function renderRooms(): void {
@@ -644,7 +714,7 @@ function renderRooms(): void {
     if (!full) btn.addEventListener('click', () => {
       if (net || me >= 0 || inAttesa) return;
       if (r.fase === 'attesa') {
-        sound.start();
+        begin();
         seat = null;
         sessionStorage.removeItem(SEAT);
         $('brinati-messaggio').textContent = 'Ingresso nella stanza…';
@@ -794,11 +864,12 @@ function start(id: number, look?: number): void {
   hud.show('dm-classifica', dm && !visita);
   for (const id of ['menu-principale', 'pannello-brinati', 'sala-attesa', 'visita-scheda']) $(id).hidden = true;
   $('gioco').hidden = false;
+  $('tocco').dataset.modo = visita ? 'visita' : roomMode;
   if ($('fine').hidden && $('console').hidden) {
-    if (inputMode === 'gamepad' && padManager.connected) {
-      resumeWithPad();
+    if (noMouse()) {
+      resumeGame();
     } else if (document.pointerLockElement !== canvas) {
-      padPlaying = false;
+      mouseless = false;
       $('pausa').hidden = false;
     }
   }
@@ -815,8 +886,8 @@ function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
   if (net) { net.close(true); net = null; }
   seat = null;
   sessionStorage.removeItem(SEAT);
-  document.exitPointerLock();
-  padPlaying = false;
+  unlock();
+  mouseless = false;
   padButtons = 0;
   padSuppressBtns = 0;
   padManager.resetInput();
@@ -874,7 +945,7 @@ function leaveRoom(msg = '', openPanel: GameMode | null = null): void {
   sim.anim.pflags.fill(0);
   view.setGrenades(0, gOut);
   view.roll = 0;
-  view.camera.fov = opt.fov;
+  view.camera.fov = baseFov();
   view.camera.updateProjectionMatrix();
   view.refresh();
   hud.reset();
@@ -917,7 +988,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
         admin.mode(roomMode, false);
         admin.welcome();
         renderWaitingRoom();
-        $<HTMLInputElement>('nome').focus();
+        focusField('nome');
       } else {
         inAttesa = false;
         waitingId = -1;
@@ -943,9 +1014,9 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
     } else if (m.t === 'admin') admin.answer(m.ok);
     else if (m.t === 'valori') { for (const [id, v] of Object.entries(m.valori)) sim.tune(id, v); admin.values(m.valori); }
     else if (m.t === 'fine') {
-      padPlaying = false;
+      mouseless = false;
       padButtons = 0;
-      document.exitPointerLock();
+      unlock();
       hud.show('pausa', false);
       lastSummary = m;
       if (isDmMode(m.modo) && m.killcam) startKillcam(m.killcam, m);
@@ -978,8 +1049,8 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
         easeX = easeZ = 0;
         view.refresh();
         hud.show('fine', false);
-        if (inputMode === 'gamepad' && padManager.connected && $('console').hidden) {
-          resumeWithPad();
+        if (noMouse() && $('console').hidden) {
+          resumeGame();
         } else {
           $('pausa').hidden = document.pointerLockElement === canvas || !$('console').hidden;
         }
@@ -1018,7 +1089,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
     hud.text('perso', code === MOVED ? 'Stai giocando in un\'altra scheda: questa si ferma.' : code === KICKED ? 'Un amministratore ti ha tolto dalla partita. Per rientrare ricarica la pagina.' : 'Collegamento perso. Provo a rientrare…');
     hud.show('perso', true);
     if (code === KICKED) { seat = null; sessionStorage.removeItem(SEAT); }
-    if (code === MOVED || code === KICKED) { music.stop(); document.exitPointerLock(); return; }
+    if (code === MOVED || code === KICKED) { music.stop(); unlock(); return; }
     reconnectTimer = window.setTimeout(() => connect(
       { crea: false, id: roomId, nome: roomName },
       { nome: seat?.nome || profile.nome, ruolo: seat?.ruolo || profile.ruolo, skin: seat?.skin || profile.skin, chiave: seat?.chiave },
@@ -1032,7 +1103,7 @@ function connect(target: ConnectTarget, profile: ConnectProfile): void {
 
 function joinOngoingMatch(): void {
   if (!pendingJoin || net || me >= 0 || inAttesa) return;
-  sound.start();
+  begin();
   $('attesa-messaggio').textContent = 'Collegamento…';
   seat = null;
   sessionStorage.removeItem(SEAT);
@@ -1048,12 +1119,13 @@ for (const m of MODES) if (m !== 'brinati') $(MODE_BTN[m]).addEventListener('cli
   if (net || me >= 0 || inAttesa) return;
   setModePanel(panelMode === m ? null : m);
 });
+$('chiudi-pannello').addEventListener('click', () => { if (!net) setModePanel(null); });
 $('apri-crea-stanza').addEventListener('click', openCreateModal);
 $('annulla-crea-stanza').addEventListener('click', closeCreateModal);
 $('crea-stanza-velo').addEventListener('click', closeCreateModal);
 $<HTMLFormElement>('crea-stanza-modale').addEventListener('submit', (e) => {
   e.preventDefault();
-  sound.start();
+  begin();
   if (net || me >= 0 || inAttesa) return;
   $('crea-messaggio').textContent = 'Creazione stanza…';
   seat = null;
@@ -1061,7 +1133,7 @@ $<HTMLFormElement>('crea-stanza-modale').addEventListener('submit', (e) => {
   connect({ crea: true, nomeStanza: $<HTMLInputElement>('nome-stanza').value.trim(), modo: panelMode ?? 'brinati' }, { nome: $<HTMLInputElement>('nome').value, ruolo: role.value, skin: selectedSkin });
 });
 $('rientra-stanza').addEventListener('click', () => {
-  sound.start();
+  begin();
   if (!seat || net || me >= 0 || inAttesa) return;
   $('menu-messaggio').textContent = 'Riconnessione…';
   connect(
@@ -1070,7 +1142,7 @@ $('rientra-stanza').addEventListener('click', () => {
   );
 });
 $('avvia-partita').addEventListener('click', () => {
-  sound.start();
+  begin();
   if (!inAttesa || waitingId !== roomHost) return;
   sendProfileNow();
   net?.json({ t: 'avvia' });
@@ -1088,7 +1160,7 @@ $('rivedi-killcam').addEventListener('click', () => {
 });
 $<HTMLFormElement>('visita-scheda').addEventListener('submit', (e) => {
   e.preventDefault();
-  sound.start();
+  begin();
   if (me >= 0) return;
   start(0);
   hud.show('ondata', false);
@@ -1115,9 +1187,9 @@ function openSummary(s: Summary): void {
 $('rigioca').addEventListener('click', (e) => {
   if (me < 0 || me !== roomHost) return;
   net?.json({ t: 'rigioca' });
-  if (inputMode === 'gamepad' && e.detail === 0) {
-    sound.start();
-    padPlaying = true;
+  if (inputMode === 'tocco' || (inputMode === 'gamepad' && e.detail === 0)) {
+    begin();
+    mouseless = true;
   } else {
     void lock();
   }
@@ -1239,16 +1311,26 @@ addEventListener('auxclick', (e) => {
   if (locked() || listening) e.preventDefault();
 }, true);
 
+for (const type of ['pointerdown', 'pointermove'] as const) addEventListener(type, (e) => {
+  fingers = e.pointerType === 'touch';
+  if (fingers && type === 'pointerdown') setInputMode('tocco');
+}, { capture: true, passive: true });
+// Chi entra in una partita avviata da altri non ha toccato niente: lo schermo intero si chiede al primo dito che si alza.
+$('gioco').addEventListener('touchend', () => { if (tocco.on) void landscape(); }, { passive: true });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && tocco.on) pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && tocco.on) pauseGame(); });
+
 addEventListener('keydown', (e) => {
   if (listening) return;
-  setInputMode('kbm');
+  // La tastiera a schermo serve solo a scrivere il nome.
+  if (inputMode !== 'tocco' || !(e.target as HTMLElement).matches?.('input')) setInputMode('kbm');
   if (e.code === 'F2') { e.preventDefault(); showConsole($('console').hidden === true); return; }
   if (e.code === 'Escape' && !$('console').hidden) { e.preventDefault(); showConsole(false); return; }
   if (e.code === 'Escape' && kc.active) { e.preventDefault(); stopKillcam(true); return; }
-  if (e.code === 'Escape' && me >= 0 && padPlaying && !locked() && $('pausa').hidden && $('fine').hidden) { e.preventDefault(); pauseGame(); return; }
+  if (e.code === 'Escape' && me >= 0 && mouseless && !locked() && $('pausa').hidden && $('fine').hidden) { e.preventDefault(); pauseGame(); return; }
   if (e.code === 'Escape' && !$('crea-stanza-modale').hidden && !net) { e.preventDefault(); closeCreateModal(); return; }
   if (e.code === 'Escape' && !visita && !$('pannello-brinati').hidden && $('crea-stanza-modale').hidden && !net) { e.preventDefault(); setModePanel(null); return; }
-  if (e.code === 'F3') { e.preventDefault(); $('misure').hidden = !$('misure').hidden; return; }
+  if (e.code === 'F3') { e.preventDefault(); toggleStats(); return; }
   const btn = codeMap.get(e.code);
   // In pausa la barra spaziatrice deve ancora premere i pulsanti.
   if (me < 0 || !btn || (e.target as HTMLElement).matches?.(locked() ? 'input,select' : 'input,select,button')) return;
@@ -1259,11 +1341,11 @@ addEventListener('keyup', (e) => {
   const btn = codeMap.get(e.code);
   if (btn) onActionUp(btn);
 });
-addEventListener('blur', () => { buttons = padButtons = 0; aimToggled = false; crouchToggled = false; });
+addEventListener('blur', () => { buttons = padButtons = 0; aimToggled = false; crouchToggled = false; tocco.reset(); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 const locked = () => document.pointerLockElement === canvas;
 addEventListener('mousedown', (e) => {
-  if (e.isTrusted) setInputMode('kbm');
+  if (e.isTrusted && !fingers) setInputMode('kbm');
   if (!locked()) return;
   const btn = codeMap.get(mouseCode(e.button));
   if (btn) { onActionDown(btn, false); e.preventDefault(); }
@@ -1284,6 +1366,7 @@ addEventListener('wheel', (e) => {
   }
 }, { passive: true });
 addEventListener('mousemove', (e) => {
+  if (fingers) return;
   if (!locked()) {
     if (Math.abs(e.movementX) > 4 || Math.abs(e.movementY) > 4) setInputMode('kbm');
     return;
@@ -1306,10 +1389,10 @@ async function lock(): Promise<void> {
     catch (err) { rawMouse = `rifiutato: ${(err as Error).name}`; }
   }
 }
-canvas.addEventListener('click', () => { setInputMode('kbm'); void lock(); });
+canvas.addEventListener('click', () => { if (fingers) return; setInputMode('kbm'); void lock(); });
 $('riprendi').addEventListener('click', (e) => {
-  if (inputMode === 'gamepad' && e.detail === 0) {
-    resumeWithPad();
+  if (inputMode === 'tocco' || (inputMode === 'gamepad' && e.detail === 0)) {
+    resumeGame();
   } else {
     setInputMode('kbm');
     void lock();
@@ -1318,16 +1401,16 @@ $('riprendi').addEventListener('click', (e) => {
 document.addEventListener('pointerlockchange', () => {
   const nowLocked = locked();
   if (nowLocked) {
-    padPlaying = false;
+    mouseless = false;
   } else {
     buttons = 0;
     aimToggled = false;
     crouchToggled = false;
-    if (wasLocked) padPlaying = false;
+    if (wasLocked) mouseless = false;
   }
   wasLocked = nowLocked;
   if (me >= 0) {
-    if ($('fine').hidden && !kc.active && !padPlaying) $('pausa').hidden = nowLocked || !$('console').hidden;
+    if ($('fine').hidden && !kc.active && !mouseless) $('pausa').hidden = nowLocked || !$('console').hidden;
     $('pausa-titolo').textContent = 'In pausa';
     $('riprendi').textContent = 'Riprendi';
   }
@@ -1372,7 +1455,7 @@ const eyeOffset = (alive: number, crouch: number, slideT: number) =>
 function stepLocal(): void {
   seq++;
   if (PROVE && auto) { yaw += auto.spin; if (auto.mira) takeAim(); }
-  if (opt.aimToggle && aimToggled && (
+  if (aimStays() && aimToggled && (
     pu[base + P.alive] !== LIFE.UP ||
     pf[base + P.reload]! > 0 ||
     pf[base + P.swap]! > 0 ||
@@ -1380,9 +1463,9 @@ function stepLocal(): void {
     pf[base + P.cook]! > 0 ||
     pf[base + P.helping]! > 0
   )) aimToggled = false;
-  if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0)) crouchToggled = false;
+  if (crouchStays() && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0)) crouchToggled = false;
   const h = seq % HIST;
-  histB[h] = PROVE && auto ? auto.buttons : resolveButtons(buttons | padButtons, tapped, opt.aimToggle, aimToggled, opt.crouchToggle, crouchToggled);
+  histB[h] = PROVE && auto ? auto.buttons : resolveButtons(buttons | padButtons, tapped, aimStays(), aimToggled, crouchStays(), crouchToggled);
   tapped = 0;
   histYaw[h] = Math.round(((yaw % TAU) + TAU) % TAU / TAU * 65536) & 0xffff;
   histPitch[h] = Math.round(Math.min(1.55, pitch + kick) / TAU * 65536);
@@ -1392,10 +1475,10 @@ function stepLocal(): void {
   prevY = pf[base + P.y]!;
   prevZ = pf[base + P.z]!;
   const shots = pu[base + P.shots]!, reload = pf[base + P.reload]!, swap = pf[base + P.swap]!, melee = pf[base + P.melee]!, air = pu[base + P.air]!;
-  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!, overheated = pf[base + P.overheated]!, slideBefore = pf[base + P.slideT]!;
+  const cook = pf[base + P.cook]!, throwT = pf[base + P.throwT]!, overheated = pf[base + P.overheated]!, slideBefore = pf[base + P.slideT]!, ranBefore = pu[base + P.running]!;
   sim.command(me, histB[h]!, histYaw[h]!, histPitch[h]!, histView[h]!);
   sim.x.step_player(me);
-  if (opt.aimToggle && aimToggled && (
+  if (aimStays() && aimToggled && (
     pu[base + P.alive] !== LIFE.UP ||
     pf[base + P.reload]! > 0 ||
     pf[base + P.swap]! > 0 ||
@@ -1403,7 +1486,9 @@ function stepLocal(): void {
     pf[base + P.cook]! > 0 ||
     pf[base + P.helping]! > 0
   )) aimToggled = false;
-  if (opt.crouchToggle && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0 || pu[base + P.air]! > 0)) crouchToggled = false;
+  if (crouchStays() && crouchToggled && (pu[base + P.alive] !== LIFE.UP || pu[base + P.helping]! > 0 || pu[base + P.air]! > 0)) crouchToggled = false;
+  // Con la leva in fondo «Giù» serve solo a scivolare: alla fine, o se manca lo slancio, si corre in piedi. Da tastiera basta lasciare il tasto.
+  if (inputMode === 'tocco' && pf[base + P.slideT]! <= 0 && (slideBefore > 0 ? padButtons & BTN.SPRINT : ranBefore)) crouchToggled = false;
   if (slideBefore <= 0 && pf[base + P.slideT]! > 0) {
     sound.flat('aria', 0.34, 0.72);
     sound.flat('passo', 0.35, 0.58);
@@ -1834,7 +1919,7 @@ function onEvent(kind: number, a: number, b: number, x: number, y: number, z: nu
       if (mine) sound.flat('snocutrice_pronta', 0.55);
       view.flash(x, y, z, calm ? 1.0 : 3.0);
       view.burst(x, y, z, calm ? 16 : 36, 4.4, 0.036, 1.85, 1.45, 0.35, 0.9);
-      if (mine) hud.note(`${upName} pronta! Premi ${useKey()} per ritirarla`, 4.5);
+      if (mine) hud.note(`${upName} pronta! ${inputMode === 'tocco' ? 'Torna a ritirarla' : `Premi ${useKey()} per ritirarla`}`, 4.5);
       break;
     }
     case EV.SNOC_TAKE: {
@@ -2002,7 +2087,7 @@ function musicBox(dt: number, x: number, y: number, z: number): void {
 const SEDE = config.gioco.sede!, BADGE_COST = [0, SEDE.badgeSicurezza!, SEDE.badgeStraordinari!, SEDE.badgeSalute!];
 /** Cosa succede premendo F qui e adesso: lo dice il core, che è anche chi lo farà. */
 function useText(): string {
-  const [kind, k] = sim.target(me), { map, site, siteF } = sim, point = map.points[k], uk = useKey();
+  const [kind, k] = sim.target(me), { map, site, siteF } = sim, point = map.points[k], uk = inputMode === 'tocco' ? 'Tocca' : useKey();
   const powered = point !== undefined && (site[S.lit]! >>> map.rooms[point.room]!.zone & 1) !== 0;
   switch (kind) {
     case USE.RACK: {
@@ -2223,7 +2308,7 @@ function refreshHud(): void {
   const cr = pf[base + P.crouch]!;
   const crouchAcc = 1 - (1 - config.gioco.giocatore.precisioneAccovacciato) * cr;
   const spread = w ? (w.dispersione + (w.dispersioneMira - w.dispersione) * aim) * crouchAcc * (1 + pf[base + P.bloom]! + 0.4 * moving * (1 - aim) * (1 - 0.45 * cr)) : 0.04;
-  hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((opt.fov * Math.PI) / 360)) * innerHeight * 0.5)}px`);
+  hud.style('centro', '--apri', `${Math.round(5 + (spread / Math.tan((baseFov() * Math.PI) / 360)) * innerHeight * 0.5)}px`);
   hud.style('centro', '--mirino', life === LIFE.DEAD || !w || (aim > 0.6 && w.id !== 'schiaccianoci' && !w.cono) ? '0' : '1');
 
   let text = '';
@@ -2379,7 +2464,7 @@ function startKillcam(clip: KillcamClip, summary: Summary): void {
   kc.victimSeen = false;
   kc.fakePf.fill(0);
   kc.fakePu.fill(0);
-  document.exitPointerLock();
+  unlock();
   for (const id of ['pausa', 'fine', 'console', 'dm-respawn', 'azione', 'terra', 'annuncio', 'direzione', 'radar']) hud.show(id, false);
   hud.clearWaveScare();
   hud.show('gioco', true);
@@ -2407,7 +2492,7 @@ function stopKillcam(showSummary: boolean): void {
   kc.summary = null;
   $('killcam').hidden = true;
   hud.show('ottica', false);
-  view.camera.fov = opt.fov;
+  view.camera.fov = baseFov();
   view.camera.updateProjectionMatrix();
   // Ripristina skin, colori e nomi del roster corrente.
   if (lastRoster.length > 0) roster(lastRoster);
@@ -2592,7 +2677,7 @@ function stepKillcam(dt: number): void {
   }
   const scopeOn = kw?.id === 'eliostato' && kc.fakePf[P.aim]! > 0.72;
   hud.show('ottica', scopeOn);
-  const fov = opt.fov - (kw?.id === 'eliostato' ? 44 : 14) * kc.fakePf[P.aim]! + hands.punch * 0.55;
+  const fov = baseFov() - zoomed(kw?.id === 'eliostato' ? 44 : 14) * kc.fakePf[P.aim]! + hands.punch * 0.55;
   if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
   view.roll = hands.roll;
   sim.x.animate(simDt, kx, ky, kz);
@@ -2665,6 +2750,12 @@ function canUseNow(): boolean {
   });
 }
 
+const scoped = () => {
+  const slot = pu[base + P.slot]!;
+  return pf[base + P.aim]! > 0.72 && sim.weaponCfg(pu[base + P.weapon + slot]!, pu[base + P.upgraded + slot]!)?.id === 'eliostato';
+};
+const assistCtx = (): AimAssistCtx => ({ sim, me, base, eyeY: pf[base + P.y]! + eye, yaw, pitch, aim: pf[base + P.aim]!, isDm: isDm(), isTdm: isTdm(), myTeam, playerTeams, visita });
+
 function pollController(now: number, s: number): void {
   const playing = isPlaying();
   const showGuide = !playing && inputMode === 'gamepad' && padManager.connected;
@@ -2681,13 +2772,13 @@ function pollController(now: number, s: number): void {
         if (!$('console').hidden) showConsole(false);
         else if (kc.active) stopKillcam(true);
         else if (!$('crea-stanza-modale').hidden && !net) closeCreateModal();
-        else if (!$('pausa').hidden) resumeWithPad();
+        else if (!$('pausa').hidden) resumeGame();
         else if (!$('sala-attesa').hidden) leaveRoom('', null);
         else if (!$('pannello-brinati').hidden && !net) setModePanel(null);
         else if (!$('fine').hidden) leaveRoom('', null);
       },
       onStart: () => {
-        if (!$('pausa').hidden) resumeWithPad();
+        if (!$('pausa').hidden) resumeGame();
         else if (!$('sala-attesa').hidden && !$('avvia-partita').hidden) $('avvia-partita').click();
         else if (!$('sala-attesa').hidden && !$('entra-partita').hidden) $('entra-partita').click();
         else if (!$('fine').hidden && !$('rigioca').hidden) $('rigioca').click();
@@ -2698,55 +2789,54 @@ function pollController(now: number, s: number): void {
   }
 
   menuNav.clearFocus();
-  const slot = pu[base + P.slot]!;
-  const w = sim.weaponCfg(pu[base + P.weapon + slot]!, pu[base + P.upgraded + slot]!);
-  const aimFrac = pf[base + P.aim]!;
-  const scoped = w?.id === 'eliostato' && aimFrac > 0.72;
   const st = padManager.pollGameplay(
     s,
     opt,
     canUseNow(),
-    aimFrac,
-    scoped,
-    inputMode === 'gamepad' ? {
-      sim,
-      me,
-      base,
-      eyeY: pf[base + P.y]! + eye,
-      yaw,
-      pitch,
-      aim: aimFrac,
-      isDm: isDm(),
-      isTdm: isTdm(),
-      myTeam,
-      playerTeams,
-      visita,
-    } : null,
+    pf[base + P.aim]!,
+    scoped(),
+    inputMode === 'gamepad' ? assistCtx() : null,
   );
   if (st.anyInput) setInputMode('gamepad');
   if (st.pausePressed) { pauseGame(); return; }
-  if (st.viewPressed) $('misure').hidden = !$('misure').hidden;
+  if (st.viewPressed) toggleStats();
 
   // Rilascia la soppressione dei tasti usati per chiudere il menu pausa appena tornano a riposo.
   padSuppressBtns &= st.held;
-  const pressed = st.pressed & ~padSuppressBtns;
-  const held = st.held & ~padSuppressBtns;
+  drive(st.pressed & ~padSuppressBtns, st.held & ~padSuppressBtns, st.dyaw, st.dpitch);
+}
 
-  if (pressed) {
-    if (opt.aimToggle && (pressed & BTN.AIM)) aimToggled = !aimToggled;
-    if (opt.crouchToggle && (pressed & BTN.CROUCH)) crouchToggled = !crouchToggled;
-    if (opt.aimToggle && (pressed & AIM_CANCEL_BTNS)) aimToggled = false;
-    if (opt.crouchToggle && (pressed & CROUCH_CANCEL_BTNS)) crouchToggled = false;
-    tapped |= pressed & ~(opt.aimToggle ? BTN.AIM : 0) & ~(opt.crouchToggle ? BTN.CROUCH : 0);
-  }
-  padButtons = held & ~(opt.aimToggle ? BTN.AIM : 0) & ~(opt.crouchToggle ? BTN.CROUCH : 0);
+/** Tasti e visuale del controller o delle dita, per il fotogramma corrente. */
+function drive(pressed: number, held: number, dyaw: number, dpitch: number): void {
+  const stay = (aimStays() ? BTN.AIM : 0) | (crouchStays() ? BTN.CROUCH : 0);
+  if (pressed & stay & BTN.AIM) aimToggled = !aimToggled;
+  if (pressed & stay & BTN.CROUCH) crouchToggled = !crouchToggled;
+  if (stay & BTN.AIM && pressed & AIM_CANCEL_BTNS) aimToggled = false;
+  if (stay & BTN.CROUCH && pressed & CROUCH_CANCEL_BTNS) crouchToggled = false;
+  tapped |= pressed & ~stay;
+  padButtons = held & ~stay;
+  if (dyaw === 0 && dpitch === 0) return;
+  yaw += dyaw;
+  pitch = Math.max(-1.5, Math.min(1.5, pitch + dpitch));
+  turnX += dyaw;
+  turnY -= dpitch;
+}
 
-  if (st.dyaw !== 0 || st.dpitch !== 0) {
-    yaw += st.dyaw;
-    pitch = Math.max(-1.5, Math.min(1.5, pitch + st.dpitch));
-    turnX += st.dyaw;
-    turnY -= st.dpitch;
-  }
+/** Radianti per punto trascinato, con sensibilità 1: mezzo schermo di telefono è quasi mezzo giro. */
+const DRAG = 0.006;
+const aimBtn = $('t-mira'), crouchBtn = $('t-giu');
+function pollTouch(s: number): void {
+  tocco.on = inputMode === 'tocco' && isPlaying();
+  hud.show('tocco', tocco.on);
+  if (!tocco.on) return;
+  const k = DRAG * opt.sens * (scoped() ? 0.32 : 1 - 0.45 * pf[base + P.aim]!);
+  let dyaw = -tocco.dx * k, dpitch = -tocco.dy * k * 0.7;
+  if (opt.padAimAssist && !visita) ({ dyaw, dpitch } = computeAimAssist(assistCtx(), s, tocco.move, tocco.dx || tocco.dy ? 1 : 0, dyaw, dpitch));
+  const may = aimToggled ? ~BTN.SPRINT : ~0; // in mira la leva spinta in fondo non scatta: lo scatto toglierebbe la mira
+  drive(tocco.pressed & may, tocco.held & may, dyaw, dpitch);
+  tocco.next();
+  aimBtn.classList.toggle('attivo', aimToggled);
+  crouchBtn.classList.toggle('attivo', crouchToggled);
 }
 
 function frame(now: number): void {
@@ -2754,6 +2844,7 @@ function frame(now: number): void {
   const t0 = performance.now(), dt = Math.max(0, now - last), s = Math.min(0.1, dt / 1000);
   last = now;
   pollController(now, s);
+  pollTouch(s);
   // Nessuno ha chiuso il collegamento, ma non arriva più niente: si riprova da capo.
   if (me >= 0 && net && !lostAt && now - lastHeard > 4000 && !document.hidden) net.abandon();
   if (kc.active) {
@@ -2800,7 +2891,7 @@ function frame(now: number): void {
     turnX = turnY = 0;
     const scopeOn = mine && w?.id === 'eliostato' && pf[base + P.aim]! > 0.72;
     hud.show('ottica', scopeOn);
-    const fov = opt.fov - (w?.id === 'eliostato' ? 44 : w?.id === 'tagliabete' ? 5 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0) + slideVis * 4.5 * (1 - (mine ? pf[base + P.aim]! : 0));
+    const fov = baseFov() - zoomed(w?.id === 'eliostato' ? 44 : w?.id === 'tagliabete' ? 5 : 14) * (mine ? pf[base + P.aim]! : 0) + (mine ? hands.punch * 0.55 : 0) + slideVis * 4.5 * (1 - (mine ? pf[base + P.aim]! : 0));
     if (Math.abs(view.camera.fov - fov) > 0.01) { view.camera.fov = fov; view.camera.updateProjectionMatrix(); }
     view.draw(x, feet + eye - landed * 0.07, z, feet, look + jolt * wob(37) * 0.05, lookPitch + jolt * wob(53) * 0.06, s, mine && !scopeOn ? hands : null);
     sound.listen(x, feet, z, look);

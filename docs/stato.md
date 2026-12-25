@@ -1,5 +1,26 @@
 # Stato
 
+## Telefono: comandi a dita e schermo piccolo (25/12/2026)
+
+Dal telefono si giocava solo con un controller, e gli indicatori coprivano mezzo schermo. Adesso si gioca con le dita, e menu e indicatori sono ridisegnati per i telefoni anche per chi usa il controller. Cambia solo il client: server, core e regole sono quelli di prima. I gesti sono nel README.
+
+| Cosa | Com'è adesso |
+|---|---|
+| Avvio | «Gioca» aspettava il blocco del mouse, che su iPhone non esiste. Con le dita si entra senza, come già con il controller |
+| Comandi | Leva che nasce sotto il pollice sinistro, visuale trascinando a destra anche da un pulsante, nove pulsanti. Per comprare o riparare si tocca la scritta |
+| Indicatori | In alto e più piccoli. In classifica i primi tre e chi gioca, delle eliminazioni le ultime tre |
+| Campo visivo | Sugli schermi piccoli un valore a parte, 60°: i nemici appaiono circa il 45% più grandi che a 80°. La mira toglie gradi in proporzione |
+| Menu | Da 667×331 in su le quattro modalità, «Avvia partita», «Riprendi» e «Un'altra partita» si toccano senza scorrere |
+| Orientamento | Android: schermo intero, bloccato in orizzontale. iPhone: a telefono dritto un avviso chiede di girarlo |
+
+- **Come funziona:** `packages/client/tocco.ts` trasforma le dita negli stessi tasti di tastiera e controller; `pollTouch` e `drive` in `main.ts` li passano alla predizione. A ogni tocco il browser aggiunge finti eventi del mouse: `fingers` li scarta, o il gioco tornerebbe a mouse e tastiera.
+- **Dove si regola:** leva e soglia dello scatto in cima a `tocco.ts`; velocità della visuale in `DRAG` di `main.ts`; pulsanti e indicatori nel blocco «Schermi piccoli e comandi a dita» di `index.html`. «Schermo piccolo» vuol dire un lato fino a 500 punti: è scritto in `small` di `main.ts` e nelle `@media` di `index.html`, da cambiare insieme.
+- **Mira e Giù:** con le dita restano attivi finché non si ritoccano, qualunque sia l'opzione in pausa. Con la leva in fondo Giù serve solo a scivolare: alla fine, o se manca lo slancio, si torna a correre in piedi.
+- **Chi bara:** girare di scatto e staccare il dito non viene preso per una mira automatica. Nessun errore in 24.000 partite simulate da 60 scatti, tra 15 e 60 fotogrammi al secondo.
+- **Limiti:** su iPhone lo schermo intero si ha solo aggiungendo il gioco alla schermata Home. Contro chi usa il mouse, chi gioca con le dita resta svantaggiato anche con la mira assistita.
+- **Da provare su telefoni veri:** fluidità, calore, comodità dei pulsanti, schermo intero e rotazione su Android, audio e bordo dello schermo su iPhone. Qui tutto è stato provato in Chrome, che finge misure, dita e funzioni mancanti.
+- **Verifiche:** passano tipi, core (62 prove), build e tutte le prove `test:*`, compresa la nuova `test:tocco`. Menu, partita, pausa, console e finale guardati in foto a sei misure di telefono e tablet; a 1280×720 il gioco è quello di prima. `npm run bench` supera i soliti due limiti su nove, senza peggiorare: triangoli (301.587 su 300.000) e avvio (7,1 s su 5).
+
 ## Sede come nei video: tetto, vetrate e arredi (25/12/2026)
 
 Rifatta sui due video dell'atrio e dell'ufficio Prodotto. Pianta, varchi, percorsi e struttura del piano di sopra sono quelli di prima.

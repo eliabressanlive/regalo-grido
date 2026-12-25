@@ -32,6 +32,25 @@ La partita parte quando entra il primo giocatore. Per girare tutta la sede senza
 
 **Se cade la rete:** il gioco riprova da solo e il posto resta riservato per 60 secondi. Ricaricando la pagina basta premere «Rientra».
 
+### Dal telefono
+
+Si gioca in orizzontale, con le dita o con un controller. I comandi compaiono al primo tocco.
+
+| Gesto | Azione |
+|---|---|
+| Trascinare a sinistra | Muoversi; in avanti oltre il cerchio, scattare |
+| Trascinare a destra, anche partendo da un pulsante | Girare la visuale |
+| Mira, Giù | Un tocco attiva, un altro toglie. Giù mentre si scatta: scivolare |
+| Toccare la scritta che compare | Comprare, aprire, accendere. Tenendola premuta: riparare o rialzare un collega |
+| Pallina | Si tiene premuta per far bruciare la miccia, si lascia per lanciare |
+
+- **Android:** il gioco va da solo a schermo intero e resta in orizzontale.
+- **iPhone:** Safari non concede lo schermo intero. Per togliere le barre: Condividi, «Aggiungi alla schermata Home», e si apre da lì.
+- **Mira assistita:** la stessa del controller. Si spegne in pausa, sotto «Controller Xbox / Joystick».
+- **Campo visivo:** sul telefono è a parte, 60° invece di 80°, così i nemici si vedono più grandi. Si cambia in pausa.
+- **Primo avvio:** scarica circa 23 MB, meglio in Wi-Fi.
+- **Se va a scatti:** in pausa, «Misure» mostra quanto dura un fotogramma.
+
 ## Stanze
 
 - **Quante:** al massimo 12 insieme, e 3 aperte dallo stesso indirizzo. Entrare nelle stanze degli altri non conta.
@@ -146,6 +165,7 @@ Tutti i valori stanno in `config/`: `gioco.json` (giocatore, ondate, nemici, ene
 | `npm run test:armi` | Gioco delle armi: tutta la scala nel core, la stanza sul server, menu, HUD e classifica con Chrome ed Edge. Per eseguirne una parte: `node scripts/prova-armi.ts nucleo`, `server` o `browser` |
 | `npm run test:radar` | Radar nelle tre modalità, letto dai colori disegnati, e prezzi delle rastrelliere, con Chrome ed Edge |
 | `npm run test:accovacciamento` | Accovacciata e scivolata: velocità, mira, colpi, comandi, due browser |
+| `npm run test:tocco` | Comandi a dita e schermo da telefono, con tre Chrome che si fingono iPhone e Android: ogni pulsante, menu e indicatori da 667×331 al tablet |
 | `npm run test:ombre` | Ombre sui vetri e luce, misurate su immagini vere |
 | `npm run test:latenza` | Chrome ed Edge con 80 ms e 3% di perdita simulati. Da eseguire da solo |
 | `npm run test:browser` | Chrome ed Edge dall'IP locale, pagina ricaricata, ripiego su WebSocket |

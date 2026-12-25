@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Aggiunto alla schermata Home, il gioco si apre senza le barre del browser: su iPhone è l'unico modo. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="REGALO-GRIDO">
 <title>REGALO-GRIDO</title>
 <link rel="icon" href="data:,">
 <style>
@@ -24,9 +28,11 @@
     --mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; overflow: hidden; user-select: none; background: #040910; }
+  body { margin: 0; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; background: #040910; }
+  input { user-select: text; -webkit-user-select: text; }
   [hidden] { display: none !important; }
-  #vista { display: block; width: 100vw; height: 100vh; }
+  /* Non 100vh: sul telefono conta anche le barre del browser, e il mirino non starebbe più al centro dell'immagine. */
+  #vista { position: fixed; inset: 0; width: 100%; height: 100%; }
 
   /* ---- Backdrop atmosferico dei menu (zero costo GPU durante la partita) ---- */
   #menu-scena {
@@ -241,7 +247,7 @@
     margin: auto;
     width: min(29rem, calc(100vw - 2rem));
     height: fit-content;
-    max-height: calc(100vh - 2rem);
+    max-height: calc(100% - 2rem);
     overflow: hidden auto;
     display: grid;
     gap: 0.78rem;
@@ -666,7 +672,7 @@
     inset: 0 auto 0 0;
     margin: 0;
     width: var(--sidebar-w);
-    height: 100vh;
+    height: 100%;
     max-height: none;
     border-radius: 0;
     border-left: 0;
@@ -1033,13 +1039,16 @@
   #visita-scheda { width: min(29rem, calc(100vw - 2rem)); }
   #visita-scheda p { text-align: center; }
 
-  @media (max-width: 780px) {
+  /* Dove il pannello copre il menu serve un modo per tornare indietro. */
+  #chiudi-pannello { display: none; }
+  @media (max-width: 780px) and (min-height: 501px) {
     #menu-principale { width: min(19rem, 86vw); }
     #pannello-brinati {
       inset: 1rem;
       width: auto;
       z-index: 22;
     }
+    #chiudi-pannello { display: block; }
     .stanza-griglia { grid-template-columns: 1fr; }
   }
 
@@ -2250,6 +2259,153 @@
 
   #misure { position: absolute; top: 1rem; left: 12.6rem; margin: 0; padding: .6rem .8rem; background: #000a; font: 12px/1.5 ui-monospace, Consolas, monospace; }
 
+  /* ---- Schermi piccoli e comandi a dita: indicatori raccolti in alto, sotto resta il posto per i pollici ---- */
+  body.compatto { --orlo: 14px; --sx: 1rem; --dx: 1rem; }
+  body.tocco { --orlo: 62px; --sx: 180px; --dx: 262px; } /* in alto il pulsante di pausa, in basso leva e pulsanti */
+  body.compatto #radar { left: 14px; top: 10px; width: 96px; height: 96px; }
+  body.compatto #ondata { left: 122px; top: 10px; bottom: auto; display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 1px 8px 2px; font-size: 1.15rem; }
+  body.compatto #ondata small { font-size: .66rem; }
+  body.compatto #stanza { left: 14px; top: 110px; bottom: auto; font-size: .74rem; white-space: nowrap; }
+  body.compatto #batteria { left: 122px; top: 46px; bottom: auto; font-size: .72rem; }
+  body.compatto #arma { right: var(--orlo); top: 8px; bottom: auto; display: grid; grid-template-areas: "kwh kwh nome" "palline colpi riserva" "badge badge badge"; justify-content: end; align-items: baseline; gap: 0 8px; font-size: .8rem; }
+  body.compatto #kwh { grid-area: kwh; font-size: .84rem; }
+  body.compatto #nome-arma { grid-area: nome; }
+  body.compatto #granate { grid-area: palline; margin: 0; }
+  body.compatto #colpi { grid-area: colpi; font-size: 1.55rem; }
+  body.compatto #riserva { grid-area: riserva; margin: 0; font-size: .92rem; text-align: left; }
+  body.compatto #badge { grid-area: badge; flex-wrap: nowrap; margin: 2px 0 0; gap: 4px; font-size: .6rem; }
+  body.compatto #guadagni { right: var(--orlo); top: 80px; bottom: auto; font-size: .84rem; }
+  body.compatto #fiato { left: 50%; right: auto; bottom: 5px; width: 140px; margin-left: -70px; }
+  body.compatto #azione { inset: auto var(--dx) 18% var(--sx); padding: .4rem .9rem; font-size: .88rem; line-height: 1.3; text-align: center; }
+  body.compatto #terra, body.compatto #dm-respawn { inset: auto var(--dx) 12% var(--sx); width: auto; max-width: 20rem; padding: .4rem .8rem .65rem; font-size: .84rem; }
+  body.compatto #terra strong, body.compatto #dm-respawn strong { font-size: 1rem; }
+  body.compatto #annuncio { inset: 112px 150px auto; font-size: 1.05rem; line-height: 1.25; }
+  body.compatto #bonus { bottom: 14px; gap: .35rem; white-space: nowrap; }
+  body.compatto .bonus-pill { padding: .2rem .45rem; font-size: .62rem; }
+  body.compatto #direzione::before { top: -115px; }
+  body.compatto .soccorso { font-size: .8rem; }
+  body.compatto #dm-timer { top: 8px; padding: .22rem .7rem; font-size: 1rem; }
+  body.compatto #tdm-barra { top: 8px; gap: .25rem; padding: .12rem .25rem; }
+  body.compatto #tdm-barra small { display: none; }
+  body.compatto .tdm-sc { padding: .16rem .45rem; }
+  body.compatto .tdm-sc strong { font-size: .95rem; }
+  body.compatto #tdm-timer-val { min-width: 2.7rem; font-size: .86rem; }
+  body.compatto #dm-classifica { left: 122px; right: auto; top: 44px; width: 156px; grid-template-columns: minmax(0, 1fr); padding: 2px 4px; gap: 0; font-size: .68rem; }
+  body.compatto #dm-classifica li { padding: 1px 4px; }
+  body.compatto #dm-classifica li:nth-child(n+4):not(.io) { display: none; }
+  body.compatto #dm-classifica .attesa-dot { flex-basis: .45rem; width: .45rem; height: .45rem; }
+  body.compatto #dm-classifica .dm-pos { width: auto; font-size: .64rem; }
+  body.compatto #dm-classifica .dm-pt { font-size: .68rem; }
+  body.compatto #dm-feed { left: 14px; top: 130px; gap: 2px; max-width: 46vw; }
+  body.compatto #dm-feed li { padding: 1px 6px; font-size: .68rem; }
+  body.compatto #dm-feed li:not(:nth-last-child(-n+3)) { display: none; }
+  body.compatto #misure { left: 14px; top: 128px; padding: .3rem .45rem; font-size: 9px; }
+
+  body.tocco #gioco { pointer-events: auto; touch-action: none; }
+  body.tocco #gioco > :not(#azione, #perso) { pointer-events: none; }
+  body.tocco #azione { display: grid; place-items: center; min-height: 48px; font-weight: 600; pointer-events: auto; border: 1.5px solid rgba(159, 212, 245, 0.6); border-radius: 10px; }
+  #tocco { position: absolute; inset: 0; z-index: 7; font: 700 11px/1 system-ui, "Segoe UI", sans-serif; } /* sopra l'ottica */
+  #leva { position: absolute; left: 44px; bottom: 34px; width: 124px; height: 124px; border-radius: 50%; border: 1.5px solid rgba(159, 212, 245, 0.45); background: rgba(6, 14, 24, 0.3); }
+  #leva::before { content: ""; position: absolute; left: 50%; top: -13px; margin-left: -6px; border: 6px solid transparent; border-top-width: 0; border-bottom-color: rgba(159, 212, 245, 0.55); }
+  #leva i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; border: 1.5px solid rgba(220, 240, 255, 0.75); background: rgba(159, 212, 245, 0.4); }
+  #leva.corsa { border-color: #ffd17d; } #leva.corsa::before { border-bottom-color: #ffd17d; } #leva.corsa i { border-color: #ffe4ad; background: rgba(255, 180, 84, 0.55); }
+  /* Tutti misurati dall'angolo in basso a destra: sugli schermi più bassi si rimpiccioliscono insieme. */
+  #t-destra { position: absolute; right: 0; bottom: 0; }
+  #tocco [data-btn] { position: absolute; display: grid; place-items: center; width: var(--d); height: var(--d); border-radius: 50%; pointer-events: auto; color: #eef6fc; border: 1.5px solid rgba(159, 212, 245, 0.6); background: rgba(6, 14, 24, 0.42); }
+  #t-spara { --d: 82px; right: 104px; bottom: 74px; font-size: 13px; } #tocco #t-spara { border-color: #ffd17d; background: rgba(199, 98, 30, 0.6); }
+  #t-mira { --d: 60px; right: 28px; bottom: 132px; }
+  #t-salta { --d: 60px; right: 28px; bottom: 58px; }
+  #t-giu { --d: 52px; right: 100px; bottom: 14px; }
+  #t-ricarica { --d: 54px; right: 200px; bottom: 58px; }
+  #t-arma { --d: 50px; right: 196px; bottom: 124px; }
+  #t-granata { --d: 50px; right: 122px; bottom: 168px; }
+  #t-torcia { --d: 48px; right: 44px; bottom: 204px; }
+  #t-pausa { --d: 40px; right: 12px; top: 8px; }
+  #tocco .attivo { color: #1f0d04; border-color: #ffe4ad; background: rgba(255, 180, 84, 0.78); }
+  #tocco .premuto, #tocco #t-spara.premuto, #azione.premuto { border-color: #fff3d6; background: rgba(255, 180, 84, 0.6); }
+  #tocco[data-modo=visita] :is(#t-spara, #t-mira, #t-ricarica, #t-arma, #t-granata, #t-torcia), #tocco[data-modo=gun_game] :is(#t-arma, #t-granata) { display: none; }
+  @media (max-height: 350px) {
+    #t-destra { transform: scale(0.88); transform-origin: right bottom; }
+    #leva { bottom: 24px; width: 110px; height: 110px; }
+  }
+
+  /* Al posto di tasti e mouse, che con le dita non ci sono. */
+  body.tocco :is(#comandi-box, label:has(#mira-toggle, #accovaccia-toggle)), body:not(.tocco) #apri-misure { display: none; }
+  body.tocco #pausa .azioni-secondarie { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  #ruota { position: fixed; inset: 0; z-index: 19; display: none; place-content: center; gap: .5rem; padding: 2rem; text-align: center; background: #040910f2; }
+  #ruota strong { font-size: 1.3rem; }
+  #ruota span { color: var(--brina); }
+  @media (orientation: portrait) and (max-width: 500px) { body.tocco:has(#gioco:not([hidden])) #ruota { display: grid; } }
+
+  @media (pointer: coarse) {
+    input, select { font-size: 1rem; } /* sotto i 16 punti Safari ingrandisce la pagina a ogni campo toccato */
+    input[type=range] { height: 10px; }
+    input[type=range]::-webkit-slider-thumb { width: 28px; height: 28px; }
+    .btn-secondario, .stanza-riga button { min-height: 2.6rem; }
+    .link-visita a { display: inline-block; padding: .4rem 0; }
+  }
+
+  /* ---- Telefono, dritto o girato: per avviare, entrare o rigiocare non si scorre ---- */
+  @media (max-height: 500px), (max-width: 500px) {
+    #sala-attesa { display: flex; flex-direction: column; gap: .5rem; width: min(52rem, calc(100vw - .75rem)); max-height: calc(100% - .75rem); padding: .75rem 1rem; } /* con una griglia i pulsanti non resterebbero fermi */
+    #console { display: flex; flex-direction: column; }
+    #sala-attesa > *, #console > * { flex: none; }
+    #admin-chiudi { position: sticky; bottom: 0; }
+    .telemetria, #sala-attesa .arco-divisore, .profilo-colonna > .campo-etichetta { display: none; }
+    .stanza-azioni, .fine-azioni { position: sticky; bottom: -.75rem; z-index: 2; margin-bottom: -.75rem; padding: .3rem 0 .6rem; background: linear-gradient(transparent, #08121df2 .4rem); }
+    .stanza-azioni { flex-wrap: nowrap; }
+    .stanza-testa .stanze-conteggio { flex: none; }
+    .stanza-testa .pausa-testa > div { min-width: 0; }
+    .stanza-griglia { gap: .6rem; }
+    .profilo-colonna { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem .6rem; }
+    .profilo-colonna :is(input, select) { width: 100%; }
+    #campo-skin { grid-column: 1 / -1; }
+    .skin-card { padding: .3rem .45rem; }
+    .tdm-scelta { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin-bottom: .2rem; }
+    .tdm-btn { padding: .4rem .5rem; font-size: .74rem; letter-spacing: .02em; }
+    .brinati-testa > button { padding: .6rem .8rem; font-size: .8rem; letter-spacing: .06em; }
+  }
+
+  /* ---- Telefono girato: nei menu resta quello che si tocca ---- */
+  @media (max-height: 500px) {
+    :root { --sidebar-w: clamp(14.5rem, 34vw, 19rem); }
+    .banner, .arco-divisore, .emblema-fv, .badge-blackout, .sottotitolo-azienda, #menu-intro, .menu-voci > .campo-etichetta { display: none; }
+    .scheda, #fine.dm { gap: .5rem; padding: .75rem 1rem; max-height: calc(100% - .75rem); }
+    .titolo-box, #fine .titolo-box, #fine.dm .titolo-box { margin-top: 0; }
+    .brinati-testa h2, .pausa-testa h2, #fine-titolo, #fine.dm #fine-titolo { font-size: 1.15rem; }
+    #menu-principale { max-height: none; gap: .45rem; padding: .7rem .8rem; }
+    #menu-principale h1 { font-size: 1.2rem; }
+    .menu-voci { gap: .38rem; margin-top: 0; }
+    .voce-modo { padding: .42rem .7rem; }
+    .voce-modo strong { font-size: clamp(.72rem, 1.9vw, .84rem); letter-spacing: .03em; }
+    .voce-modo small { font-size: .66rem; }
+    .voce-modo :is(strong, small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .menu-piede { padding-top: .35rem; }
+    .link-visita { font-size: clamp(.66rem, 1.75vw, .8rem); letter-spacing: 0; white-space: nowrap; }
+    .rientro-box { grid-template-columns: 1fr auto; align-items: center; padding: .35rem .5rem; font-size: .72rem; }
+    #pannello-brinati { inset: .4rem .4rem .4rem calc(var(--sidebar-w) + .4rem); width: auto; max-height: none; margin: 0; padding: .9rem 1rem; }
+    .brinati-testa { flex-wrap: nowrap; }
+    .stanze-blocco { gap: .4rem; padding: .5rem .65rem; }
+    .stanze-vuote { padding: .4rem; }
+    #fine { display: flex; flex-direction: column; }
+    #fine > * { flex: none; }
+    .attesa-squadra { max-height: 8.5rem; }
+    .fine-tabella-wrap, .fine-tdm-griglia { max-height: none; }
+    .fine-azioni, #fine.dm .fine-azioni { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; }
+    .fine-azioni button, #fine.dm .fine-azioni button { width: auto; min-height: 2.6rem; padding: .4rem .8rem; font-size: .76rem; letter-spacing: .05em; }
+    #fine.dm .fine-attesa { margin-right: auto; text-align: left; }
+    /* In pausa «Riprendi» e «Torna al menu» si vedono senza scorrere. */
+    #pausa { width: min(40rem, calc(100vw - .75rem)); grid-template-columns: 1fr 1fr; align-items: center; }
+    #pausa > * { grid-column: 1 / -1; order: 2; }
+    #pausa > .pausa-testa { grid-column: 1; order: 0; }
+    #pausa > #riprendi { grid-column: 2; order: 0; }
+    #pausa > .azioni-secondarie { order: 1; }
+    .kc-bar { padding: .4rem .9rem; }
+    .kc-bar.bottom { padding-bottom: .6rem; }
+    #pad-guida { right: .5rem; bottom: .3rem; font-size: .62rem; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     #radar::before { display: none; }
     #allarme-luce, .led-rosso, .led-ambra, .sagoma, .lucina-petto, .bulb, #cenere i, h1, .arco-linea, .emblema-anello, #perso::before, #perso::after, #ondata.ondata-lampo {
@@ -2448,15 +2604,32 @@
   <div id="miccia" hidden><i></i></div>
   <div id="calore" hidden><span id="calore-testo"></span><b><i></i></b></div>
   <div id="direzione" hidden></div>
-  <div id="azione" hidden><span id="azione-testo"></span><i></i></div>
+  <div id="azione" data-btn="USE" hidden><span id="azione-testo"></span><i></i></div>
   <div id="annuncio" role="status" hidden></div>
   <div id="bonus" aria-live="polite"></div>
   <div id="terra" role="status" hidden><strong id="terra-titolo"></strong><span id="terra-testo"></span><i></i></div>
   <div id="dm-respawn" role="status" hidden><strong id="dm-respawn-titolo"></strong><span id="dm-respawn-testo"></span><i></i></div>
   <div id="soccorsi"></div>
+  <!-- Comandi a dita: li legge tocco.ts. In data-btn il nome del tasto in BTN; anche la scritta #azione è un pulsante. -->
+  <div id="tocco" hidden>
+    <div id="leva"><i></i></div>
+    <div id="t-destra">
+      <div id="t-spara" data-btn="FIRE">Spara</div>
+      <div id="t-mira" data-btn="AIM">Mira</div>
+      <div id="t-salta" data-btn="JUMP">Salta</div>
+      <div id="t-giu" data-btn="CROUCH">Giù</div>
+      <div id="t-ricarica" data-btn="RELOAD">Ricarica</div>
+      <div id="t-arma" data-btn="SWAP">Arma</div>
+      <div id="t-granata" data-btn="GRENADE">Pallina</div>
+      <div id="t-torcia" data-btn="MELEE">Torcia</div>
+    </div>
+    <div id="t-pausa" data-btn="PAUSA" aria-label="Pausa">II</div>
+  </div>
   <div id="perso" role="alert" hidden></div>
   <pre id="misure" hidden></pre>
 </div>
+
+<div id="ruota" role="status"><strong>Gira il telefono</strong><span>Si gioca in orizzontale. Se non gira, togli il blocco della rotazione.</span></div>
 
 <div id="killcam" hidden>
   <div class="kc-bar top">
@@ -2548,6 +2721,7 @@
         <h2 id="modo-titolo">Brinati</h2>
       </div>
     </div>
+    <button id="chiudi-pannello" class="btn-secondario" type="button">Indietro</button>
     <button id="apri-crea-stanza" type="button">Crea nuova stanza</button>
   </div>
   <svg class="arco-divisore" viewBox="0 0 400 14" preserveAspectRatio="none" aria-hidden="true">
@@ -2723,6 +2897,7 @@
   </details>
   <div class="azioni-secondarie">
     <button id="apri-console" class="btn-secondario" type="button">Console admin (F2)</button>
+    <button id="apri-misure" class="btn-secondario" type="button">Misure (F3)</button>
     <button id="pausa-menu" class="btn-secondario" type="button">Torna al menu</button>
   </div>
   <p class="avviso-pausa">La partita non si ferma mentre sei in pausa.</p>
