@@ -8,22 +8,26 @@ import { CELLS, SHEET, SHEET_H, type Cell } from './disegni.ts';
 /** Strati di stanze-*.webp, nell'ordine di scripts/risorse-stanze.ts. */
 export const SUP = {
   moquette: 0, tappeto: 1, terrazzo: 2, bagno: 3, pannelli: 4, cemento: 5, cementorotto: 6, piastrelle: 7, spina: 8, linoleum: 9, gomma: 10, laminato: 11, bugnato: 12, ghiaccio: 13, cartone: 14, tessuto: 15,
-  corteccia: 16, neve: 17, velluto: 18, damasco: 19, sporco: 20, vernice: 21, acciaio: 22, ruggine: 23, noce: 24, cementoliso: 25, liscio: 40, lucido: 41, metallo: 42,
+  corteccia: 16, neve: 17, velluto: 18, damasco: 19, sporco: 20, vernice: 21, acciaio: 22, ruggine: 23, noce: 24, cementoliso: 25, liscio: 40, lucido: 41, metallo: 42, /** alluminio e lamiera laccata, senza trama */ satinato: 43,
 } as const;
 export type Sup = keyof typeof SUP;
 /** Lato in metri di una ripetizione della trama. */
 const TILE = [1.3, 1.5, 0.95, 1.3, 1.2, 2.4, 2.6, 1.7, 1.5, 1.3, 1.2, 1.9, 0.8, 1.7, 0.9, 0.5, 0.6, 1.6, 0.5, 0.45, 1.6, 0.8, 0.5, 1, 0.8, 3];
 /** Come si disegna una faccia: vedi il programma in packages/client/stanze.ts. */
-export const K = { dipinto: 0, vetro: 1, neon: 2, sempre: 3, acceso: 4, oggetto: 5, naturale: 6, suolo: 7 } as const;
+export const K = { dipinto: 0, vetro: 1, neon: 2, sempre: 3, acceso: 4, oggetto: 5, naturale: 6, suolo: 7, /** tavole del soffitto con i listelli */ tetto: 8, /** legno e lampade sotto il tetto, dove arriva la luce di tutte le stanze aperte */ trave: 9, /** parete di tavole in piedi, con `t` */ tavole: 10 } as const;
 export type P3 = [number, number, number];
+/** Quattro angoli in senso antiorario per chi guarda la faccia. */
+export type Quad = [P3, P3, P3, P3];
 type Turn = { rx?: number; ry?: number; rz?: number };
 /** `k`: come si disegna; `e`: luce emessa; `f`: brina sopra; `t`: vena girata; `o`: quanto ombreggia i vicini. */
-export type Look = Turn & { k?: number; e?: number; f?: number; t?: boolean; o?: number; /** poggia contro un muro alle spalle (z−): da dietro non si vede mai */ muro?: boolean };
+export type Look = Turn & { k?: number; e?: number; f?: number; t?: boolean; o?: number; /** poggia contro un muro alle spalle (z−): da dietro non si vede mai */ muro?: boolean; /** coordinate della geometria, in metri, al posto della trama */ uv?: boolean };
 
 let seed = 20261224;
 export const rnd = (a = 0, b = 1): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return a + (seed / 4294967296) * (b - a); };
 /** Disegna `f` con un seme suo, poi riprende da dov'era. */
 export const seeded = (n: number, f: () => void): void => { const was = seed; seed = n >>> 0; f(); seed = was; };
+/** Da qui il caso riparte da un numero fisso: chi cambia ciò che viene prima non sposta ciò che viene dopo. */
+export const restart = (n: number): void => { seed = n >>> 0; };
 export const pick = <T,>(list: readonly T[]): T => list[Math.floor(rnd(0, list.length - 1e-6))]!;
 export const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
@@ -59,6 +63,13 @@ export function bevel(w: number, h: number, d: number, r = 0.012, cut = 0): Buff
 }
 /** Barra a spigolo vivo, 12 triangoli: per ciò che è sottile o lontano. */
 export const bar = (w: number, h: number, d: number): BufferGeometry => new BoxGeometry(w, h, d);
+/** Facce piane sciolte: ogni quadrilatero ha i suoi vertici. */
+export function quads(list: readonly Quad[], uv?: readonly [number, number][][]): BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], idx: number[] = [], a = new Vector3(), b = new Vector3(), n = new Vector3();
+  list.forEach((q, i) => { n.set(0, 0, 0); for (const k of [0, 2]) n.add(a.set(...q[(k + 1) % 4]!).sub(b.set(...q[k]!)).cross(new Vector3(...q[(k + 2) % 4]!).sub(b))); n.normalize(); for (const p of q) { pos.push(...p); nor.push(n.x, n.y, n.z); } idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3); });
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3)); if (uv) g.setAttribute('uv', new BufferAttribute(new Float32Array(uv.flat(2)), 2)); g.setIndex(idx);
+  return g;
+}
 export const cyl = (r1: number, r2: number, h: number, n = 14, open = false): BufferGeometry => (open ? new CylinderGeometry(r1, r2, h, n, 1, true) : toCreasedNormals(new CylinderGeometry(r1, r2, h, n), 0.8));
 /** Solido tornito attorno alla verticale: coppie [raggio, quota]. */
 export const lathe = (p: [number, number][], n = 16, crease = 0.7): BufferGeometry => toCreasedNormals(new LatheGeometry(p.map(([r, y]) => new Vector2(Math.max(r, 1e-4), y)), n), crease);
@@ -106,9 +117,11 @@ const enc = (css: string, a: number): number[] => { let c = lin.get(css); if (!c
 const ONE = '#ffffff';
 
 /** Un ambiente in costruzione. `who`: a quale stanza appartiene una faccia (serve a muri e varchi). */
+const LEAVES = new Set<Cell>(['ficus', 'yucca', 'schefflera', 'sansevieria']);
 export class Stage {
   readonly solid: Bucket; readonly cut: Bucket; readonly bulbs: number[]; readonly volumes: number[][];
   /** Ingombro dei ritagli appesi o posati: serve solo ai controlli, non fa ombra. */
+  /** Ingombro di ogni ritaglio; il settimo numero è 1 se sono foglie. */
   readonly cards: number[][] = [];
   readonly #m = [new Matrix4()];
   who: ((p: Vector3, n: Vector3) => { solid: Bucket; room: number; back: number } | null) | null = null;
@@ -117,6 +130,8 @@ export class Stage {
   back: number | null = null;
   /** Struttura dell'edificio: niente ombre per vertice, ci pensano il programma e la mappa del suolo. */
   shell = false;
+  /** Quota del soffitto sopra un punto, nelle coordinate in cui si arreda: dove arrivano i fili di ciò che pende. */
+  ceil: ((x: number, z: number) => number) | null = null;
   constructor(room: number, share?: Stage) { this.room = room; this.solid = share?.solid ?? new Bucket(); this.cut = share?.cut ?? new Bucket(); this.bulbs = share?.bulbs ?? []; this.volumes = share?.volumes ?? []; }
 
   /** Disegna `f` spostato e girato attorno alla verticale. */
@@ -130,7 +145,7 @@ export class Stage {
 
   add(g: BufferGeometry, sup: Sup, color: string, x: number, y: number, z: number, o: Look = {}): this {
     const m = this.#local(x, y, z, o), nm = new Matrix3().getNormalMatrix(m), L = SUP[sup], tile = TILE[L] ?? 1, kind = o.k ?? K.dipinto, tint = enc(color, kind === K.acceso || kind === K.sempre || kind === K.neon ? (o.e ?? 1) / 4 : (o.f ?? 0));
-    const P = g.getAttribute('position'), N = g.getAttribute('normal'), I = g.index, n = I ? I.count : P.count, seen = new Map<number, number>(), sa = rnd(0, 7), sb = rnd(0, 7);
+    const P = g.getAttribute('position'), N = g.getAttribute('normal'), U = o.uv ? g.getAttribute('uv') : null, I = g.index, n = I ? I.count : P.count, seen = new Map<number, number>(), sa = rnd(0, 7), sb = rnd(0, 7);
     const p = [0, 1, 2].map(() => new Vector3()), q = new Vector3(), e = new Vector3(), w = new Vector3(), lo = new Vector3(1e9, 1e9, 1e9), hi = new Vector3(-1e9, -1e9, -1e9);
     for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(m); lo.min(q); hi.max(q); }
     g.computeBoundingBox(); // chi è disegnato lontano dall'origine riparte da trame vicine a zero
@@ -149,7 +164,7 @@ export class Stage {
         if (at === undefined) {
           const c = p[k]!, [cx, cy, cz] = [c.x - mid[0]!, c.y - mid[1]!, c.z - mid[2]!], uv = axis === 0 ? [cz, cy] : axis === 1 ? [cx, cz] : [cx, cy]; if (o.t) uv.reverse();
           q.fromBufferAttribute(N, v[k]!).applyMatrix3(nm).normalize();
-          seen.set(key, at = to.vert(c.clone().applyMatrix4(m), q, tint, uv[0]! / tile + sa, uv[1]! / tile + sb, [L, kind, room, back], own));
+          seen.set(key, at = to.vert(c.clone().applyMatrix4(m), q, tint, U ? U.getX(v[k]!) : uv[0]! / tile + sa, U ? U.getY(v[k]!) : uv[1]! / tile + sb, [L, kind, room, back], own));
         }
         to.idx.push(at);
       }
@@ -178,7 +193,7 @@ export class Stage {
       const N = new Vector3(o.bow ? (2 * o.bow * s) / (w / 2) : 0, 0, 1).applyMatrix3(nm).normalize();
       this.cut.vert(new Vector3((s * w) / 2, (b - 0.5) * h, z1).applyMatrix4(m), N, tint, (cx + 1 + (u0 + (u1 - u0) * u) * (cw - 2)) / SHEET, (cy + 1 + (v1 - (v1 - v0) * b) * (ch - 2)) / SHEET_H, [0, kind, this.room, this.room]);
     }
-    if (!this.shell) { this.cut.pos.slice(at * 3).forEach((p, i) => { q0[i % 3] = Math.min(q0[i % 3]!, p); q0[(i % 3) + 3] = Math.max(q0[(i % 3) + 3]!, p); }); this.cards.push(q0); }
+    if (!this.shell) { this.cut.pos.slice(at * 3).forEach((p, i) => { q0[i % 3] = Math.min(q0[i % 3]!, p); q0[(i % 3) + 3] = Math.max(q0[(i % 3) + 3]!, p); }); this.cards.push([...q0, LEAVES.has(cell) ? 1 : 0]); }
     for (let i = 0; i < n; i++) { const q = at + i * 2; this.cut.idx.push(q, q + 2, q + 3, q, q + 3, q + 1); }
     return this;
   }

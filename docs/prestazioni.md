@@ -2,6 +2,44 @@
 
 Macchina: Intel Core 7 350, grafica integrata Intel, 32 GB, Windows 11. Chrome 159, Edge 159.
 
+## Bagni di legno e Sale Clienti chiuse, 25/12/2026: stessa scena, 40 s, due misure per versione, alternate
+
+Portatile in carica. «Prima» è il commit `d48fc7b`. Le differenze stanno dentro l'oscillazione tra un giro e l'altro.
+
+| Voce | Prima | Adesso | Limite | Esito |
+|---|---|---|---|---|
+| Frame p95 / p99 | 16,8 / 17,0 ms | 16,8 / 17,0 ms | 16,9 / 20 ms | Sì |
+| JavaScript per frame, p95 | 5,9 e 4,7 ms | 3,8 e 5,2 ms | 5 ms | A cavallo del limite, in entrambe |
+| Chiamate di disegno | 97 | 94 | 150 | Sì |
+| Triangoli, massimo | 321.812 e 301.069 | 322.984 e 300.873 | 300.000 | **No** |
+| Pausa di memoria più lunga | 2,1 e 1,7 ms | 1,4 e 5,0 ms | 4 ms | A cavallo del limite |
+| Tick del server p99 | 3,6 e 3,0 ms | 1,6 e 3,7 ms | 4 ms | Sì |
+| Traffico per giocatore | 26,1 KB/s | 26,2 KB/s | 40 KB/s | Sì |
+| Avvio | 13,9 e 12,6 s | 13,7 e 10,0 s | 5 s | **No** |
+| Da scaricare la prima volta | 22,2 MB | 22,2 MB | 25 MB | Sì |
+
+**Scheda grafica** (`node scripts/gpu.ts T20,T23,T22,T12`, angolo peggiore): i bagni di legno 7,1 e 8,2 ms, Sala Clienti 2 10,7, Atrio 11,7, su 16,7.
+Un giro in più, subito dopo le altre prove, ha dato 6,1 ms di JavaScript e 8,4 di pausa di memoria.
+
+## Sede come nei video, 25/12/2026: stessa scena, 40 s, una misura per versione
+
+Portatile a batteria, le due versioni una dopo l'altra. «Prima» è il commit `dfb32d2`, con le coperture. I limiti superati lo erano già prima.
+
+| Voce | Prima | Adesso | Limite | Esito |
+|---|---|---|---|---|
+| Frame p95 / p99 | 16,9 / 17,0 ms | 16,9 / 16,9 ms | 16,9 / 20 ms | Sì |
+| JavaScript per frame, p95 | 4,5 ms | 4,7 ms | 5 ms | Sì |
+| Chiamate di disegno | 83 | 97 | 150 | Sì |
+| Triangoli, massimo | 322.535 | 315.200 | 300.000 | **No** |
+| Pausa di memoria più lunga | 6,8 ms | 6,4 ms | 4 ms | **No**; nei due giri precedenti della versione nuova 1,8 e 1,3 ms |
+| Tick del server p99 | 4,2 ms | 3,7 ms | 4 ms | Sì |
+| Traffico per giocatore | 26,1 KB/s | 26,1 KB/s | 40 KB/s | Sì |
+| Avvio | 13,4 s | 10,5 s | 5 s | **No** |
+| Da scaricare la prima volta | 21,9 MB | 22,2 MB | 25 MB | Sì |
+
+**Avvio:** circa 5 s se ne vanno nella compilazione dei programmi grafici, in entrambe le versioni.
+**Scheda grafica** (`node scripts/gpu.ts P6,P7,T12`, angolo peggiore): Mensa 12,6 ms (prima 12,1), Atrio 12,1 (11,5), Magazzino di sopra 11,6 (9,3), su 16,7.
+
 ## Brinati ridisegnati, 23/12/2026: stessa scena, 40 s, una misura
 
 | Voce | Misura | Limite | Esito |

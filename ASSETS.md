@@ -27,9 +27,10 @@ il corpo umano di base dei Brinati, oggetti d'arredo generici, riprese sonore ed
 |---|---|
 | Forme delle otto armi, bossoli, torcia | `scripts/forme.ts` |
 | Rinculo, ricariche e movimento delle mani | `packages/client/arma.ts` |
-| Struttura della sede, vetri, varchi, neve | `scripts/stanze.ts`, luce e materiali in `packages/client/stanze.ts` |
+| Tetto, muri, finestre, vetrate, colonne e lampade della sede | `scripts/struttura.ts`, luce e materiali in `packages/client/stanze.ts` |
+| Varchi, porte, neve e posizione dei loghi | `scripts/stanze.ts` |
 | Arredi e oggetti unici delle 34 stanze | `scripts/ambienti.ts`, `scripts/arredi.ts`, `scripts/pezzi.ts` |
-| Quadri, cartelli, scritte, brina, rami (`ritagli.webp`) | `scripts/disegni.ts` |
+| Quadri, cartelli, scritte, loghi, brina, rami, foglie (`ritagli.webp`) | `scripts/disegni.ts` |
 | Grafiche dei menu (`menu-testata.webp`, `menu-brina.webp`, `menu-fine.webp`) | Artwork originali generati per il progetto (`assets/menu-*.webp`) |
 | Brinati (abiti, brina, zampogna, attrezzi, schegge) | `scripts/brinati.ts`, `scripts/corpo.ts`, `scripts/cottura.ts`; movimento in `crates/sim/src/brinati.rs`, luce in `packages/client/brinati.ts` |
 | Compagni, lucine | `crates/sim/src/anim.rs`, `packages/client/scene.ts` |

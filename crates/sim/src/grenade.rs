@@ -84,8 +84,9 @@ pub fn tick(w: &mut World) {
                 g.x += g.vx * h;
                 g.y += g.vy * h;
                 g.z += g.vz * h;
-                if g.y <= 0.08 || g.y >= 2.0 * FLOOR - 0.08 {
-                    g.y = g.y.clamp(0.08, 2.0 * FLOOR - 0.08);
+                let top = site::roof(&w.map, g.z).0 - 0.08;
+                if g.y <= 0.08 || g.y >= top {
+                    g.y = g.y.clamp(0.08, top);
                     hit = true;
                     break;
                 }
@@ -166,14 +167,19 @@ pub fn tick(w: &mut World) {
                 }
             }
 
-            // Tetto del primo piano.
-            let roof = 2.0 * FLOOR - RADIUS;
-            if g.y > roof && g.vy > 0.0 {
-                g.y = roof;
-                bounced = bounced.max(g.vy);
-                g.vy = -g.vy * REST_FLOOR;
+            // Tetto: si rimbalza lungo la falda, inclinata verso z.
+            let (roof, slope) = site::roof(&w.map, g.z);
+            let len = (1.0 + slope * slope).sqrt();
+            let (ny, nz) = (-1.0 / len, slope / len);
+            let pen = RADIUS - (roof - g.y) / len;
+            let vn = g.vy * ny + g.vz * nz;
+            if pen > 0.0 && vn < 0.0 {
+                g.y += ny * pen;
+                g.z += nz * pen;
+                bounced = bounced.max(-vn);
                 g.vx *= FRIC_FLOOR;
-                g.vz *= FRIC_FLOOR;
+                g.vy = (g.vy - vn * ny) * FRIC_FLOOR - vn * REST_FLOOR * ny;
+                g.vz = (g.vz - vn * nz) * FRIC_FLOOR - vn * REST_FLOOR * nz;
             }
 
             // Volumi che fermano i proiettili (muri, solai, soffitti, scrivanie, varchi chiusi).
@@ -465,6 +471,34 @@ mod tests {
         assert_eq!(w.en.state[1], st::CHASE);
         assert!((w.en.hp[1] - 100.5).abs() < 0.1, "a 3,5 m: 199,5 danni, resta {}", w.en.hp[1]);
         assert_eq!(w.en.hp[2], 300.0, "oltre 5 m niente");
+    }
+
+    #[test]
+    fn the_pitched_roof_stops_shots_and_bounces_grenades() {
+        let mut w = ready();
+        // Due navate da 10 m: gronda a 7 m, colmo a 9 m in z = 15 e in z = 25.
+        w.map.roof[0] = Nave { z1: 10.0, z2: 20.0, eave: 7.0, slope: 0.4 };
+        w.map.roof[1] = Nave { z1: 20.0, z2: 30.0, eave: 7.0, slope: 0.4 };
+        for (z, high) in [(10.5f32, 7.2f32), (15.0, 9.0), (19.0, 7.4), (24.0, 8.6)] {
+            assert!((site::roof(&w.map, z).0 - high).abs() < 1e-3);
+            let up = ray::map(&w.map, [12.0, 5.0, z], [0.0, 1.0, 0.0], 50.0);
+            assert!((up - (high - 5.0)).abs() < 1e-3, "in su da z = {z}: {up}");
+        }
+        // Di sbieco da una navata all'altra, passando sotto la gronda in mezzo.
+        let (dy, dz) = (0.3f32.sin(), 0.3f32.cos());
+        let t = ray::map(&w.map, [12.0, 5.0, 18.0], [0.0, dy, dz], 50.0);
+        let (y, z) = (5.0 + dy * t, 18.0 + dz * t);
+        assert!(z > 20.0 && (y - site::roof(&w.map, z).0).abs() < 1e-3, "tocca il tetto a y = {y}, z = {z}");
+        // Una granata lanciata contro la falda resta sempre sotto.
+        w.grenades[0] = Grenade { x: 12.0, y: 6.0, z: 13.0, vx: 1.0, vy: 14.0, vz: 3.0, fuse: 2.0, owner: 0, id: 1, bounce_cd: 0.0, kind: 0, dmg: 0.0, radius: 1.0 };
+        let mut high = 0.0f32;
+        for _ in 0..90 {
+            tick(&mut w);
+            let g = w.grenades[0];
+            high = high.max(g.y);
+            assert!(g.y <= site::roof(&w.map, g.z).0, "sopra il tetto: {} a z = {}", g.y, g.z);
+        }
+        assert!(high > 7.0, "non è mai arrivata in alto: {high}");
     }
 
     #[test]

@@ -84,8 +84,8 @@ export class Page {
     } else {
       const btnId = { brinati: '#voce-brinati', deathmatch: '#voce-deathmatch', team_deathmatch: '#voce-tdm', gun_game: '#voce-armi' }[opts.modo ?? 'brinati'];
       await this.js(`document.querySelector(${JSON.stringify(btnId)}).click()`);
-      for (let i = 0; i < 60; i++) {
-        if (await this.js('document.querySelector("#stanze-vuote").textContent !== "Caricamento…" || document.querySelector("#stanze-lista button") !== null')) break;
+      for (let i = 0; i < 60; i++) { // se sul server c'è già una stanza si aspetta di vederla in elenco: chi arrivava presto ne creava una sua
+        if (await this.js(`fetch('/stanze').then((r) => r.json()).then((l) => !l.some((r) => r.modo === ${JSON.stringify(opts.modo ?? 'brinati')}) || document.querySelector('#stanze-lista button') !== null)`)) break;
         await sleep(50);
       }
       const joinedExisting = !opts.crea && await this.js(`(() => {

@@ -28,6 +28,7 @@ pub const MAX_ROOMS: usize = 40;
 pub const MAX_GATES: usize = 32;
 pub const MAX_POINTS: usize = 32;
 pub const MAX_GIFTS: usize = 20;
+pub const MAX_NAVES: usize = 4;
 pub const MAX_DROPS: usize = 4;
 pub const MAX_WEAPON_DROPS: usize = 16;
 pub const WEAPON_DROP_TTL: f32 = 30.0;
@@ -500,6 +501,18 @@ pub struct Map {
     /// Salto dal ballatoio: da dove e dove si arriva.
     pub jump: [f32; 4],
     pub spawn: [[f32; 2]; MAX_PLAYERS],
+    /// Tetto a capanna. Senza navate c'è un soffitto piano sopra il primo piano.
+    pub roof: [Nave; MAX_NAVES],
+}
+
+/// Una navata lungo x tra due valori di z: dalle gronde, alte `eave`, le falde salgono di `slope` per metro fino al colmo.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Nave {
+    pub z1: f32,
+    pub z2: f32,
+    pub eave: f32,
+    pub slope: f32,
 }
 
 #[repr(C)]
@@ -893,7 +906,7 @@ pub extern "C" fn world_ptr() -> *mut World {
 /// Scostamento in byte di un campo. L'ordine è quello di `FIELDS` in sim.ts.
 #[unsafe(no_mangle)]
 pub extern "C" fn offset(field: u32) -> usize {
-    const O: [usize; 80] = [
+    const O: [usize; 81] = [
         offset_of!(World, cfg),
         offset_of!(World, weapons),
         offset_of!(World, map.n_boxes),
@@ -973,6 +986,7 @@ pub extern "C" fn offset(field: u32) -> usize {
         offset_of!(World, anim.pthrow),
         offset_of!(World, wdrops),
         offset_of!(World, ladder),
+        offset_of!(World, map.roof),
         size_of::<World>(),
     ];
     O.get(field as usize).copied().unwrap_or(usize::MAX)

@@ -42,6 +42,8 @@ export const MAX_WEAPON_DROPS = 16;
 export const WEAPON_DROP_WORDS = 9;
 /** Posti della scala nel core: `MAX_WEAPONS`. */
 const MAX_LADDER = 16;
+/** Navate del tetto nel core. */
+const MAX_NAVES = 4;
 /** La torcia come causa di un'uccisione e come ultimo posto della scala: `player::TORCH`. */
 export const TORCH = 20;
 export const WD = { x: 0, y: 1, z: 2, ttl: 3, floor: 4, weapon: 5, upgraded: 6, mag: 7, reserve: 8 } as const;
@@ -64,7 +66,7 @@ const FIELDS = [
   'sil', 'silN', 'px', 'pz', 'pyaw', 'ppitch', 'pshow', 'pcolor', 'blocked', 'field',
   'rooms', 'gates', 'points', 'gifts', 'zoneCost', 'stairs', 'hole', 'jump', 'site', 'ey', 'vy', 'py', 'silY', 'eslow',
   'ekind', 'ebuff', 'vkind', 'vbuff', 'boneMats', 'grenades', 'pboneMats', 'pweapon', 'pflags', 'weaponsUp',
-  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'pvcrouch', 'pthrow', 'wdrops', 'ladder', 'size',
+  'pvx', 'pvy', 'pvz', 'pvyaw', 'pvalive', 'pvcrouch', 'pthrow', 'wdrops', 'ladder', 'roof', 'size',
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -256,6 +258,8 @@ export class Sim {
     f('stairs', 6).set(map.stairs);
     f('hole', 4).set(map.hole);
     f('jump', 4).set(map.jump);
+    if (map.roof.z.length > MAX_NAVES + 1) throw new Error(`mappa.json: il core tiene ${MAX_NAVES} navate`);
+    f('roof', MAX_NAVES * 4).set(map.roof.z.slice(1).flatMap((z, i) => [map.roof.z[i]!, z, map.roof.eave, map.roof.slope]));
     if (map.spawns.length < 6) throw new Error('mappa.json: servono almeno 6 partenze');
     const spawns = Array.from({ length: MAX_PLAYERS }, (_, i) => map.spawns[i % map.spawns.length]!);
     f('spawn', MAX_PLAYERS * 2).set(spawns.flat());

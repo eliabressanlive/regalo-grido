@@ -87,7 +87,7 @@ async function measureShadow(page: Page, refB64: string, curB64: string, roi: [n
     const [rx1, ry1, rx2, ry2] = ${JSON.stringify(roi)};
     const x1 = Math.floor(rx1 * W), y1 = Math.floor(ry1 * H), x2 = Math.floor(rx2 * W), y2 = Math.floor(ry2 * H);
     const rw = x2 - x1, rh = y2 - y1;
-    const sh = new Float32Array(rw * rh);
+    const sh = new Float32Array(rw * rh), bright = new Float32Array(rw * rh);
     let meanLum = 0, roiLum = 0, darkArea = 0, peakShadow = 0;
     let sumW = 0, sumX = 0, sumY = 0;
     for (let i = 0; i < cur.data.length; i += 4) meanLum += lum(cur.data, i);
@@ -100,7 +100,7 @@ async function measureShadow(page: Page, refB64: string, curB64: string, roi: [n
         roiLum += lc;
         // Oscuramento relativo robusto anche su vetri cupi
         const s = lr > 0.03 ? Math.max(0, Math.min(1, (lr - lc) / (lr + 0.015))) : 0;
-        sh[y * rw + x] = s;
+        sh[y * rw + x] = s; bright[y * rw + x] = lr;
         if (s > peakShadow) peakShadow = s;
         if (s > 0.22) {
           darkArea++;
@@ -136,13 +136,15 @@ async function measureShadow(page: Page, refB64: string, curB64: string, roi: [n
     const heightPx = maxY >= minY ? (maxY - minY + 1) : 0;
 
     // Nitidezza media del bordo orizzontale (gradiente |ds/dx| sui pixel di transizione 0.12..0.60)
+    // Sui ferri della finestra l'ombra si interrompe di netto: si salta dove il riferimento ha già uno spigolo suo.
+    const bar = (at) => { for (let d = -5; d <= 5; d++) if (Math.abs(bright[at + d + 1] - bright[at + d - 1]) > 0.035) return true; return false; };
     let gradSum = 0, gradN = 0;
     for (let y = 1; y < rh - 1; y++) {
-      for (let x = 2; x < rw - 2; x++) {
+      for (let x = 6; x < rw - 6; x++) {
         const v = sh[y * rw + x];
         if (v > 0.12 && v < 0.62) {
           const gx = Math.abs(sh[y * rw + (x + 2)] - sh[y * rw + (x - 2)]) * 0.25;
-          if (gx > 0.004) { gradSum += gx; gradN++; }
+          if (gx > 0.004 && !bar(y * rw + x)) { gradSum += gx; gradN++; }
         }
       }
     }
@@ -220,7 +222,7 @@ try {
   };
 
   // =========================================================================
-  // 1. VETRO ESTERNO (T5 Nord, tra la finestra e lo spigolo: davanti a quel tratto cade il centro di un faro esterno, uno ogni 11 m)
+  // 1. VETRO ESTERNO (T5 Nord, la finestra tra l'ingresso e lo spigolo: davanti cade il centro di un faro esterno, uno ogni 11 m)
   // =========================================================================
   console.log('1) Ombre prospettiche su vetro esterno (T5 Nord, faro esterno a 7,5 m)');
   clearEnemies();
@@ -261,19 +263,18 @@ try {
   assert.ok(mClose.edgeGrad > mMid.edgeGrad * 1.35 && mMid.edgeGrad > mFar.edgeGrad * 1.35, `penombra progressivamente più morbida: ${mClose.edgeGrad.toFixed(4)} -> ${mMid.edgeGrad.toFixed(4)} -> ${mFar.edgeGrad.toFixed(4)}`);
   ok('scala prospettica (larghezza, altezza e area S²) e sfocatura penombra conformi alla distanza dal vetro e dal faro');
 
-  // Spostamento laterale prospettico: Brinato a sinistra del faro (-0.55 m → x = 15.95, su vetro libero senza tende)
-  // A dB=0.6 m proiezione sul vetro: 16.5 - 0.55 * (7.5/6.9) = 15.90
-  // A dB=3.0 m proiezione sul vetro: 16.5 - 0.55 * (7.5/4.5) = 15.58 (spostata nettamente più a sinistra sullo schermo!)
-  placeEnemy(faro - 0.55, vetro - 0.6, 0);
+  // Spostamento laterale prospettico: Brinato 0,3 m a sinistra del faro, così anche l'ombra più grande resta dentro la finestra, larga 2 m.
+  // A dB=0.6 m l'ombra cade a 0.3 * (7.5/6.9) = 0.33 m dal faro, a dB=3.0 m a 0.3 * (7.5/4.5) = 0.50 m: 24 px più a sinistra sullo schermo.
+  placeEnemy(faro - 0.3, vetro - 0.6, 0);
   await sleep(320);
   const mOffNear = await measureShadow(page, extRef, await grabPng(page), extRoi);
 
-  placeEnemy(faro - 0.55, vetro - 3.0, 0);
+  placeEnemy(faro - 0.3, vetro - 3.0, 0);
   await sleep(320);
   const mOffFar = await measureShadow(page, extRef, await grabPng(page, 'dist/ombre-spostata.jpg'), extRoi);
 
-  console.log(`  Centroide X spostato (-0.55 m dal faro): dB=0.6m -> ${mOffNear.cx.toFixed(1)} px | dB=3.0m -> ${mOffFar.cx.toFixed(1)} px (delta ${(mOffFar.cx - mOffNear.cx).toFixed(1)} px)`);
-  assert.ok(mOffFar.cx < mOffNear.cx - 28, `l'ombra deve spostarsi lontano dal faro al crescere di dB (${mOffNear.cx} -> ${mOffFar.cx})`);
+  console.log(`  Centroide X spostato (-0.3 m dal faro): dB=0.6m -> ${mOffNear.cx.toFixed(1)} px | dB=3.0m -> ${mOffFar.cx.toFixed(1)} px (delta ${(mOffFar.cx - mOffNear.cx).toFixed(1)} px)`);
+  assert.ok(mOffFar.cx < mOffNear.cx - 15, `l'ombra deve spostarsi lontano dal faro al crescere di dB (${mOffNear.cx} -> ${mOffFar.cx})`);
   ok('spostamento prospettico laterale coerente con la posizione della sorgente luminosa');
 
   // Dietro il faro (dB = 8.2 m > 7.5 m): nessuna ombra proiettata
@@ -299,17 +300,17 @@ try {
   // =========================================================================
   console.log('2) Ombre prospettiche su vetro interno (T12 -> T4, neon di stanza a 5,69 m)');
   clearEnemies();
-  await placeCam(26.4, 11.4, 0, 0.04);
+  await placeCam(24.8, 11.4, 0, 0.04); // a ovest del tavolo e dell'insegna, davanti a un tratto di vetro libero
   const intRoi: [number, number, number, number] = [0.22, 0.16, 0.78, 0.84];
   const intRef = await grabPng(page);
 
   // Brinato vicino al vetro interno (z = 8.0, dB = 0.625 m)
-  placeEnemy(26.8, 8.0, 0, ST.CHASE);
+  placeEnemy(25.6, 8.0, 0, ST.CHASE);
   await sleep(320);
   const intNear = await measureShadow(page, intRef, await grabPng(page, 'dist/ombre-interna.jpg'), intRoi);
 
   // Brinato più indietro verso il neon di T4 (z = 6.5, dB = 2.125 m -> scala ~1.6×)
-  placeEnemy(26.8, 6.5, 0, ST.CHASE);
+  placeEnemy(25.6, 6.5, 0, ST.CHASE);
   await sleep(320);
   const intFar = await measureShadow(page, intRef, await grabPng(page), intRoi);
 
@@ -322,7 +323,7 @@ try {
   sim.x.open_zones(0xffffffff, 0);
   await sleep(750);
   const intOffRef = await grabPng(page);
-  placeEnemy(26.8, 8.0, 0, ST.CHASE);
+  placeEnemy(25.6, 8.0, 0, ST.CHASE);
   await sleep(320);
   const intOffNear = await measureShadow(page, intOffRef, await grabPng(page), intRoi);
   console.log(`  Vetro interno T12->T4 (luci spente): area=${intOffNear.darkArea} vs accesa=${intNear.darkArea}`);
