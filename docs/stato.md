@@ -22,6 +22,7 @@ Rifatta sui due video dell'atrio e dell'ufficio Prodotto. Pianta, varchi, percor
 - **Prove ritoccate:** `prova-partite.ts`, parte `pressione`, guarda le finestre disegnate davvero e non più tutto il perimetro. In `prova-ombre.ts` una telecamera è spostata: finiva contro un bancone delle coperture. In `browser.ts` chi entra aspetta di vedere in elenco la stanza già aperta: due browser insieme potevano finire in stanze diverse, e `test:latenza` falliva per quello.
 - **Verifiche:** passano tipi, core (62 prove, una nuova sul tetto), build e tutte le prove `test:*`. `test:latenza` è passata 3 volte su 4: nell'altra Chrome non aveva aperto WebRTC entro 15 s. Le 34 stanze sono state controllate in foto.
 - **Equilibrio:** in 200 partite simulate l'ondata mediana è 7, 6, 7 e 8 con 1, 2, 4 e 6 giocatori. Prima delle coperture era 7, 6, 8 e 9 su 72 partite: quanto dello scarto venga da loro non è stato misurato. Resta da provare giocando.
+- **Prestazioni:** come prima delle modifiche, misurate una versione dopo l'altra: tabella in `docs/prestazioni.md`. Triangoli e avvio superano i limiti, come già nella versione di partenza.
 
 ## Gioco delle armi (24/12/2026)
 

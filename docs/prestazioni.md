@@ -2,6 +2,25 @@
 
 Macchina: Intel Core 7 350, grafica integrata Intel, 32 GB, Windows 11. Chrome 159, Edge 159.
 
+## Sede come nei video, 25/12/2026: stessa scena, 40 s, una misura per versione
+
+Portatile a batteria, le due versioni una dopo l'altra. «Prima» è il commit `dfb32d2`, con le coperture. I limiti superati lo erano già prima.
+
+| Voce | Prima | Adesso | Limite | Esito |
+|---|---|---|---|---|
+| Frame p95 / p99 | 16,9 / 17,0 ms | 16,9 / 16,9 ms | 16,9 / 20 ms | Sì |
+| JavaScript per frame, p95 | 4,5 ms | 4,7 ms | 5 ms | Sì |
+| Chiamate di disegno | 83 | 97 | 150 | Sì |
+| Triangoli, massimo | 322.535 | 315.200 | 300.000 | **No** |
+| Pausa di memoria più lunga | 6,8 ms | 6,4 ms | 4 ms | **No**; nei due giri precedenti della versione nuova 1,8 e 1,3 ms |
+| Tick del server p99 | 4,2 ms | 3,7 ms | 4 ms | Sì |
+| Traffico per giocatore | 26,1 KB/s | 26,1 KB/s | 40 KB/s | Sì |
+| Avvio | 13,4 s | 10,5 s | 5 s | **No** |
+| Da scaricare la prima volta | 21,9 MB | 22,2 MB | 25 MB | Sì |
+
+**Avvio:** circa 5 s se ne vanno nella compilazione dei programmi grafici, in entrambe le versioni.
+**Scheda grafica** (`node scripts/gpu.ts P6,P7,T12`, angolo peggiore): Mensa 12,6 ms (prima 12,1), Atrio 12,1 (11,5), Magazzino di sopra 11,6 (9,3), su 16,7.
+
 ## Brinati ridisegnati, 23/12/2026: stessa scena, 40 s, una misura
 
 | Voce | Misura | Limite | Esito |
