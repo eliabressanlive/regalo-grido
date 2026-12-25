@@ -11,7 +11,7 @@ Dal telefono si giocava solo con un controller, e gli indicatori coprivano mezzo
 | Indicatori | In alto e più piccoli. In classifica i primi tre e chi gioca, delle eliminazioni le ultime tre |
 | Campo visivo | Sugli schermi piccoli un valore a parte, 60°: i nemici appaiono circa il 45% più grandi che a 80°. La mira toglie gradi in proporzione |
 | Menu | Da 667×331 in su le quattro modalità, «Avvia partita», «Riprendi» e «Un'altra partita» si toccano senza scorrere |
-| Primo avvio | Dal sito si scaricano circa 23 MB e poi si prepara la grafica: con un PC circa 19 s, a pulsanti spenti e senza spiegazioni. Ora il menu dice quanto manca, e se il download fallisce lo scrive |
+| Primo avvio | Dal sito si scaricano circa 23 MB e poi si prepara la grafica: con un PC 10–19 s, a pulsanti spenti e senza spiegazioni. Ora il menu dice quanto manca, e se il download fallisce lo scrive |
 | Orientamento | Android: schermo intero, bloccato in orizzontale. iPhone: a telefono dritto un avviso chiede di girarlo |
 
 - **Come funziona:** `packages/client/tocco.ts` trasforma le dita negli stessi tasti di tastiera e controller; `pollTouch` e `drive` in `main.ts` li passano alla predizione. A ogni tocco il browser aggiunge finti eventi del mouse: `fingers` li scarta, o il gioco tornerebbe a mouse e tastiera.
@@ -19,6 +19,7 @@ Dal telefono si giocava solo con un controller, e gli indicatori coprivano mezzo
 - **Mira e Giù:** con le dita restano attivi finché non si ritoccano, qualunque sia l'opzione in pausa. Con la leva in fondo Giù serve solo a scivolare: alla fine, o se manca lo slancio, si torna a correre in piedi.
 - **Chi bara:** girare di scatto e staccare il dito non viene preso per una mira automatica. Nessun errore in 24.000 partite simulate da 60 scatti, tra 15 e 60 fotogrammi al secondo.
 - **Limiti:** su iPhone lo schermo intero si ha solo aggiungendo il gioco alla schermata Home. Contro chi usa il mouse, chi gioca con le dita resta svantaggiato anche con la mira assistita.
+- **Primo colpo in corsa:** con le armi a colpo singolo va perso, per tutti e non solo con le dita. Dopo uno scatto l'arma è pronta in 0,2 s (`daScattoASparo`), ma il clic viene ricordato per 0,12 (`CLICK_MEMORY` in `player.rs`). Col dito si nota di più, perché per scattare basta spingere la leva in fondo. Regola lasciata com'era.
 - **Da provare su telefoni veri:** durata del primo avvio, fluidità, calore, comodità dei pulsanti, schermo intero e rotazione su Android, audio e bordo dello schermo su iPhone. Qui tutto è stato provato in Chrome, che finge misure, dita e funzioni mancanti.
 - **Verifiche:** passano tipi, core (62 prove), build e tutte le prove `test:*`, compresa la nuova `test:tocco`. Menu, partita, pausa, console e finale guardati in foto a sei misure di telefono e tablet; a 1280×720 il gioco è quello di prima. `npm run bench` supera i soliti due limiti su nove, senza peggiorare: triangoli (da 301.587 a 311.262 in due misure, su 300.000) e avvio (circa 7,2 s su 5).
 
