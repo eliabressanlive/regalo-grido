@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const SHEET = 2048, SHEET_H = 2560;
+export const SHEET = 2048, SHEET_H = 3072;
 /** x, y, larghezza, altezza nel foglio. */
 export const CELLS = {
   ramo: [0, 0, 512, 256], festone: [512, 0, 512, 160], orpello: [512, 160, 512, 96], brina: [1024, 0, 512, 512], crepe: [1536, 0, 512, 512],
@@ -21,6 +21,8 @@ export const CELLS = {
   pacco: [1088, 1888, 160, 160], pacco2: [1248, 1888, 160, 160], cruscotto: [1552, 1792, 240, 256], tenda: [1792, 1792, 256, 256], ombra: [256, 1744, 128, 128], elenco: [256, 1872, 128, 176],
   striscia: [1408, 1856, 144, 192], bersaglio: [1552, 1680, 112, 112], targhetta: [384, 1968, 320, 80], nota: [704, 1968, 320, 80],
   sangue1: [0, 2048, 512, 512], sangue2: [512, 2048, 512, 512], sangue_mani: [1024, 2048, 512, 512], sangue_colata: [1536, 2048, 512, 512],
+  logo_regalo: [0, 2560, 768, 192], logo_trigenera: [768, 2560, 640, 160], logo_beechair: [1408, 2560, 640, 160], logo_vismondo: [0, 2752, 256, 320],
+  ficus: [256, 2752, 320, 320], yucca: [576, 2752, 320, 320], schefflera: [896, 2752, 320, 320], sansevieria: [1216, 2752, 256, 320], schema: [1472, 2720, 512, 352],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 export type Cell = keyof typeof CELLS;
 
@@ -232,6 +234,56 @@ function draw(CELLS: Record<string, number[]>, SHEET: number, SHEET_H: number): 
     const topG = g.createLinearGradient(0, 0, 0, 96);
     topG.addColorStop(0, 'rgba(62, 5, 8, 0.96)'); topG.addColorStop(1, 'rgba(98, 10, 13, 0)');
     g.fillStyle = topG; g.fillRect(0, 0, w, 96);
+  });
+
+  // ---- Marchi inventati, da incollare sulle vetrate: lettere scure sulla pellicola chiara ----
+  const BLACK = '"Segoe UI Black", "Arial Black", "Segoe UI", sans-serif', INK = '#15181a', ORANGE = '#ee7414';
+  /** Scritta larga al massimo `max`. */
+  const fit = (t: string, x: number, y: number, size: number, font: string, color: string, max: number) => { g.font = `${size}px ${font}`; const k = Math.min(1, max / g.measureText(t).width); g.save(); g.translate(x, y); g.scale(k, 1); g.fillStyle = color; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(t, 0, 0); g.restore(); };
+  cell('logo_regalo', (w, h) => { // sei pallini, il nome, il motto scritto a mano
+    ['#f08a00', '#3f9f35', '#f5c400', '#d81f26', '#7a2c84', '#0f64ad'].forEach((k, i) => dot(26 + (i % 3) * 42, h * 0.27 + Math.floor(i / 3) * 42, 18, k));
+    fit('REGALO-GRIDO', 146, h * 0.565, 96, `900 ${BLACK}`.replace('900 ', ''), INK, w - 156); text('condividi la tua corrente', w * 0.56, h * 0.82, `600 40px "Segoe Script", ${HAND}`, INK, 'center', -0.02);
+  });
+  cell('logo_trigenera', (w, h) => { // tre anelli incatenati
+    g.lineWidth = 17; g.strokeStyle = ORANGE; for (const [k, x] of [48, 104, 160].entries()) { g.beginPath(); g.arc(x, h * (k === 1 ? 0.4 : 0.6), 35, 0, T); g.stroke(); }
+    const F = '"Arial Rounded MT Bold", "Segoe UI Black", sans-serif'; g.font = `84px ${F}`; const a = g.measureText('Tri').width, all = g.measureText('Trigenera').width, k = Math.min(1, (w - 218) / all); g.save(); g.translate(210, h * 0.66); g.scale(k, 1); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = ORANGE; g.fillText('Tri', 0, 0); g.fillStyle = INK; g.fillText('genera', a, 0); g.restore();
+  });
+  cell('logo_beechair', (w, h) => { // una b che è anche una sedia vista di fianco
+    const v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, '#35b0ea'); v.addColorStop(1, '#0b56a4'); g.lineCap = 'round'; g.lineWidth = 26; g.strokeStyle = v as unknown as string;
+    g.beginPath(); g.moveTo(34, 20); g.bezierCurveTo(20, 70, 22, 128, 70, 134); g.bezierCurveTo(124, 136, 130, 70, 84, 68); g.stroke(); g.lineWidth = 9; g.beginPath(); g.moveTo(60, 104); g.quadraticCurveTo(92, 112, 96, 90); g.stroke();
+    fit('ee-Chair', 134, h * 0.86, 118, BLACK, INK, w - 142);
+  });
+  cell('logo_vismondo', (w, h) => { // anello ovale, la V e il nome lungo l'arco
+    g.lineWidth = 15; g.strokeStyle = ORANGE; g.beginPath(); g.ellipse(w / 2, h / 2, w / 2 - 12, h / 2 - 12, 0, -T / 4 + 0.75, T * 0.75 - 0.75); g.stroke();
+    g.lineJoin = 'miter'; g.lineWidth = 25; g.lineCap = 'butt'; g.beginPath(); g.moveTo(w * 0.25, h * 0.27); g.lineTo(w * 0.5, h * 0.8); g.lineTo(w * 0.75, h * 0.27); g.stroke();
+    const name = 'VISMONDO'; for (let k = 0; k < name.length; k++) { const a = -T / 4 + (k - (name.length - 1) / 2) * 0.185; text(name[k]!, w / 2 + Math.cos(a) * (w / 2 - 16), h / 2 + Math.sin(a) * (h / 2 - 16), `26px ${BLACK}`, '#3c4246', 'center', a + T / 4); }
+  });
+
+  // ---- Piante d'ufficio ----
+  /** Foglia: lunga `len` lungo `ang`, larga `wide`; `fat` sposta la pancia verso la punta. */
+  const leaf = (x: number, y: number, ang: number, len: number, wide: number, color: string, vein: string, fat = 0.5) => {
+    g.save(); g.translate(x, y); g.rotate(ang); g.fillStyle = color; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * 0.12, -wide * 0.35, len * fat, -wide * 1.25, len * 0.97, -wide * 0.18); g.quadraticCurveTo(len * 1.02, 0, len * 0.97, wide * 0.18); g.bezierCurveTo(len * fat, wide * 1.25, len * 0.12, wide * 0.35, 0, 0); g.fill();
+    g.globalAlpha = 0.55; line([[0, 0], [len * 0.94, 0]], vein, Math.max(1, wide * 0.1)); if (wide > 14) for (let k = 1; k < 6; k++) for (const s of [-1, 1]) line([[len * 0.15 * k, 0], [len * (0.15 * k + 0.13), s * wide * 0.5]], vein, 1.3); g.restore();
+  };
+  const green = (m: number, r = 44, gg = 72, b = 38) => `rgb(${Math.min(255, r * m) | 0},${Math.min(255, gg * m) | 0},${Math.min(255, b * m) | 0})`;
+  cell('ficus', (w, h) => { // un rametto: il gambo entra da sinistra, foglie larghe e lucide
+    line([[0, h * 0.5], [w * 0.4, h * 0.47], [w * 0.6, h * 0.43]], '#5a4630', 7);
+    for (const [x, y, a, l, m] of [[0.12, 0.5, -1.25, 0.4, 0.7], [0.17, 0.5, 1.2, 0.42, 0.75], [0.29, 0.49, -0.9, 0.44, 0.9], [0.34, 0.48, 1.0, 0.45, 0.85], [0.46, 0.46, -0.6, 0.42, 1.15], [0.5, 0.46, 0.62, 0.41, 1.05], [0.56, 0.44, 0.02, 0.36, 1.35]] as const) leaf(w * x, h * y, a, w * l, w * l * 0.4, green(m), green(m * 1.9), 0.78);
+  });
+  cell('yucca', (w, h) => { // ciuffo di lame visto di fianco: nasce in basso al centro
+    for (let k = 0; k < 34; k++) { const t = (k * 0.618) % 1, a = -T / 4 + (t - 0.5) * 3.5, dx = Math.cos(a), dy = Math.sin(a), l = Math.min(h * (0.6 + 0.36 * Math.cos((t - 0.5) * 2)), (w / 2 - 6) / Math.max(0.01, Math.abs(dx))) * R(0.8, 1), m = 0.6 + (k / 34) * 0.9, sag = Math.abs(dx) * l * 0.2; g.fillStyle = green(m, 52, 78, 44); const x = w / 2, y = h * 0.94, nx = -dy * 6.5, ny = dx * 6.5; g.beginPath(); g.moveTo(x - nx * 0.6, y - ny * 0.6); g.quadraticCurveTo(x + dx * l * 0.5 - nx * 1.3, y + dy * l * 0.55 - ny * 1.3, x + dx * l, y + dy * l + sag); g.quadraticCurveTo(x + dx * l * 0.5 + nx * 1.3, y + dy * l * 0.55 + ny * 1.3, x + nx * 0.6, y + ny * 0.6); g.fill(); }
+  });
+  cell('schefflera', (w, h) => { // ombrellini di foglioline in cima ai piccioli
+    for (const [x, y, s, m] of [[0.24, 0.42, 0.75, 0.7], [0.76, 0.4, 0.8, 0.75], [0.5, 0.24, 0.85, 0.85], [0.34, 0.66, 0.85, 1], [0.7, 0.68, 0.85, 1.05], [0.52, 0.48, 1, 1.3]] as const) { line([[w * 0.5, h], [w * x, h * y]], '#4c5a34', 4); for (let k = 0; k < 8; k++) leaf(w * x, h * y, (k / 8) * T + s * 5, w * 0.19 * s * R(0.85, 1.05), w * 0.05 * s, green(m * R(0.85, 1.15), 50, 84, 42), green(m * 1.9), 0.62); }
+  });
+  cell('sansevieria', (w, h) => { // lame dritte, bordo chiaro, fasce scure
+    for (let k = 0; k < 11; k++) { const x0 = w * (0.36 + (k % 6) * 0.055), x1 = w * (0.08 + ((k * 0.618) % 1) * 0.84), y1 = h * R(0.03, 0.4), b = R(9, 14), m = 0.65 + (k / 11) * 0.7; const blade = (q: number, color: string) => { g.fillStyle = color; g.beginPath(); g.moveTo(x0 - q, h); g.quadraticCurveTo((x0 + x1) / 2 - q * 1.5, h * 0.55, x1, y1); g.quadraticCurveTo((x0 + x1) / 2 + q * 1.5, h * 0.55, x0 + q, h); g.fill(); }; blade(b, green(m, 150, 156, 82)); g.save(); blade(b * 0.7, green(m, 46, 74, 46)); g.clip(); for (let y = y1; y < h; y += R(9, 17)) line([[0, y + R(-4, 4)], [w, y + R(-4, 4)]], green(m * 0.62, 40, 66, 42), R(2, 5)); g.restore(); }
+  });
+  cell('schema', (w, h) => { // lavagna bianca scritta in rosso
+    fill('#eceeec', 0, 0, w, h); for (let k = 0; k < 9; k++) line([[R(0, w), R(0, h)], [R(0, w), R(0, h)]], 'rgba(200,60,50,.07)', R(8, 22));
+    const RED = '#b8261e', BLU = '#24487e', f = (n: number) => `600 ${n}px ${HAND}`; text('Prodotto: cosa resta acceso?', 20, 30, f(26), RED); line([[20, 50], [w * 0.8, 47]], RED, 3);
+    for (const [k, t] of ['inverter 2 → 6 kWh', 'accumulo: quasi vuoto', 'chi ha preso la scala?', 'NON firmare per Vigili'].entries()) { text(`${k + 1}. ${t}`, 24, 82 + k * 36, f(21), k === 3 ? BLU : RED, 'left', -0.01); if (k < 2) line([[330 + k * 10, 80 + k * 36], [340 + k * 10, 90 + k * 36], [360 + k * 10, 66 + k * 36]], BLU, 4); }
+    g.strokeStyle = RED; g.lineWidth = 3; for (const [x, y, t] of [[40, 248, 'tetto'], [190, 248, 'rete'], [340, 248, 'noi']] as const) { g.strokeRect(x, y, 104, 52); text(t, x + 52, y + 27, f(22), RED, 'center'); } for (const x of [148, 298]) { line([[x, 274], [x + 36, 274]], RED, 3); line([[x + 26, 266], [x + 38, 274], [x + 26, 282]], RED, 3); } g.beginPath(); g.ellipse(392, 274, 74, 44, 0.05, 0, T); g.strokeStyle = BLU; g.stroke(); text('contare le teste!', 356, 334, f(20), BLU, 'center', -0.03);
   });
 
   return c.convertToBlob({ type: 'image/webp', quality: 0.86 }).then(async (b) => { const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 30000) s += String.fromCharCode(...u.subarray(i, i + 30000)); return btoa(s); });

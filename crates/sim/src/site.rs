@@ -89,6 +89,15 @@ pub fn floor_at(m: &Map, x: f32, z: f32, from: u32) -> u32 {
     }
 }
 
+/// Quota del tetto sopra una z e quanto sale, per metro, verso z crescente.
+pub fn roof(m: &Map, z: f32) -> (f32, f32) {
+    match m.roof.iter().find(|n| n.slope > 0.0 && z >= n.z1 && z <= n.z2) {
+        Some(n) if z - n.z1 < n.z2 - z => (n.eave + n.slope * (z - n.z1), n.slope),
+        Some(n) => (n.eave + n.slope * (n.z2 - z), -n.slope),
+        None => (2.0 * FLOOR, 0.0),
+    }
+}
+
 pub fn ground(m: &Map, x: f32, z: f32, floor: u32) -> f32 {
     if !on_stairs(m, x, z) {
         return floor as f32 * FLOOR;

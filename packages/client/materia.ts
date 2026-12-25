@@ -1,5 +1,5 @@
 // Forme, superfici ed effetti delle armi: si caricano una volta e li usano le mani, le rastrelliere e il pacco.
-import { BufferAttribute, BufferGeometry, Color, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, Matrix3, Matrix4, NoColorSpace, RepeatWrapping, RGBAFormat, ShaderMaterial, Texture, Vector3, Vector4 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, Matrix3, Matrix4, NoColorSpace, RepeatWrapping, RGBAFormat, ShaderMaterial, Sphere, Texture, Vector3, Vector4 } from 'three';
 
 const LAYERS = 8, SIZE = 512;
 /** Lato in metri di una ripetizione della trama, per strato (vedi MAT in scripts/forme.ts). */
@@ -16,7 +16,7 @@ export async function loadArt(): Promise<Art> {
   const head = new DataView(bin).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, head))) as { forme: [string, number][]; mani: [string, number][] };
   let at = 4 + head;
   const geometry = (n: number, two: boolean) => {
-    const g = new BufferGeometry();
+    const g = new BufferGeometry(); g.boundingSphere = new Sphere(new Vector3(), 1.42); // coordinate entro ±0,82 m: ciò che è alle spalle non si disegna
     const add = (name: string, a: Int16Array | Int8Array | Uint8Array, normalized: boolean) => { g.setAttribute(name, new BufferAttribute(a, 4, normalized)); at += a.byteLength; };
     add('position', new Int16Array(bin, at, n * 4), true);
     add('normal', new Int8Array(bin, at, n * 4), true);

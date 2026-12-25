@@ -19,6 +19,20 @@ pub fn map(m: &Map, o: [f32; 3], d: [f32; 3], max: f32) -> f32 {
             best = near.max(0.0);
         }
     }
+    // Il tetto: ogni navata sta sotto due piani inclinati, e si esce dal primo che si incontra.
+    for n in &m.roof {
+        if n.slope <= 0.0 || o[1].max(o[1] + d[1] * best) <= n.eave {
+            continue;
+        }
+        for (slope, z0) in [(n.slope, n.z1), (-n.slope, n.z2)] {
+            let rise = d[1] - slope * d[2];
+            let t = (n.eave + slope * (o[2] - z0) - o[1]) / rise;
+            let z = o[2] + d[2] * t;
+            if rise > 1e-6 && t > 0.0 && t < best && z >= n.z1 && z <= n.z2 {
+                best = t;
+            }
+        }
+    }
     best
 }
 

@@ -6,12 +6,25 @@ import { Bot } from '../packages/sim/bot.ts';
 import { FLOOR_H, type Room } from '../packages/sim/mappa.ts';
 import { BTN, EV, EVENT_WORDS, M, MAX_ENEMIES, MAX_PLAYERS, P, PHASE, PLAYER_WORDS, S, Sim, ST, STATS, USE } from '../packages/sim/sim.ts';
 import { loadConfig } from '../packages/server/config.ts';
+import { buildRooms } from './stanze.ts';
+import type { Window } from './struttura.ts';
 
 const cfg = loadConfig();
 const wasm = readFileSync('dist/sim.wasm');
 const GAMES = Number(process.argv[2] ?? 200), PART = process.argv[3], FIRST = Number(process.argv[4] ?? 0);
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
 const within = (r: Room, x: number, z: number, m = 0.01) => x >= r.x1 - m && x <= r.x2 + m && z >= r.z1 - m && z <= r.z2 + m;
+
+/** L'ombra di chi sta fuori in (x, z) cade su una finestra di questa stanza? I fari sono quelli del vetro in packages/client/stanze.ts: uno ogni 11 m, a 7,5 m dal muro e a 1,25 m da terra. */
+function shows(w: Window, r: Room, x: number, z: number): boolean {
+  const inward = Math.sign((w.v ? r.x1 + r.x2 : r.z1 + r.z2) / 2 - w.c), out = (w.c - (w.v ? x : z)) * inward;
+  if (out < 0.15 || out > 6.6) return false;
+  const way = w.v ? inward : -inward, body = (w.v ? z : x) * way, mid = w.s * way, grow = 7.5 / (7.5 - out), half = 0.24 * grow, first = Math.floor((mid - 5.5) / 11);
+  return Math.min(1.25 + 0.55 * grow, w.spring) - w.sill > 0.35 && [first, first + 1].some((k) => {
+    const lamp = k * 11 + 5.5, at = lamp + (body - lamp) * grow;
+    return Math.abs(mid - lamp) < 8.8 && Math.min(at + half, mid + w.half) - Math.max(at - half, mid - w.half) > 0.25;
+  });
+}
 
 /** Apre un insieme di zone come farebbe chi paga, poi lascia la partita ferma. */
 function openZones(sim: Sim, zones: number, wave: number): void {
@@ -46,7 +59,7 @@ if (!PART || PART === 'mappa') {
   // 1. Nessuno esce, con qualunque combinazione di zone aperte: comandi a caso, sempre contro i muri.
   const sets = [0b1, 0b11, 0b101, 0b1101, 0b11101, 0b111101, 0b1011101, 0b1111111];
   let rng = 12345, jumps = 0, hops = 0;
-  const solids = [0, 1].map((k) => map.boxes.filter((q) => ['scrivania', 'armadio', 'tronco', 'copertura', 'ringhiera', 'telaio'].includes(q.kind) && q.flags & 1 && q.y1 >= k * FLOOR_H - 0.1 && q.y1 < k * FLOOR_H + 1.5 && q.y2 > k * FLOOR_H + 0.3));
+  const solids = [0, 1].map((k) => map.boxes.filter((q) => ['scrivania', 'armadio', 'tronco', 'copertura', 'ringhiera', 'telaio', 'pilastro', 'montante'].includes(q.kind) && q.flags & 1 && q.y1 >= k * FLOOR_H - 0.1 && q.y1 < k * FLOOR_H + 1.5 && q.y2 > k * FLOOR_H + 0.3));
   for (const zones of sets) {
     const visited = new Set<string>();
     for (let i = 0; i < MAX_PLAYERS; i++) sim.x.join(i);
@@ -259,14 +272,14 @@ if (!PART || PART === 'pressione') {
   }
   console.table(above);
 
-  // 2. La sagoma si vede sul vetro prima che la barricata ceda: stanze accese con finestre, chi gioca al centro.
+  // 2. La sagoma si vede su una finestra prima che la barricata ceda: stanze accese con finestre, chi gioca al centro.
   let given = 0, warned = 0; const lead: number[] = [];
-  const probe = await start(1, 1), rooms = [...new Set(probe.map.openings.filter((g) => !g.sky).map((g) => g.room))];
+  const probe = await start(1, 1), { windows } = buildRooms(probe.map), rooms = [...new Set(probe.map.openings.filter((g) => !g.sky).map((g) => g.room))];
   for (const room of rooms) for (const wave of [2, 5, 9]) {
     const { map } = probe, q = map.rooms[room]!, sim = await start(wave * 31 + room, wave, 1 << q.zone);
     let x = (q.x1 + q.x2) / 2, z = (q.z1 + q.z2) / 2;
     for (let k = 1; !sim.x.walkable(x, z, 0) && k < 40; k++) { x = q.x1 + 0.7 + ((k * 0.37) % 1) * (q.x2 - q.x1 - 1.4); z = q.z1 + 0.7 + ((k * 0.61) % 1) * (q.z2 - q.z1 - 1.4); }
-    const mine = map.openings.map((g, o) => [g, o] as const).filter(([g]) => g.room === room && !g.sky), since = new Map<number, number>(), was = new Map(mine.map(([, o]) => [o, sim.panels[o]!]));
+    const mine = map.openings.map((g, o) => [g, o] as const).filter(([g]) => g.room === room && !g.sky), glass = windows.filter((w) => w.room === room), seen = new Map<number, number>(), was = new Map(mine.map(([, o]) => [o, sim.panels[o]!]));
     for (let t = 0; t < 60 * 45; t++) {
       put(sim, x, z, 0);
       sim.x.tick();
@@ -275,18 +288,18 @@ if (!PART || PART === 'pressione') {
         for (const k of ['x', 'z', 'y', 'yaw', 'hp', 'state', 'gen'] as const) v[k].set(e[k]);
         sim.x.animate(0.1, x, 1.65, z);
         for (const [g, o] of mine) {
-          let near = false;
-          for (let k = 0; k < sim.anim.silN[0]!; k++) near ||= Math.hypot(sim.anim.sil[k * 4]! - g.x, sim.anim.sil[k * 4 + 1]! - g.z) < 2.6;
-          if (!near) since.delete(o); else if (!since.has(o)) since.set(o, t);
+          let on = false;
+          for (let k = 0; k < sim.anim.silN[0]!; k++) { const [bx, bz] = [sim.anim.sil[k * 4]!, sim.anim.sil[k * 4 + 1]!]; on ||= Math.hypot(bx - g.x, bz - g.z) < 9 && glass.some((w) => shows(w, q, bx, bz)); }
+          if (on) seen.set(o, (seen.get(o) ?? 0) + 0.1);
         }
       }
       for (const [, o] of mine) {
-        if (was.get(o)! > 0 && sim.panels[o] === 0) { const s = since.has(o) ? (t - since.get(o)!) / 60 : 0; given++; lead.push(s); if (s >= 1) warned++; }
+        if (was.get(o)! > 0 && sim.panels[o] === 0) { const s = seen.get(o) ?? 0; seen.delete(o); given++; lead.push(s); if (s > 0.95) warned++; }
         was.set(o, sim.panels[o]!);
       }
     }
   }
-  console.log(`sagoma sul vetro da almeno 1 s quando la barricata cede: ${warned} volte su ${given} (${(warned / given * 100).toFixed(1)}%), mediana ${median(lead).toFixed(1)} s, ${rooms.length} stanze`);
+  console.log(`sagoma su una finestra per almeno 1 s prima che la barricata ceda: ${warned} volte su ${given} (${(warned / given * 100).toFixed(1)}%), mediana ${median(lead).toFixed(1)} s, ${rooms.length} stanze`);
   assert.ok(given >= 30 && warned / given >= 0.9, 'la sagoma deve avvisare 9 volte su 10');
 
   // 3. In cerchio con 20 Brinati: il giro non ha punti in cui restare incastrati. Se sia bello da fare lo dice solo chi gioca.

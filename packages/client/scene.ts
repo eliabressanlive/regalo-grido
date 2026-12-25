@@ -307,6 +307,8 @@ export class View {
   readonly #map: GameMap;
   readonly #rooms: Mesh[] = [];
   readonly #cuts: (Mesh | null)[] = [];
+  /** Tetto, lampade e alto dei muri: pezzi larghi che si vedono da tutte le stanze senza solaio. */
+  readonly #attic: { mesh: Mesh; c: readonly number[]; half: readonly number[]; far: readonly number[] }[] = [];
   /** Quanti indici disegnare di ogni stanza vista da lontano (solidi, ritagli) e da molto lontano. */
   readonly #coarse: Float64Array;
   readonly #lampOf: Vector4[] = [];
@@ -424,6 +426,7 @@ export class View {
       const [what, n] = m.info.nome.split(':') as [string, string], i = Number(n), mesh = siteMesh(m, what === 'pacco' || what === 'coperchio' ? this.#giftMat : m.info.cut ? sheet : solid);
       this.scene.add(mesh);
       if (what === 'stanza') { this.#coarse[i * 4 + Number(m.info.cut)] = m.info.far[0]; this.#coarse[i * 4 + 2 + Number(m.info.cut)] = m.info.far[1]; if (m.info.cut) this.#cuts[i] = mesh; else this.#rooms[i] = mesh; }
+      else if (what === 'tetto') { mesh.frustumCulled = true; this.#attic.push({ mesh, c: m.info.c, half: m.info.half, far: m.info.far }); }
       else if (what === 'timbratrice') { this.#badges.push({ mesh, room: i }); }
       else if (what === 'rastrelliera-dm') { this.#dmRacks.push({ mesh, room: i }); }
       else if (what === 'pacco' || what === 'coperchio') { this.#giftBox.push(mesh); this.#giftSize.push(m.info.size); this.#giftUp.push(m.info.c[1]); this.#giftAt.push(m.info.c[0], m.info.c[2]); }
@@ -518,7 +521,6 @@ export class View {
     const facing = (s: { nx: number; nz: number }) => Math.atan2(s.nx, s.nz) + Math.PI / 2;
     for (const r of map.racks) {
       const look = gunMaterial(art, {}, { uToWorld: this.#toWorld }), m = new Mesh(art.forms.get(r.arma)!, look), y = r.floor * FLOOR_H;
-      m.frustumCulled = false;
       m.position.set(r.x + r.nx * 0.12, y + 1.4, r.z + r.nz * 0.12);
       m.rotation.y = facing(r);
       m.scale.setScalar(1.5);
@@ -543,7 +545,6 @@ export class View {
       const look = gunMaterial(art, {}, { uToWorld: this.#toWorld });
       const m = new Mesh(this.#weaponGeos[0]!, look);
       m.matrixAutoUpdate = false;
-      m.frustumCulled = false;
       m.visible = false;
       this.scene.add(m);
       this.#mateWeapons.push({ mesh: m, u: look.uniforms, wid: 1 });
@@ -580,7 +581,6 @@ export class View {
         const gLook = gunMaterial(art, {}, { uToWorld: this.#toWorld, uGlow: { value: 1.3 } }), gGeo = art.forms.get('x-granata')!;
         for (const off of [-0.3, -0.1, 0.1, 0.3]) {
           const m = new Mesh(gGeo, gLook);
-          m.frustumCulled = false;
           m.position.set(q.x + q.nx * 0.12 + q.nz * off, q.floor * FLOOR_H + 1.335, q.z + q.nz * 0.12 - q.nx * off);
           m.rotation.y = facing(q) + off * 1.2;
           m.scale.setScalar(1.25);
@@ -1083,15 +1083,16 @@ export class View {
       const shaky = this.#calm ? 0 : this.#tube[i * 3 + 2]!, s = Math.sin(time * 1.3 + i * 2.7) * Math.sin(time * 0.47 + i) + Math.sin(time * 31 + i) * 0.22;
       power[i] = (0.05 + 0.95 * u.uZone.value[map.rooms[i]!.zone]!) * (1 - shaky * (s > 0.62 ? 0.75 : s > 0.5 ? 0.3 : 0));
     }
+    let open = false;
     for (let i = 0; i < map.rooms.length; i++) {
-      const on = this.#seen[i] === 1;
-      this.#rooms[i]!.visible = on;
-      const leaf = this.#cuts[i];
+      const on = this.#seen[i] === 1, solid = this.#rooms[i], leaf = this.#cuts[i];
+      if (on && map.rooms[i]!.tall) open = true;
+      if (solid) solid.visible = on;
       if (leaf) leaf.visible = on;
-      if (!on) continue;
-      const q = map.rooms[i]!, away = Math.hypot(Math.max(q.x1 - x, 0, x - q.x2), Math.max(q.z1 - z, 0, z - q.z2)), far = away > 7.5 ? 2 : away > 3.6 ? 0 : -1; // da lontano i dettagli minuti non si vedono: non si disegnano
-      this.#rooms[i]!.renderOrder = away - 1000; // prima le vicine: coprono le lontane e la scheda grafica non le colora per niente
-      this.#rooms[i]!.geometry.setDrawRange(0, far < 0 ? Infinity : this.#coarse[i * 4 + far]!);
+      if (!on || !solid) continue; // i vuoti stanno tutti nel tetto
+      const q = map.rooms[i]!, away = Math.hypot(Math.max(q.x1 - x, 0, x - q.x2), Math.max(q.z1 - z, 0, z - q.z2)), far = away > 7 ? 2 : away > 3 ? 0 : -1; // da lontano i dettagli minuti non si vedono: non si disegnano
+      solid.renderOrder = away - 1000; // prima le vicine: coprono le lontane e la scheda grafica non le colora per niente
+      solid.geometry.setDrawRange(0, far < 0 ? Infinity : this.#coarse[i * 4 + far]!);
       if (leaf) leaf.geometry.setDrawRange(0, far < 0 ? Infinity : this.#coarse[i * 4 + far + 1]!);
       this.roomsDrawn++;
       if (lamps < LAMPS && map.rooms[i]!.over < 0) { // della fila di neon conta il tratto più vicino a chi guarda
@@ -1100,6 +1101,12 @@ export class View {
       }
     }
     for (; lamps < LAMPS; lamps++) u.uLamps.value[lamps]!.set(0, -50, 0, 0);
+    for (const q of this.#attic) { // dopo le stanze, che ne coprono buona parte
+      q.mesh.visible = open; if (!open) continue;
+      const away = Math.hypot(Math.max(Math.abs(q.c[0]! - x) - q.half[0]!, 0), Math.max(Math.abs(q.c[2]! - z) - q.half[2]!, 0));
+      q.mesh.renderOrder = away - 500;
+      q.mesh.geometry.setDrawRange(0, away > 9 ? q.far[1]! : away > 3 ? q.far[0]! : Infinity);
+    }
 
     const dm = isDmModeId(this.#sim.match[M.mode]!), shops = this.#sim.match[M.mode] !== MODE.GUN_GAME;
     u.uMood.value = dm ? 1 : 0;
@@ -1260,7 +1267,9 @@ export class View {
     this.burst(tx, 1, tz, 1, 0, 0.001, 0, 0, 0, 0.1);
     this.renderer.compile(this.scene, this.camera);
     this.renderer.compile(weapon.scene, weapon.camera);
+    const far = [...this.#attic, ...this.#rackGuns, ...this.#mateWeapons]; for (const q of far) q.mesh.frustumCulled = false;
     this.renderer.render(this.scene, this.camera); // manda subito alla scheda grafica tutte le stanze: niente attese aprendo una porta
+    for (const q of far) q.mesh.frustumCulled = true;
     this.#bits.count = BITS;
     this.trace(tx, 1, tz, tx, 1, tz + 1, 0, 0, 0, 0.001);
     this.puff(tx, 1, tz, 0.01, 0, 0, 0, 0, 0.001);

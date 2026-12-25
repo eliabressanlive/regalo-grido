@@ -9,6 +9,8 @@ export interface MapJson {
   scala: number;
   /** Altezza di ogni piano. */
   altezza: number;
+  /** Capannone: ogni navata corre lungo x tra due valori di `navate` (z, prima della scala); dalla gronda, in metri veri, la falda sale di `pendenza` per metro. */
+  tetto: { gronda: number; pendenza: number; navate: number[] };
   /** In ordine: la prima è aperta da subito, l'ultima è il piano di sopra e si paga a rate. */
   zone: { id: string; nome: string; costo?: number }[];
   stanze: { id: string; nome: string; zona: string; r: number[]; piano?: number; vuoto?: string }[];
@@ -31,7 +33,13 @@ export const BOX = { MOVE: 1, BULLET: 2, PLAYER_ONLY: 4 } as const;
 export const GIFT_TAG = 100;
 export const FLOOR_H = 4;
 export const RAIL_H = 1.05;
+/** Altezza delle vetrate, dal pavimento: sopra sono aperte e si vede il tetto. */
+export const GLASS_H = 3;
 const WALL = 0.14;
+/** Interasse dei travetti: li disegna scripts/stanze.ts, i listelli in mezzo il programma di luce in packages/client/stanze.ts. */
+export const RAFTER = 0.62;
+/** Lato dei montanti d'alluminio, dei pilastri e delle colonne che reggono la gronda in mezzo al capannone. */
+export const POST = 0.14, PILLAR = 0.32, COLUMN = 0.42;
 const DOOR_W = 1.1;
 export const DOOR_H = 2.35;
 export const SILL_H = 0.95;
@@ -43,12 +51,21 @@ export const POINT = { generale: 1, quadro: 2, timbratrice: 3, trappola: 4, gran
 export const BADGES = ['sicurezza', 'straordinari', 'salute'] as const;
 export const TRAPS = ['luminarie', 'albero', 'tapparella'] as const;
 
-export type Kind = 'vetro' | 'telaio' | 'scrivania' | 'armadio' | 'copertura' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice' | 'murata';
+/** `muro`: perimetro intonacato. `pilastro` e `montante`: agli incroci delle pareti. */
+export type Kind = 'vetro' | 'muro' | 'pilastro' | 'montante' | 'telaio' | 'scrivania' | 'armadio' | 'copertura' | 'porta' | 'sbarra' | 'tronco' | 'crepa' | 'ringhiera' | 'ostacolo' | 'pacco' | 'snocutrice' | 'murata';
 export interface Box { x1: number; z1: number; x2: number; z2: number; y1: number; y2: number; flags: number; kind: Kind; rooms: number[]; tag: number;
   /** Quale arredo è, per chi lo disegna. */
   che?: string; gira?: boolean }
-/** `over`: vuoto a doppia altezza sopra la stanza con quell'indice. */
-export interface Room { id: string; nome: string; zone: number; floor: number; x1: number; z1: number; x2: number; z2: number; y: number; h: number; over: number }
+/** `over`: vuoto a doppia altezza sopra la stanza con quell'indice. `tall`: niente solaio sopra, si vede il tetto. */
+export interface Room { id: string; nome: string; zone: number; floor: number; x1: number; z1: number; x2: number; z2: number; y: number; h: number; over: number; tall: boolean }
+/** Tetto a capanna: `z` sono le gronde, dalla prima all'ultima. */
+export interface Roof { eave: number; slope: number; z: number[] }
+/** Quota del tetto a una certa z. */
+export function roofY(r: Roof, z: number): number {
+  let i = r.z.length - 2;
+  while (i > 0 && z < r.z[i]!) i--;
+  return r.eave + r.slope * Math.max(0, Math.min(z - r.z[i]!, r.z[i + 1]! - z));
+}
 /** Varco tra due stanze: ciò attraverso cui si può vedere. `gate`: solo se è aperto. `up`: collega due piani. */
 export interface Portal { a: number; b: number; x1: number; z1: number; x2: number; z2: number; gate: number; up: boolean }
 export interface Opening { room: number; x: number; z: number; nx: number; nz: number; half: number; porta: boolean; portone: boolean; sky: boolean; zone: number }
@@ -68,6 +85,7 @@ export interface GameMap {
   /** x1, z1, x2, z2, linea tra le due rampe, inizio del pianerottolo. */
   stairs: [number, number, number, number, number, number];
   hole: [number, number, number, number]; jump: [number, number, number, number];
+  roof: Roof;
 }
 
 export function buildMap(j: MapJson): GameMap {
@@ -77,9 +95,12 @@ export function buildMap(j: MapJson): GameMap {
   const zoneAt = (id: string) => { const i = zones.findIndex((z) => z.id === id); if (i < 0) throw new Error(`mappa.json: zona sconosciuta ${id}`); return i; };
   const at = (id: string) => { const i = j.stanze.findIndex((r) => r.id === id); if (i < 0) throw new Error(`mappa.json: stanza sconosciuta ${id}`); return i; };
   const rooms: Room[] = j.stanze.map((s) => ({
-    id: s.id, nome: s.nome, zone: zoneAt(s.zona), floor: s.piano ?? 0, y: (s.piano ?? 0) * FLOOR_H, h: FLOOR_H, over: s.vuoto ? at(s.vuoto) : -1,
+    id: s.id, nome: s.nome, zone: zoneAt(s.zona), floor: s.piano ?? 0, y: (s.piano ?? 0) * FLOOR_H, h: FLOOR_H, over: s.vuoto ? at(s.vuoto) : -1, tall: false,
     x1: s.r[0]! * k, z1: s.r[1]! * k, x2: s.r[2]! * k, z2: s.r[3]! * k,
   }));
+  for (const r of rooms) r.tall = r.floor === 1 || !rooms.some((u) => u.floor === 1 && u.x1 < r.x2 - 0.05 && u.x2 > r.x1 + 0.05 && u.z1 < r.z2 - 0.05 && u.z2 > r.z1 + 0.05);
+  const roof: Roof = { eave: j.tetto.gronda, slope: j.tetto.pendenza, z: j.tetto.navate.map((n) => n * k) };
+  if (roof.eave < FLOOR_H + GLASS_H || roof.z.some((z, i) => i && z <= roof.z[i - 1]!) || rooms.some((r) => r.z1 < roof.z[0]! - 0.01 || r.z2 > roof.z.at(-1)! + 0.01)) throw new Error('mappa.json: il tetto non copre la sede');
   if (rooms.some((r, i) => r.over >= 0 && rooms.slice(i).some((q) => q.over < 0))) throw new Error('mappa.json: i vuoti vanno in fondo alle stanze');
   for (const [i, a] of rooms.entries()) for (const b of rooms.slice(i + 1)) if (a.floor === b.floor && Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 0.01 && Math.min(a.z2, b.z2) - Math.max(a.z1, b.z1) > 0.01) throw new Error(`mappa.json: ${a.id} e ${b.id} si sovrappongono`);
   const v0 = j.scale.vano.map((n) => n * k), hole = rooms.find((r) => r.over >= 0 && j.stanze[r.over]!.id === 'T12')!;
@@ -88,7 +109,7 @@ export function buildMap(j: MapJson): GameMap {
     spawns: j.partenze.map(([x, z]) => [x! * k, z! * k]), tree: [j.arredi.albero[0]! * k, j.arredi.albero[1]! * k],
     stairs: [v0[0]!, v0[1]!, v0[2]!, v0[3]!, ((j.scale.rampe[0]!.r[1]! + j.scale.rampe[2]!.r[3]!) / 2) * k, j.scale.rampe[1]!.r[0]! * k],
     hole: [hole.x1, hole.z1, hole.x2, hole.z2],
-    jump: [...j.salti[0]!.da, ...j.salti[0]!.a].map((n) => n * k) as [number, number, number, number],
+    jump: [...j.salti[0]!.da, ...j.salti[0]!.a].map((n) => n * k) as [number, number, number, number], roof,
   };
   const SOLID = BOX.MOVE | BOX.BULLET;
   const box = (x1: number, z1: number, x2: number, z2: number, y1: number, y2: number, flags: number, kind: Kind, rs: number[], tag = 0) => {
@@ -104,6 +125,13 @@ export function buildMap(j: MapJson): GameMap {
   const passages = j.passaggi.map((p) => ({ ...p, a: at(p.tra[0]!), b: at(p.tra[1]!), used: false }));
   const ways = j.ingressi.filter((w) => !w.lucernario).map((w) => ({ ...w, c: w.c!, l: w.l!, r: at(w.stanza), used: false }));
 
+  /** Al primo piano, di là dalla parete può esserci un ufficio del piano terra aperto fino al tetto. */
+  const hallAt = (x: number, z: number) => rooms.findIndex((r) => r.floor === 0 && r.tall && x > r.x1 && x < r.x2 && z > r.z1 && z < r.z2);
+  /** Il punto più alto del tetto sopra un tratto di muro. */
+  const roofOver = (v: boolean, c: number, a: number, b: number) => (v ? Math.max(roofY(roof, a), roofY(roof, b), ...roof.z.slice(1).map((z, i) => (z + roof.z[i]!) / 2).filter((z) => z > a && z < b).map((z) => roofY(roof, z))) : roofY(roof, c));
+  /** Dove finisce un tratto di parete c'è un sostegno, uno solo per incrocio. */
+  const ends = new Map<string, { x: number; z: number; floor: number; rooms: Set<number>; outer: boolean; low: boolean; top: number }>();
+
   for (const floor of [0, 1]) for (const v of [true, false]) {
     const here = rooms.filter((r) => r.floor === floor);
     const lo = (r: Room) => (v ? r.x1 : r.z1), hi = (r: Room) => (v ? r.x2 : r.z2);
@@ -111,26 +139,30 @@ export function buildMap(j: MapJson): GameMap {
     for (const c of [...new Set(here.flatMap((r) => [lo(r), hi(r)]).map((n) => n.toFixed(3)))].map(Number)) {
       const on = (n: number) => Math.abs(n - c) < 0.002;
       const touching = here.filter((r) => on(lo(r)) || on(hi(r)));
-      const cuts = [...new Set(touching.flatMap((r) => [s1(r), s2(r)]).map((n) => n.toFixed(3)))].map(Number).sort((a, b) => a - b);
-      let run: { from: number; to: number; before: number; after: number } | null = null;
-      const flush = () => { if (run) wall(v, c, run.from, run.to, run.before, run.after); run = null; };
+      const beside = floor ? rooms.filter((r) => r.floor === 0 && r.tall && (on(lo(r)) || on(hi(r)))) : [];
+      const cuts = [...new Set([...touching, ...beside].flatMap((r) => [s1(r), s2(r)]).map((n) => n.toFixed(3)))].map(Number).sort((a, b) => a - b);
+      let run: { from: number; to: number; before: number; after: number; hall: number } | null = null;
+      const flush = () => { if (run) wall(v, c, run.from, run.to, run.before, run.after, run.hall); run = null; };
       for (let i = 0; i + 1 < cuts.length; i++) {
         const mid = (cuts[i]! + cuts[i + 1]!) / 2;
         const covers = (r: Room) => r.floor === floor && s1(r) < mid && s2(r) > mid;
         const before = rooms.findIndex((r) => covers(r) && on(hi(r)));
         const after = rooms.findIndex((r) => covers(r) && on(lo(r)));
-        const r = run as { from: number; to: number; before: number; after: number } | null;
-        if (r && r.before === before && r.after === after) { r.to = cuts[i + 1]!; continue; }
+        const side = before < 0 ? c - 0.1 : c + 0.1, hall = floor === 0 || (before < 0) === (after < 0) ? -1 : v ? hallAt(side, mid) : hallAt(mid, side);
+        const r = run as { from: number; to: number; before: number; after: number; hall: number } | null;
+        if (r && r.before === before && r.after === after && r.hall === hall) { r.to = cuts[i + 1]!; continue; }
         flush();
-        if (before >= 0 || after >= 0) run = { from: cuts[i]!, to: cuts[i + 1]!, before, after };
+        if (before >= 0 || after >= 0) run = { from: cuts[i]!, to: cuts[i + 1]!, before, after, hall };
       }
       flush();
     }
   }
 
-  function wall(v: boolean, c: number, from: number, to: number, before: number, after: number): void {
-    const rs = [before, after].filter((i) => i >= 0), y = rooms[rs[0]!]!.y, h = y + FLOOR_H;
-    const floor = rooms[rs[0]!]!.floor;
+  function wall(v: boolean, c: number, from: number, to: number, before: number, after: number, hall: number): void {
+    const rs = [before, after].filter((i) => i >= 0), y = rooms[rs[0]!]!.y, floor = rooms[rs[0]!]!.floor, open = rs.every((i) => rooms[i]!.tall);
+    // Fuori c'è il muro, fino al tetto o al solaio. Tra due ambienti la vetrata è aperta in alto, salvo sotto un solaio e tra l'atrio e gli uffici accanto: lì sale fino al tetto, o dal ballatoio si sparerebbe negli uffici.
+    const outer = rs.length === 1 && hall < 0, shut = hall >= 0 && rooms[rs[0]!]!.over >= 0, kind: Kind = outer ? 'muro' : 'vetro';
+    const h = outer || shut ? (open ? roofOver(v, c, from, to) : y + FLOOR_H) : y + (open ? GLASS_H : FLOOR_H);
     const line = (a: number, b: number) => (v ? { x1: c, z1: a, x2: c, z2: b } : { x1: a, z1: c, x2: b, z2: c });
     const holes: { a: number; b: number; make(a: number, b: number): void }[] = [];
 
@@ -151,7 +183,8 @@ export function buildMap(j: MapJson): GameMap {
       if (mid < from || mid > to) continue;
       p.used = true;
       holes.push({ a: Math.max(from, mid - half), b: Math.min(to, mid + half), make: (a, b) => {
-        put(v, c, a, b, y + top, h, BOX.BULLET, 'vetro', rs);
+        if (h - y - top > 0.05) put(v, c, a, b, y + top, h, BOX.BULLET, 'vetro', rs);
+        else if (roofOver(v, c, a, b) - h > 0.6) put(v, c, a, b, h, h + 0.5, BOX.BULLET, 'vetro', rs); // la fascia che porta la targa
         const za = rooms[p.a]!.zone, zb = rooms[p.b]!.zone, buy = p.sblocca ? zoneAt(p.sblocca) + 1 : 0;
         const gate = za !== zb || p.ondata || p.tapparella
           ? addGate({ ...line(a, b), floor, za, zb, wave: p.ondata ?? 0, buy, shutter: !!p.tapparella, rooms: [before, after] }) : -1;
@@ -161,8 +194,9 @@ export function buildMap(j: MapJson): GameMap {
           put(v, c, a, b, y, y + top, SOLID, kind, rs, t, gate + 1);
         }
         for (const [me, other, side] of [[before, after, -1], [after, before, 1]] as const) {
-          const name = rooms[other]!.nome, high = y + (top > DOOR_H ? 3.3 : DOOR_H + 0.3);
-          if (name) sign(v, c + side * (WALL / 2 + 0.01), (a + b) / 2, high, side, name, 0.3, buy ? gate : undefined, true);
+          const beam = h - y - top <= 0.05 && roofOver(v, c, a, b) - h <= 0.6; // sotto la gronda la targa sta sulla trave
+          const name = rooms[other]!.nome, high = beam ? h - 0.24 : y + (top > DOOR_H ? 3.25 : DOOR_H + 0.3);
+          if (name) sign(v, c + side * (beam ? 0.17 : WALL / 2 + 0.01), (a + b) / 2, high, side, name, 0.3, buy ? gate : undefined, true);
           if (!buy) continue;
           const z = zones[buy - 1]!;
           if (rooms[me]!.zone !== buy - 1) sign(v, c + side * 0.22, (a + b) / 2, y + 1.9, side, `${z.nome}: ${energia(z.costo)}`, 0.3, gate, false);
@@ -177,7 +211,7 @@ export function buildMap(j: MapJson): GameMap {
       if (w.lato !== side || mid < from || mid > to) continue;
       w.used = true;
       holes.push({ a: mid - half, b: mid + half, make: (a, b) => {
-        put(v, c, a, b, y + DOOR_H, h, SOLID & ~BOX.MOVE, 'vetro', rs);
+        put(v, c, a, b, y + DOOR_H, h, SOLID & ~BOX.MOVE, 'muro', rs);
         if (w.murata) { put(v, c, a, b, y, y + DOOR_H, SOLID, 'murata', rs, 0.22); return; }
         if (!w.porta) put(v, c, a, b, y, y + SILL_H, SOLID, 'telaio', rs, 0.22);
         // Nessuno esce: il varco è chiuso ai giocatori anche senza pannelli.
@@ -190,13 +224,21 @@ export function buildMap(j: MapJson): GameMap {
     holes.sort((p, q) => p.a - q.a);
     let s = from;
     for (const hole of holes) {
-      put(v, c, s, hole.a, y, h, SOLID, 'vetro', rs);
+      put(v, c, s, hole.a, y, h, SOLID, kind, rs);
       hole.make(hole.a, hole.b);
       s = hole.b;
     }
-    put(v, c, s, to, y, h, SOLID, 'vetro', rs);
-    // Pilastri di cemento agli estremi, come nella piantina.
-    for (const e of [from, to]) put(v, c, e - 0.16, e + 0.16, y, h, SOLID, 'telaio', rs, 0.32);
+    put(v, c, s, to, y, h, SOLID, kind, rs);
+    for (const e of [from, to]) {
+      const [x, z] = v ? [c, e] : [e, c], key = `${floor} ${x.toFixed(2)} ${z.toFixed(2)}`, p = ends.get(key) ?? { x, z, floor, rooms: new Set<number>(), outer: false, low: false, top: 0 };
+      rs.forEach((i) => p.rooms.add(i)); p.outer ||= outer; p.low ||= !open; p.top = Math.max(p.top, h); ends.set(key, p);
+    }
+  }
+  // Pilastri lungo il perimetro, colonne dove due falde si incontrano o c'è un solaio da reggere; gli altri angoli sono montanti d'alluminio.
+  for (const p of ends.values()) {
+    const valley = roof.z.slice(1, -1).some((z) => Math.abs(z - p.z) < 0.01), y = p.floor * FLOOR_H, slab = p.floor === 0 && p.low, strong = p.outer || valley || slab;
+    const half = (valley && !p.outer ? COLUMN : strong ? PILLAR : POST) / 2;
+    box(p.x - half, p.z - half, p.x + half, p.z + half, y, slab ? y + FLOOR_H : strong ? roofY(roof, p.z) : p.top, SOLID, strong ? 'pilastro' : 'montante', [...p.rooms]);
   }
 
   function sign(v: boolean, c: number, s: number, y: number, side: number, text: string, size: number, gate?: number, when?: boolean): void {
@@ -218,11 +260,6 @@ export function buildMap(j: MapJson): GameMap {
   rooms.forEach((r, i) => {
     if (r.over >= 0) map.portals.push({ a: r.over, b: i, x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, gate: -1, up: true });
     else if (r.floor === 1) box(r.x1, r.z1, i === above ? sx1 : r.x2, r.z2, FLOOR_H - 0.15, FLOOR_H, BOX.BULLET, 'telaio', []);
-    else if (r.floor === 0 && i !== below) {
-      // Soffitto del piano terra dove non c'è un primo piano né un vuoto sopra: ferma colpi e rimbalza granate.
-      const covered = rooms.some((u) => u.floor === 1 && u.x1 < r.x2 - 0.05 && u.x2 > r.x1 + 0.05 && u.z1 < r.z2 - 0.05 && u.z2 > r.z1 + 0.05);
-      if (!covered) box(r.x1, r.z1, r.x2, r.z2, FLOOR_H, FLOOR_H + 0.15, BOX.BULLET, 'telaio', []);
-    }
   });
   for (const w of j.ingressi) if (w.lucernario) {
     const [x, z] = w.lucernario as [number, number], room = at(w.stanza);
