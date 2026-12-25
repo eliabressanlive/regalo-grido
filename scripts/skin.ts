@@ -553,7 +553,7 @@ class Sculpt {
 }
 
 // =========================================================================
-// 0. SANDRO — Base Regalgrid (anatomia realistica, maglione natalizio, badge, cintura tattica)
+// 0. SANDRO — dipendente (anatomia realistica, maglione natalizio, badge, cintura tattica)
 // =========================================================================
 function buildSandro(): { s: Sculpt; height: number } {
   const s = new Sculpt(0);
@@ -599,7 +599,7 @@ function buildSandro(): { s: Sculpt; height: number } {
   ], 16, belt, { weightFn: () => [BONE.pelvis, BONE.pelvis, 255] });
   s.box(0.052, 0.040, 0.022, 0, 0.944, -0.122, BONE.pelvis, buckle, undefined, F_SHINY);
   s.box(0.055, 0.09, 0.08, -0.185, 0.92, 0.01, BONE.pelvis, [0.14, 0.15, 0.16], undefined, 0, 0, 0, 0.08, 0.9);
-  // Badge Regalgrid appeso sul petto
+  // Badge appeso sul petto
   s.box(0.068, 0.048, 0.012, 0.082, 1.24, -0.132, BONE.chest, [0.95, 0.96, 0.98], undefined, F_SHINY, -0.08, 0.18, 0);
   s.box(0.056, 0.014, 0.014, 0.082, 1.255, -0.133, BONE.chest, [0.12, 0.48, 0.68], undefined, 0, -0.08, 0.18, 0);
 
@@ -1172,7 +1172,7 @@ function drawAtlas(W: number, H: number): Promise<string> {
     }
   };
 
-  // 0: Sandro (Base Regalgrid)
+  // 0: Sandro (dipendente)
   tile(0, (t) => {
     shadeFace(t, '#dfa988', 'rgba(85,48,32,0.34)', 'rgba(204,105,86,0.18)');
     // Attaccatura capelli morbida

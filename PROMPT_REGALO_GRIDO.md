@@ -7,7 +7,7 @@
 
 Sei un team senior composto da gameplay programmer, network engineer e graphics engineer. Implementa **REGALO-GRIDO**, uno sparatutto cooperativo in prima persona a ondate, per 1–4 giocatori, che gira nel browser e si gioca tra PC della stessa rete locale. Usa JavaScript/TypeScript e WebAssembly.
 
-**In una frase:** quattro colleghi di Regalgrid, azienda di energia fotovoltaica, restano chiusi in sede la notte di Natale dopo la fine del mondo, e devono decidere quali stanze tenere accese mentre qualcosa di gelato cerca di entrare.
+**In una frase:** quattro colleghi di un'azienda di energia fotovoltaica restano chiusi in sede la notte di Natale dopo la fine del mondo, e devono decidere quali stanze tenere accese mentre qualcosa di gelato cerca di entrare.
 
 ## 1. Obiettivo e priorità
 
@@ -25,14 +25,14 @@ Il gioco appartiene a un genere noto, ma è un'opera originale. Nomi, mappa, per
 
 ### Azienda e persone
 
-- «Regalgrid» compare come nome dell'azienda, in un carattere neutro. Non ridisegnare né imitare il logo: se esiste un file in `assets/brand/`, usa quello.
+- Nessun nome né logo di aziende reali: quelli che compaiono nel gioco sono inventati.
 - I nemici **non sono mai colleghi**: nessun volto, nome, badge o abito che ricordi una persona reale.
 - I nomi dei giocatori si scrivono all'ingresso. Non inserire nomi reali nel codice.
 - Violenza stilizzata: ghiaccio che si spacca e luci che si spengono, niente sangue. Fuoco amico disattivato.
 
 ## 2. Il mondo
 
-**Cosa è successo.** La vigilia di Natale una tempesta solare ha bruciato la rete elettrica. Da allora non è più tornato giorno e nevica cenere. L'unica energia rimasta in zona è quella nelle batterie della sede Regalgrid. Quello che si è congelato là fuori sente il calore e la corrente, e viene a prenderseli.
+**Cosa è successo.** La vigilia di Natale una tempesta solare ha bruciato la rete elettrica. Da allora non è più tornato giorno e nevica cenere. L'unica energia rimasta in zona è quella nelle batterie della sede. Quello che si è congelato là fuori sente il calore e la corrente, e viene a prenderseli.
 
 **Il luogo.** Un capannone alto a due piani. **Le pareti sono in vetro opaco**, tra pilastri di cemento e acciaio. La cena aziendale era già apparecchiata: è tutto ancora lì, sotto la brina.
 
