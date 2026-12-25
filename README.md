@@ -48,7 +48,7 @@ Si gioca in orizzontale, con le dita o con un controller. I comandi compaiono al
 - **iPhone:** Safari non concede lo schermo intero. Per togliere le barre: Condividi, «Aggiungi alla schermata Home», e si apre da lì.
 - **Mira assistita:** la stessa del controller. Si spegne in pausa, sotto «Controller Xbox / Joystick».
 - **Campo visivo:** sul telefono è a parte, 60° invece di 80°, così i nemici si vedono più grandi. Si cambia in pausa.
-- **Primo avvio:** scarica circa 23 MB, meglio in Wi-Fi.
+- **Primo avvio:** scarica circa 23 MB, meglio in Wi-Fi. I pulsanti del menu si accendono quando è pronto; intanto, in fondo, si legge quanto manca.
 - **Se va a scatti:** in pausa, «Misure» mostra quanto dura un fotogramma.
 
 ## Stanze

@@ -787,6 +787,18 @@
     gap: 0.5rem;
   }
 
+  /* Finché non si può giocare sta al posto di «Visita la sede»: lo sfondo si riempie con quello che è arrivato. */
+  #carica {
+    margin: 0;
+    padding: 0.4rem 0.5rem;
+    border-radius: 5px;
+    text-align: center;
+    font-size: 0.8rem;
+    color: #dcefff;
+    background: linear-gradient(90deg, rgba(255, 180, 84, 0.36) var(--fatto, 0%), rgba(159, 212, 245, 0.12) 0);
+  }
+  .menu-piede:has(#carica:not([hidden])) { position: sticky; bottom: -1.35rem; z-index: 1; padding-bottom: 1.35rem; background: #08121d; } /* a telefono dritto il menu scorre */
+
   .rientro-box {
     display: grid;
     gap: 0.48rem;
@@ -2382,7 +2394,7 @@
     .voce-modo small { font-size: .66rem; }
     .voce-modo :is(strong, small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .menu-piede { padding-top: .35rem; }
-    .link-visita { font-size: clamp(.66rem, 1.75vw, .8rem); letter-spacing: 0; white-space: nowrap; }
+    .scheda .link-visita { font-size: clamp(.66rem, 1.75vw, .8rem); letter-spacing: 0; white-space: nowrap; }
     .rientro-box { grid-template-columns: 1fr auto; align-items: center; padding: .35rem .5rem; font-size: .72rem; }
     #pannello-brinati { inset: .4rem .4rem .4rem calc(var(--sidebar-w) + .4rem); width: auto; max-height: none; margin: 0; padding: .9rem 1rem; }
     .brinati-testa { flex-wrap: nowrap; }
@@ -2701,7 +2713,8 @@
   <p id="menu-messaggio" class="avviso-errore" role="status"></p>
   <div class="menu-piede">
     <div id="menu-pad-stato" class="pad-stato-pill" hidden><i></i><span id="menu-pad-testo">Controller connesso</span></div>
-    <p id="menu-visita" class="link-visita"><a href="?visita">Visita la sede senza nemici</a></p>
+    <p id="carica" role="status" data-mb="23">Scarico il gioco…</p>
+    <p id="menu-visita" class="link-visita" hidden><a href="?visita">Visita la sede senza nemici</a></p>
   </div>
 </aside>
 

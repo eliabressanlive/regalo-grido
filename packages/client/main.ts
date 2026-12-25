@@ -39,6 +39,15 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Un telefono, girato o dritto: indicatori raccolti e campo visivo più stretto, con le dita come con il controller. */
 const small = matchMedia('(max-height: 500px), (max-width: 500px)');
 
+/** Al primo avvio c'è molto da scaricare, e intanto i pulsanti del menu sono spenti: la scritta dice perché e quanto manca. */
+const loading = $('carica');
+let loadedMB = 0;
+const progress = new PerformanceObserver((l) => {
+  for (const e of l.getEntries()) loadedMB += (e as PerformanceResourceTiming).encodedBodySize / 1e6;
+  loading.textContent = `Scarico il gioco: ${Math.round(loadedMB)} di ${loading.dataset.mb} MB`;
+  loading.style.setProperty('--fatto', `${loadedMB / Number(loading.dataset.mb) * 100}%`);
+});
+progress.observe({ type: 'resource', buffered: true });
 let [wasm, config, art, clips, site, brinati, skinsArt] = await Promise.all([
   fetch('/sim.wasm').then((r) => r.arrayBuffer()) as Promise<ArrayBuffer | null>,
   fetch('/config.json').then((r) => r.json()) as Promise<Config & {
@@ -50,8 +59,12 @@ let [wasm, config, art, clips, site, brinati, skinsArt] = await Promise.all([
   loadSite() as Promise<Awaited<ReturnType<typeof loadSite>> | null>,
   loadBrinati() as Promise<Awaited<ReturnType<typeof loadBrinati>> | null>,
   loadSkins() as Promise<Awaited<ReturnType<typeof loadSkins>> | null>,
-]);
-const sim = await Sim.load(wasm!, config, visita);
+]).catch((err) => {
+  loading.textContent = 'Il gioco non si è scaricato. Controlla la rete e ricarica la pagina.';
+  throw err;
+}).finally(() => progress.disconnect());
+loading.textContent = 'Preparo la sede…';
+const [sim] = await Promise.all([Sim.load(wasm!, config, visita), new Promise((r) => setTimeout(r, 50))]); // il tempo di mostrare la scritta
 const canvas = $<HTMLCanvasElement>('vista');
 const view = new View(canvas, sim, config, calm, art!, site!, brinati!, skinsArt!);
 const hands = new Hands(config.armi.map((a) => a.id), calm, art!);
@@ -1200,6 +1213,8 @@ if (visita) {
   $('visita-scheda').hidden = false;
 } else {
   for (const m of MODES) $<HTMLButtonElement>(MODE_BTN[m]).disabled = false;
+  loading.hidden = true;
+  $('menu-visita').hidden = false;
   showMainMenu('', null);
 }
 

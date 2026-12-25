@@ -365,7 +365,13 @@ async function brinati(): Promise<void> {
 /** Squadre piene, gioco delle armi e visita; poi Android, che lo schermo intero ce l'ha. */
 async function altre(): Promise<void> {
   const p = await open(...SIZES[0], false);
-  await p.load(`${URL}?trasporto=ws`);
+  await p.cmd('Page.navigate', { url: `${URL}?trasporto=ws` });
+  await until('mentre scarica i pulsanti sono spenti e il menu dice perché', () => p.js('/^(Scarico|Preparo)/.test(document.querySelector("#carica").textContent) && document.querySelector("#voce-brinati").disabled').catch(() => false));
+  await until('il gioco è pronto', () => p.js('typeof prova === "object"').catch(() => false), 8000);
+  assert.ok(await p.shown('#menu-visita') && !(await p.shown('#carica')), 'pronto: al posto della scritta torna la visita');
+  const [mb, said] = await p.js('[performance.getEntriesByType("resource").reduce((n, e) => n + e.encodedBodySize, 0) / 1e6, Number(document.querySelector("#carica").dataset.mb)]');
+  assert.ok(Math.abs(mb - said) < 1.5, `si scaricano ${mb.toFixed(1)} MB e il menu dice ${said}: aggiorna data-mb in index.html e il README`);
+  ok('al primo avvio il menu dice che sta scaricando e quanto manca');
   const stanza = await p.create('team_deathmatch');
   await crowd(stanza, 9);
   await sleep(200);
